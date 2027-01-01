@@ -601,6 +601,7 @@ void bookStateBudget()
     const QJsonObject estimate{ { "version", 1 }, { "read", QJsonArray{ 0, 4 } } };
     const QJsonObject full{ { "position", "Café \"été\"" },
                             { "main_text_hints", QJsonObject{ { "version", 1 } } },
+                            { "whole_body_font", QJsonObject{ { "urem256", 384 } } },
                             { "page_estimate", estimate },
                             { "image_views", QJsonArray{ old, recent } },
                             { "padding", "" } };
@@ -618,6 +619,8 @@ void bookStateBudget()
     check(full, 0);
     auto kept = full;
     kept.remove("main_text_hints");
+    check(kept, 0);
+    kept.remove("whole_body_font");
     check(kept, 0);
     kept["page_estimate"] = QJsonObject{ { "version", 1 } };
     check(kept, 0);

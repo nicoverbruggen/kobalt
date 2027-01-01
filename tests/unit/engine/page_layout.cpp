@@ -859,6 +859,53 @@ void hybridBodySize()
     const QSize viewport(600, 800);
     const QByteArray style = "p{font-size:1.5em}";
     const appearance::Patch edit(QJsonObject{ { "font_pixels", 40 } });
+    // Resolve a native chapter before grouping. An unreadable neighbour
+    // must not lose the chapter, but cancellation must stop the opening.
+    {
+        test::EpubPackage package;
+        package.spine = { "front.xhtml", "target.xhtml", "next.xhtml" };
+        const auto files = test::epub(
+                { { "front.xhtml", "<html><body><p>Preface</p></body></html>" },
+                  { "target.xhtml", "<html><body><p>Bridge</p></body></html>" },
+                  { "next.xhtml", "<html><body>" + paragraph.repeated(20) + "</body></html>" } },
+                package);
+        setChapterModeOverride(2);
+        for (const QByteArray mode : { "group", "explicit", "retry", "cancel" }) {
+            int neighbours = 0;
+            auto cancelled = std::make_shared<std::atomic_bool>(false);
+            auto resources = std::make_shared<ResourceCache>(
+                    files.keys(),
+                    [&](const QString &name, const ResourceCache::Sink &sink, QString *error) {
+                        if (name == "next.xhtml") {
+                            ++neighbours;
+                            if (mode == "cancel")
+                                cancelled->store(true);
+                            if (mode == "retry" || mode == "cancel") {
+                                if (error)
+                                    *error = "Unreadable neighbour";
+                                return false;
+                            }
+                        }
+                        const auto content = files.value(name);
+                        return sink(content.constData(), content.size());
+                    },
+                    cancelled);
+            EngineDocument reader(test::readerFonts());
+            reader.deferOpeningScans = true;
+            auto initial = settings;
+            initial["initial_chapter_path"] = "target.xhtml";
+            if (mode == "explicit")
+                initial["koblaze_first_spine_item"] = 1;
+            QString error;
+            const bool opened = reader.openResources(resources, test::resourceSizes(files),
+                                                     viewport, initial, &error, {}, nullptr, {}, {},
+                                                     [&] { return cancelled->load(); });
+            require((neighbours > 0) == (mode != "explicit"), "Wrong opening window");
+            require(mode == "cancel" ? !opened : opened && reader.pageExcerpt(0).contains("Bridge"),
+                    "The opening lost its target or ignored cancellation");
+        }
+        setChapterModeOverride(-1);
+    }
     // One opening is too short to measure. The other has enough text but
     // uses a different size from the main chapter.
     for (int count : { 6, 25 }) {
@@ -962,6 +1009,120 @@ void hybridBodySize()
         require(note > 0 && prose > note && reader.turnTarget(note - 1, 1) == prose,
                 "The whole-book turn must skip the leading note");
         require(next == prose, "Hybrid turn opened a hidden footnote");
+        setChapterModeOverride(-1);
+    }
+
+    const auto checkReplacement = [&](EngineDocument &reopened, EngineDocument &whole) {
+        const auto record = reopened.state().value("whole_body_font");
+        const QSize resized(620, 820);
+        require(whole.applyAppearance(edit, resized) && reopened.setChapterMode(true, edit, resized)
+                        && reopened.image(0) == whole.image(0)
+                        && reopened.state().value("whole_body_font") == record,
+                "A fast font edit lost the restored body size");
+        require(reopened.prepareFullDocument({}) == Engine::FullDocument::Ready
+                        && reopened.prepareMatchingSpread()
+                        && reopened.setChapterMode(false, {}, {})
+                        && reopened.image(0) == whole.image(0)
+                        && reopened.state().value("whole_body_font") == record,
+                "The background layout lost the restored body size");
+    };
+
+    {
+        const QByteArray css =
+                "p{font-size:0.75em}@media (orientation: landscape){p{font-size:1.5em}}";
+        const QSize landscape(viewport.height(), viewport.width());
+        EngineDocument portrait(test::readerFonts()), reopened(test::readerFonts()),
+                fresh(test::readerFonts());
+        for (auto *model : { &portrait, &reopened })
+            model->setDocumentCache({}, QByteArray(64, 'v'), "viewport", 0);
+        setChapterModeOverride(0);
+        open(portrait, body, css, settings, viewport);
+        const auto saved = portrait.state();
+        open(fresh, body, css, settings, landscape);
+        open(reopened, body, css, saved, landscape);
+        require(reopened.image(0) == fresh.image(0) && !saved.contains("whole_body_font")
+                        && !reopened.state().contains("whole_body_font"),
+                "Reused a viewport-dependent body size on reopen");
+        setChapterModeOverride(2);
+        require(portrait.setChapterMode(true, {}, landscape) && portrait.image(0) == fresh.image(0),
+                "Reused a viewport-dependent body size after rotation");
+        require(portrait.prepareFullDocument({}) == Engine::FullDocument::Ready
+                        && portrait.prepareMatchingSpread()
+                        && portrait.setChapterMode(false, {}, {})
+                        && portrait.image(0) == fresh.image(0),
+                "The background layout retained the portrait size");
+        setChapterModeOverride(-1);
+    }
+
+    // A mixed book can deliberately retain publisher sizing even when a
+    // standalone preface would qualify for normalization.
+    {
+        const auto text = paragraph.repeated(500);
+        const auto mixed = text + "<div style='font-size:0.8em'>" + text + "</div>";
+        const auto preface = "<div style='font-size:1.5em'>" + text + "</div>";
+        EngineDocument whole(test::readerFonts()), reopened(test::readerFonts());
+        for (auto *model : { &whole, &reopened })
+            model->setDocumentCache({}, QByteArray(64, 'm'), "mixed", 0);
+        setChapterModeOverride(0);
+        open(whole, mixed, {}, settings, viewport, true, false, preface);
+        const auto saved = whole.state();
+        require(saved.value("whole_body_font").toObject().value("urem256").toInt(-1) == 0,
+                "No dominant size must be an explicit decision");
+        setChapterModeOverride(2);
+        open(reopened, mixed, {}, saved, viewport, true, false, preface);
+        require(reopened.image(0) == whole.image(0),
+                "A chapter overrode the publisher sizing on reopen");
+        checkReplacement(reopened, whole);
+        setChapterModeOverride(-1);
+    }
+
+    // A cold preface has a different dominant size. After background
+    // pagination, reopen it with only the checkpoint, without a parsed cache.
+    {
+        const auto preface = paragraph.repeated(25);
+        const QByteArray fingerprint(64, 'b');
+        EngineDocument reader(test::readerFonts());
+        reader.setDocumentCache({}, fingerprint, "body-size", 0);
+        setChapterModeOverride(2);
+        open(reader, body, style, settings, viewport, true, false, preface);
+        const auto provisional = reader.image(0);
+        require(!reader.state().contains("whole_body_font"), "Saved a chapter as the whole book");
+        require(reader.prepareFullDocument({}) == Engine::FullDocument::Ready,
+                "Cannot measure the whole book");
+        const auto saved = reader.state();
+        const auto record = saved.value("whole_body_font").toObject();
+        require(record.value("urem256").toInt() == 384, "Missing whole-book scale");
+        require(reader.image(0) == provisional, "Changed the current page after measuring");
+        EngineDocument whole(test::readerFonts());
+        setChapterModeOverride(0);
+        open(whole, body, style, settings, viewport, true, false, preface);
+        const auto expected = whole.image(0);
+        require(expected != provisional, "The preface must differ from the main text");
+        setChapterModeOverride(2);
+        for (const auto &kind : { "same", "other", "css", "invalid", "off" }) {
+            EngineDocument reopened(test::readerFonts());
+            const QByteArray change(kind);
+            reopened.setDocumentCache({}, change == "other" ? QByteArray(64, 'c') : fingerprint,
+                                      "body-size", 0);
+            auto checkpoint = saved;
+            if (change == "css")
+                reopened.setUserStyleSheet("h6 { color: black; }");
+            if (change == "invalid") {
+                auto invalid = record;
+                invalid["urem256"] = 513;
+                checkpoint["whole_body_font"] = invalid;
+            }
+            if (change == "off")
+                checkpoint["normalize_body_font_size"] = false;
+            open(reopened, body, style, checkpoint, viewport, true, false, preface);
+            require(reopened.partOfBook()
+                            && reopened.image(0) == (change == "same" ? expected : provisional),
+                    kind);
+            require(reopened.state().contains("whole_body_font") == (change == "same"),
+                    "Unexpected whole-book measurement on reopen");
+            if (change == "same")
+                checkReplacement(reopened, whole);
+        }
         setChapterModeOverride(-1);
     }
 
@@ -1110,6 +1271,34 @@ void bodyTextKeepsTheReadingSize()
         open(semantic, first + "<div class='koboSpan' role='doc-footnote'>" + second + "</div>",
              css, on);
         require(semantic.image(0) == normal.image(0), "A KePub marker hid a footnote role");
+    }
+    {
+        const auto measure = [&](const QByteArray &html, const QByteArray &css = {}) {
+            kobalt::EngineDocument doc(kobalt::test::readerFonts());
+            doc.setDocumentCache({}, QByteArray(64, 's'), "ordinary-prose", 0);
+            open(doc, html, css, on);
+            return doc.state().value("whole_body_font").toObject().value("urem256").toInt(-1);
+        };
+        const auto ordinary = QByteArray("<p>Walking beside the river.</p>").repeated(60);
+        const auto large = QByteArray("<p>Quotation from another work.</p>").repeated(140);
+        const auto special = "<blockquote>" + large + "</blockquote><ul><li>" + large
+                + "</li></ul><epigraph>" + large + "</epigraph><div class='epigraph'>" + large
+                + "</div>";
+        require(measure(ordinary + special,
+                        "p{font-size:0.75em}blockquote p,li p,epigraph p,.epigraph p{font-size:1.5em}")
+                        == 192,
+                "A list, quotation or epigraph set the body size");
+        const auto han = QStringLiteral("漢").repeated(501).toUtf8();
+        const auto spaces = QStringLiteral("　").repeated(700).toUtf8();
+        const auto mixed = "<div><span style='font-size:1.5em'><em style='font-size:0.5em'>" + han
+                + spaces + "</em></span>" + QByteArray(502, 'x') + "</div>";
+        require(measure(mixed) == 256, "Count inline characters, not UTF-8 bytes or spaces");
+        require(measure(mixed + "<div style='font-size:0.75em'>x</div>") == 192,
+                "Text-only divs lost the smaller nested size on a tie");
+        require(measure(ordinary + "<div style='font-size:4vw'>" + large + "</div>",
+                        "p{font-size:inherit}")
+                        == -1,
+                "A viewport-dependent size survived in the checkpoint");
     }
     // Too little paragraph text gives no body size, so nothing scales, fixed
     // sizes included.

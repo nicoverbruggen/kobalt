@@ -33,6 +33,9 @@ struct ReaderSource
     // In 256ths of the root font. -1 allows a chapter to measure it.
     // An inherited zero keeps publisher sizes when no size dominates.
     int bodyFontSize = -1;
+    // Only a complete document can supply the next opening's scale.
+    // Keep this separate from the current window's provisional measurement.
+    QJsonObject wholeBodyFont;
     QByteArray bytes;
     std::shared_ptr<ResourceCache> resources;
     QMap<QString, qint64> sizes;

@@ -1,10 +1,13 @@
 #include "reader_font_scale.h"
+#include "publisher_class_matches.h"
 #include "reader_links.h"
 #include "stop_point.h"
 #include <lvtinydom.h>
+#include <fb2def.h>
+#include <QChar>
 #include <QHash>
+#include <QSet>
 #include <QtGlobal>
-#include <cmath>
 #include <vector>
 
 namespace kobalt {
@@ -12,57 +15,117 @@ namespace {
 // Below this much body text, a chapter title page or a short preface would
 // decide the size of the whole book.
 constexpr qint64 minimumCharacters = 1000;
-// The body size must cover most body text. A book that mixes sizes evenly
-// has no body size to scale to.
+// At least half the eligible text must share a size. Ties use the smaller size.
 constexpr double minimumShare = .5;
 // From half to twice the default font.
 constexpr int minimumSize = 128, maximumSize = 512;
 
-// The font size of a computed style in 256ths of the default font. With
-// relative font sizes, Blaze has turned every size into urem, except sizes
-// that come from line heights.
-int rootUnits(const css_length_t &size, int rootPixels)
+const QRegularExpression &specialText()
+{
+    static const QRegularExpression pattern(
+            "(?:^|[\\s_-])(?:verse|poem|poetry|stanza|caption|epigraph|"
+            "dedication|quote|blockquote|quotation|list)(?:$|[\\s_-])",
+            QRegularExpression::CaseInsensitiveOption);
+    return pattern;
+}
+
+class BodyFontTally
+{
+public:
+    explicit BodyFontTally(ldomDocument *document);
+    bool excluded(ldomNode *node);
+    static int units(const css_length_t &size);
+    void add(ldomNode *text, int size, bool skipMajority);
+    int result() const; // -1 requires an exact recount.
+
+    bool stable() const { return !unknown_; }
+
+private:
+    PublisherClassMatches special_;
+    lUInt16 pageNote_, type_;
+    QHash<int, qint64> sizes_;
+    qint64 total_ = 0;
+    int skipped_ = 0;
+    bool unknown_ = false;
+};
+
+BodyFontTally::BodyFontTally(ldomDocument *document)
+    : special_(specialText()),
+      pageNote_(document->getAttrNameIndex("data-kobalt-page-note")),
+      type_(document->getAttrNameIndex("type"))
+{
+}
+
+bool BodyFontTally::excluded(ldomNode *node)
+{
+    // Alignment can apply to quotes and lists. They must not set the
+    // reading size for the prose around them.
+    static const QSet<lUInt16> separate{ el_blockquote, el_ul,    el_ol,    el_dl,      el_li,
+                                         el_dt,         el_dd,    el_aside, el_address, el_nav,
+                                         el_figure,     el_table, el_pre,   el_epigraph };
+    return separate.contains(node->getNodeId())
+            || (node->hasAttributes()
+                && (noteContent(node, pageNote_) || special_.matchesClass(publisherClasses(node))
+                    || special_.matches(node->getAttributeValue(LXML_NS_ANY, type_))));
+}
+
+int BodyFontTally::units(const css_length_t &size)
 {
     switch (size.type) {
-    case css_val_rem:
     case css_val_urem:
         return size.value;
     case css_val_px:
-        // 16 px is 1 urem.
         return size.value / 16;
-    case css_val_screen_px:
-        return rootPixels > 0 ? int(std::lround(size.value * 256.0 / rootPixels)) : 0;
     default:
+        // Viewport and line-height units cannot supply a stable root ratio.
         return 0;
     }
 }
 
-qint64 letters(ldomNode *text)
+void BodyFontTally::add(ldomNode *text, int size, bool skipMajority)
 {
+    // Keep a lower bound for one size. Only a strict majority can skip
+    // counting more text, since a tie must select the smaller size.
+    if (size > 0 && skipMajority && (!skipped_ || skipped_ == size)
+        && sizes_.value(size) * 2 > total_ + minimumCharacters) {
+        skipped_ = size;
+        return;
+    }
     const auto value = text->getText();
     qint64 count = 0;
     for (int i = 0; i < value.length(); ++i) {
         const auto c = value[i];
-        if (c > ' ' && c != 0xA0)
+        if (c > ' ' && (c < 0x80 || !QChar::isSpace(uint(c))))
             ++count;
     }
-    return count;
+    total_ += count;
+    if (size > 0)
+        sizes_[size] += count;
+    else if (count)
+        unknown_ = true;
 }
 
-int bodyFontSize(ldomDocument *document, bool skipMajority)
+int BodyFontTally::result() const
 {
-    if (!document || !document->getRootNode())
+    if (skipped_ && sizes_.value(skipped_) * 2 <= total_)
+        return -1;
+    if (total_ < minimumCharacters)
         return 0;
-    // Ordinary paragraphs, and text-only body blocks for books that use
-    // div elements as paragraphs.
-    const auto paragraph = document->getAttrNameIndex("data-kobalt-paragraph");
+    int body = 0;
+    qint64 most = 0;
+    for (auto it = sizes_.cbegin(); it != sizes_.cend(); ++it) {
+        if (it.value() > most || (it.value() == most && it.key() < body)) {
+            body = it.key();
+            most = it.value();
+        }
+    }
+    return most >= total_ * minimumShare && validBodyFontSize(body) ? body : 0;
+}
+
+int measure(ldomDocument *document, bool &stable, bool skipMajority)
+{
     const auto prose = document->getAttrNameIndex("data-kobalt-prose");
-    const auto pageNote = document->getAttrNameIndex("data-kobalt-page-note");
-    const int rootPixels =
-            document->getDefaultFont().isNull() ? 0 : document->getDefaultFont()->getSize();
-    QHash<int, qint64> sizes;
-    qint64 total = 0;
-    int skippedSize = 0;
+    BodyFontTally tally(document);
 
     struct Frame
     {
@@ -78,62 +141,34 @@ int bodyFontSize(ldomDocument *document, bool skipMajority)
         stack.pop_back();
         auto *node = frame.node;
         if (node->isText()) {
-            if (!frame.inBody)
-                continue;
-            const auto size = frame.size;
-            if (size <= 0)
-                continue;
-            auto &atSize = sizes[size];
-            // Keep a lower bound for just one size. Resume counting when
-            // the others get close, so a short heading rarely forces a recount.
-            if (skipMajority && (!skippedSize || skippedSize == size)
-                && atSize * 2 > total + minimumCharacters) {
-                skippedSize = size;
-                continue;
-            }
-            const auto count = letters(node);
-            atSize += count;
-            total += count;
+            if (frame.inBody)
+                tally.add(node, frame.size, skipMajority);
             continue;
         }
         const auto style = node->getStyle();
-        // Notes are not body text. With page notes, Kobalt also gives them
-        // a size of their own, which would make the result depend on that
-        // setting.
-        if (!style.isNull() && style->display == css_d_none)
+        if ((!style.isNull() && style->display == css_d_none) || tally.excluded(node))
             continue;
-        if (noteContent(node, pageNote))
-            continue;
-        const bool inBody = frame.inBody || node->getAttributeValue(paragraph) == U"1"
-                || node->getAttributeValue(prose) == U"1";
-        const int size = inBody && !style.isNull() ? rootUnits(style->font_size, rootPixels) : 0;
+        const bool inBody = frame.inBody || node->getAttributeValue(prose) == U"1";
+        const int size = inBody && !style.isNull() ? BodyFontTally::units(style->font_size) : 0;
         for (int i = node->getChildCount() - 1; i >= 0; --i)
             stack.push_back({ node->getChildNode(i), inBody, size });
     }
-    // A strict majority cannot lose when we add the skipped characters.
-    // Otherwise count everything, including for the smaller-size tie break.
-    if (skippedSize && sizes.value(skippedSize) * 2 <= total)
-        return bodyFontSize(document, false);
-    if (total < minimumCharacters)
-        return 0;
-    int body = 0;
-    qint64 bodyCount = 0;
-    for (auto it = sizes.cbegin(); it != sizes.cend(); ++it) {
-        if (it.value() > bodyCount || (it.value() == bodyCount && it.key() < body)) {
-            body = it.key();
-            bodyCount = it.value();
-        }
-    }
-    if (bodyCount < total * minimumShare || body < minimumSize || body > maximumSize)
-        return 0;
-    return body;
+    stable = tally.stable();
+    return tally.result();
 }
 
 } // namespace
 
-int bodyFontSize(ldomDocument *document)
+bool validBodyFontSize(int size)
 {
-    return bodyFontSize(document, true);
+    // Zero is a measured decision to preserve the publisher's sizes.
+    return size == 0 || (size >= minimumSize && size <= maximumSize);
+}
+
+int bodyFontSize(ldomDocument *document, bool &stable)
+{
+    const int size = measure(document, stable, true);
+    return size < 0 ? measure(document, stable, false) : size;
 }
 
 int rootFontPixels(int pixels, int bodyFontSize)

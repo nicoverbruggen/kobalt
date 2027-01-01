@@ -329,12 +329,19 @@ int main(int argc, char **argv)
                             && !session->bookPagesEstimated(),
                     "Expected an exact count including front matter");
             const auto hash = session->sourceHash();
-            ReadingBook book(std::move(session), paths.bookState(identity), paths, identity, hash,
-                             nullptr, {}, {});
-            saved = book.checkpointState();
+            const storage::Paths hybridPaths{ temporary.filePath("hybrid") };
+            ReadingBook book(std::move(session), hybridPaths.bookState(identity), hybridPaths,
+                             identity, hash, nullptr, {}, {});
+            QJsonObject snapshot;
+            require(book.checkpoint(&snapshot), "Cannot save the whole-book measurement");
+            saved = storage::readBookState(hybridPaths, identity).object;
+            require(saved.value("whole_body_font").isObject(),
+                    "Background pagination did not reach the book checkpoint");
         }
         saved.remove("main_text_hints");
         auto reopened = openHybrid(saved);
+        require(reopened->state().value("whole_body_font") == saved.value("whole_body_font"),
+                "Hybrid did not restore the whole-book measurement before first paint");
         require(reopened->bookPages() == pages && !reopened->bookPagesEstimated(),
                 "Reopening lost the exact physical page total");
         require(reopened->mainPagesEstimated(),

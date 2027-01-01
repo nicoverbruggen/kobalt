@@ -19,6 +19,7 @@
 #include "publication/whole_book_memory.h"
 #include "publication/zip_resource.h"
 #include <QBuffer>
+#include <QCryptographicHash>
 #include "render/image_damage.h"
 #include <atomic>
 #include <lvdocview.h>
@@ -879,17 +880,24 @@ int EngineDocument::rootFontPixels() const
 
 int EngineDocument::bodyFontForReplacement() const
 {
-    return normalizeBodyFontSize_ && layoutCss_ == userStyleSheet_
+    return normalizeBodyFontSize_ && bodyFontStable_ && layoutCss_ == userStyleSheet_
                     && layoutPpi_ == readingPpi.load()
             ? bodyFontSize_
             : -1;
 }
 
+QString EngineDocument::bodyFontKey() const
+{
+    // Match the source and parsing policy (including user CSS), independently
+    // of the current chapter, viewport and requested reading size.
+    const auto key = cacheFingerprint_ + bodyFontProperty
+            + QByteArray::number(parsedBookChecksum(parserFormat())) + ':'
+            + QByteArray::number(layoutPpi_);
+    return QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha256).toHex());
+}
+
 void EngineDocument::applyBodyFont()
 {
-    // The parsed-book property makes this cheap after the first measurement.
-    if (normalizeBodyFontSize_ && bodyFontSize_ <= 0)
-        measureBodyFont();
     // Without a body size the book keeps its own sizes, fixed sizes included.
     engine_->getDocument()->setKoblazeRelativeFontSizes(normalizeBodyFontSize_
                                                         && bodyFontSize_ > 0);
@@ -899,6 +907,7 @@ void EngineDocument::applyBodyFont()
 void EngineDocument::measureBodyFont(bool relativeStylesReady)
 {
     bodyFontSize_ = 0;
+    bodyFontStable_ = true;
     if (!normalizeBodyFontSize_)
         return;
     // A chapter with too little text leaves the choice to a later chapter.
@@ -909,7 +918,13 @@ void EngineDocument::measureBodyFont(bool relativeStylesReady)
         return;
     }
     auto *document = engine_->getDocument();
-    int measured = document->getProps()->getIntDef(bodyFontProperty, -1);
+    const int parsed = document->getProps()->getIntDef(bodyFontProperty, -1);
+    bool stable = true;
+    int measured = parsed;
+    // A verified checkpoint also saves an uncached background build the
+    // style walk. Keep the parsed property for future whole-book cache hits.
+    if (measured < 0 && book && windowFirst_ < 0)
+        measured = book->wholeBodyFont.value("urem256").toInt(-1);
     if (measured < 0) {
         // Measure styles with relative font sizes. Nested em sizes then keep
         // fractions of a pixel, the same as when the book is laid out.
@@ -922,11 +937,18 @@ void EngineDocument::measureBodyFont(bool relativeStylesReady)
             document->getRootNode()->initNodeStyleRecursive(nullptr);
             stylesheet->pop();
         }
-        measured = bodyFontSize(document);
+        measured = bodyFontSize(document, stable);
+    }
+    // A media query can choose different relative sizes after rotation.
+    bodyFontStable_ = stable && !document->_media_size_checked;
+    if (parsed < 0 && bodyFontStable_) {
         document->getProps()->setInt(bodyFontProperty, measured);
         document->setCacheFileStale(true);
     }
-    if (book && measured > 0)
+    if (bodyFontStable_ && book && windowFirst_ < 0 && !book->parent && !cacheFingerprint_.isEmpty()
+        && validBodyFontSize(measured))
+        book->wholeBodyFont = qt::object({ { "key", bodyFontKey() }, { "urem256", measured } });
+    if (bodyFontStable_ && book && measured > 0)
         book->bodyFontSize = measured;
     bodyFontSize_ = qMax(0, measured);
 }
@@ -1085,13 +1107,28 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         source->contentContainer = true;
     }
     OpeningCallback callback(engine_, progress, openInterrupt_, normalizeBodyFontSize_);
-    if (openingBook_) {
+    const bool replacing = bool(openingBook_);
+    if (replacing) {
         source->book = std::move(openingBook_);
         source->bodyFontSize = std::exchange(openingBodyFontSize_, -1);
     }
     if (!source->book)
         source->book = std::make_shared<OpenBook>(source->identity);
     source_ = std::move(source);
+    const bool hybridOpening = mode == 2 && normalizeBodyFontSize_ && slices() && !source_->parent
+            && !saved.contains("koblaze_first_spine_item");
+    if (hybridOpening || (replacing && normalizeBodyFontSize_)) {
+        const auto record = saved.value("whole_body_font").toObject();
+        const int measured = record.value("urem256").toInt(-1);
+        if (!cacheFingerprint_.isEmpty() && validBodyFontSize(measured)
+            && record.value("key").toString() == bodyFontKey()) {
+            if (windowFirst_ >= 0)
+                source_->bodyFontSize = measured;
+            source_->wholeBodyFont =
+                    qt::object({ { "key", record.value("key") }, { "urem256", measured } });
+        }
+    }
+    const bool groupOpening = hybridOpening && wholeBookAllowed && source_->bodyFontSize < 0;
     // Choose the document stylesheet before Blaze checks the cached layout.
     applyStyleSheet();
     openingTimes_["model_prepare_ms"] = double(phase.restart());
@@ -1120,11 +1157,14 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
 #  endif
         // Experimental, with the koblaze fork only: load the text of a
         // window of spine items. The others stay empty.
-        const auto path = cre(saved.value("initial_chapter_path").toString());
-        KoblazeSpineTarget target{ path, -1 };
         const bool selectChapter = firstSpineItem == 0 && lastSpineItem == 0
-                && !saved.contains("koblaze_first_spine_item") && !path.empty();
-        koblazeSetSpineWindow(firstSpineItem, lastSpineItem, selectChapter ? &target : nullptr);
+                && !saved.contains("koblaze_first_spine_item");
+        const auto path =
+                selectChapter ? cre(saved.value("initial_chapter_path").toString()) : lString32();
+        KoblazeSpineTarget target{ path, firstSpineItem, lastSpineItem,
+                                   groupOpening ? unitBudget() : 0 };
+        koblazeSetSpineWindow(firstSpineItem, lastSpineItem,
+                              groupOpening || !path.empty() ? &target : nullptr);
 #endif
         if (source_->singleDocument()) {
             const auto format = source_->resources->format();
@@ -1141,13 +1181,32 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         koblazeSetSpineWindow(-1, -1);
         if (target.index >= 0) {
             windowFirst_ = firstSpineItem = target.index;
-            windowLast_ = lastSpineItem = target.index;
+            windowLast_ = lastSpineItem = target.last;
         }
 #endif
         // A parsed document is rendered only after Render(); one restored
         // from the cache arrives rendered.
         openedFromCache_ = loaded && cache.enabled() && engine_->getDocument()->isRendered();
     }
+    // A failed neighbour must not block a readable target. The explicit
+    // retry cannot expand the window again or turn cancellation into a retry.
+    const auto retryTarget = [&] {
+        auto single = saved;
+        single["koblaze_first_spine_item"] = firstSpineItem;
+        single["koblaze_last_spine_item"] = firstSpineItem;
+        source_->bodyFontSize = -1;
+        if (error)
+            error->clear();
+        return openSource(source_, size, single, error, std::move(progress), result,
+                          std::move(coverReady), {}, std::move(cacheReady));
+    };
+    const auto canRetryTarget = [&] {
+        return groupOpening && lastSpineItem > firstSpineItem && source_->resources
+                && source_->resources->failure() != ResourceCache::Failure::Cancelled
+                && (!openInterrupt_ || !openInterrupt_());
+    };
+    if (!resourceError().isEmpty() && canRetryTarget())
+        return retryTarget();
     const auto notes = loaded && firstSpineItem >= 0 && inpageFootnotes_ && wholeBookAllowed
             ? pageNoteLayout()
             : PageNoteLayout::Chapters;
@@ -1194,30 +1253,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
                     strings::key("error.saved_reading_position_no_longer_exists"));
     }
     if (coverReady)
-        coverReady();
-    // Measure short front matter with the prose that follows it before
-    // drawing the first page. Stay within the normal chapter window budget.
-    // Explicit windows (including this retry) must keep their exact bounds.
-    if (mode == 2 && wholeBookAllowed && normalizeBodyFontSize_ && slices() && !source_->parent
-        && !saved.contains("koblaze_first_spine_item")) {
-        const auto unit = unitFrom(firstSpineItem);
-        if (unit.second > firstSpineItem) {
-            auto grouped = saved;
-            grouped["koblaze_first_spine_item"] = firstSpineItem;
-            grouped["koblaze_last_spine_item"] = unit.second;
-            if (openSource(source_, size, grouped, error, progress, result))
-                return true;
-            // An unreadable neighbour must not block a readable opening.
-            if (resourceError().isEmpty() || !source_->resources
-                || source_->resources->failure() == ResourceCache::Failure::Cancelled)
-                return false;
-            source_->bodyFontSize = -1;
-            grouped["koblaze_last_spine_item"] = firstSpineItem;
-            if (error)
-                error->clear();
-            return openSource(source_, size, grouped, error, std::move(progress), result);
-        }
-    }
+        std::exchange(coverReady, {})();
     source_->embeddedFonts = source_->parent ? source_->parent->embeddedFonts : embeddedFontCount();
     applyPublisherFontFallbacks();
     auto *document = engine_->getDocument();
@@ -1292,6 +1328,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
 #endif
     document->setDocFlag(DOC_FLAG_KEEP_FOOTNOTES_TOGETHER,
                          inpageFootnotes_ && keepFootnotesTogether_);
+    if (openedFromCache_)
+        measureBodyFont();
     applyBodyFont();
     applyStyleSheet();
     if (shapingOverride_ < 0) {
@@ -1333,6 +1371,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     engineSlowdownPause();
     windowLoadMs_ = firstSpineItem < 0 ? -1 : windowTimer.elapsed();
     if (!resourceError().isEmpty()) {
+        if (canRetryTarget())
+            return retryTarget();
         const auto detail = resourceError();
         engine_.reset();
         return fail(OpeningFailureKind::Io, "opening.resource-read", detail);
@@ -1600,8 +1640,8 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
         return false;
     }
     // Only the page size changes, and the whole book is shown.
-    bool resizeOnly =
-            fast && windowFirst_ < 0 && !source_->parent && size.isValid() && size != size_;
+    bool resizeOnly = fast && windowFirst_ < 0 && !source_->parent && size.isValid()
+            && size != size_ && (!normalizeBodyFontSize_ || bodyFontStable_);
     if (resizeOnly) {
         const auto before = settingsState();
         for (auto it = patch.fields().begin(); it != patch.fields().end() && resizeOnly; ++it)
@@ -1660,7 +1700,7 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
     auto saved = state();
     // Apply sends the resolved preview. A percentage gap follows the font
     // size and a new face can clamp its axes. Neither changes the body scale.
-    bool keepScale = fast && windowFirst_ < 0;
+    bool keepScale = fast && bodyFontForReplacement() >= 0;
     const bool newFace = patch.fields().value("font_face").toString(face_) != face_;
     for (auto it = patch.fields().begin(); it != patch.fields().end(); ++it) {
         const auto key = it.key();
@@ -1679,7 +1719,9 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
     saved["koblaze_last_spine_item"] = item;
     EngineDocument next(fonts_);
     next.openingBook_ = source_->book;
-    if (keepScale)
+    if (!keepScale)
+        saved.remove("whole_body_font");
+    else if (windowFirst_ < 0)
         next.openingBodyFontSize_ = bodyFontForReplacement();
     // The same slices as an opening, so that the saved page estimate fits.
     next.slicePages_ = fast ? qMax(1, chapterSlicePages()) : 0;
@@ -2757,6 +2799,8 @@ Engine::FullDocument EngineDocument::finishFullBuild(const QString &key)
     if (externalChapters_)
         next->setChapters(contents_, graph_);
     carryBoundaries(*next);
+    if (!next->source_->wholeBodyFont.isEmpty())
+        source_->wholeBodyFont = next->source_->wholeBodyFont;
     full_ = std::move(next);
     fullKey_ = key;
     fullSize_ = size_;

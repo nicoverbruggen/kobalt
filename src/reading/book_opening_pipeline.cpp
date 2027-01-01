@@ -636,7 +636,9 @@ bool ReaderSession::BookOpeningPipeline::publishPageEstimate(
     if (!wanted())
         return false;
     if (engine.partOfBook()) {
-        estimate.state["page_estimate"] = engine.state().value("page_estimate");
+        const auto state = engine.state();
+        estimate.state["page_estimate"] = state.value("page_estimate");
+        estimate.state["whole_body_font"] = state.value("whole_body_font");
         estimate.state["whole_book_failed"] = engine.fullDocumentFailed();
         estimate.state["whole_book_memory_limited"] = engine.fullDocumentMemoryLimited();
         estimate.state["whole_book_cached"] = engine.wholeBookCached();
@@ -686,6 +688,7 @@ bool ReaderSession::BookOpeningPipeline::publishPageEstimate(
         for (auto it = estimate.state.begin(); it != estimate.state.end(); ++it) {
             changed = changed
                     || (it.key() != QLatin1String("page_estimate")
+                        && it.key() != QLatin1String("whole_body_font")
                         && frame.state.value(it.key()) != it.value());
             frame.state[it.key()] = it.value();
         }

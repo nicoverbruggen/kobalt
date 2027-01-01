@@ -54,6 +54,7 @@ public:
 };
 
 #include "../../extensions/spine_fallback.h"
+#include "../../extensions/spine_window.h"
 #include "../../extensions/dtbook.h"
 #include "../../extensions/nav_labels.h"
 #include "../../extensions/ncx_page_list.h"
@@ -1750,7 +1751,7 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
     };
     for ( size_t i=0; i<spineItemsNb; i++ ) {
         if (relaxed_spine || spineItems[i]->is_xhtml) {
-            if (target && originalItems[i] != spineItems[i]
+            if (target && !target->path.empty() && originalItems[i] != spineItems[i]
                     && LVCombineEpubPaths(codeBase, spineItems[i]->href) == target->path)
                 matchedItem = matchedItem == -1 ? (int)i : -2;
             addAliases(i, originalItems[i], false);
@@ -1768,15 +1769,24 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
         if (relaxed_spine || spineItems[i]->is_xhtml) {
             lString32 path = LVCombineEpubPaths(codeBase, originalItems[i]->href);
             appender.addPathSubstitution(path, cs32("_doc_fragment_") + fmt::decimal(i));
-            if (target && path == target->path)
+            if (target && !target->path.empty() && path == target->path)
                 directItem = directItem == -1 ? (int)i : -2;
         }
     }
     if (directItem != -1)
         matchedItem = directItem;
-    if (target && matchedItem >= 0) {
-        target->index = matchedItem;
-        koblazeSetSpineWindow(matchedItem, matchedItem);
+    if (target) {
+        if (matchedItem >= 0)
+            target->index = matchedItem;
+        // Blaze: plan the window after manifest fallback and native path
+        // resolution, before any chapter is imported. Directory sizes only.
+        target->last = koblazeWindowEnd(target->index, (int)spineItemsNb, target->budget,
+            [&](int i) -> long long {
+                koblazeCheckCancel();
+                const auto *info = m_arc->GetObjectInfo(LVCombineEpubPaths(codeBase, spineItems[i]->href));
+                return info ? (long long)info->GetSize() : -1;
+            });
+        koblazeSetSpineWindow(target->index, target->last);
     }
     // Blaze: record only exceptional decisions. A skipped candidate is still
     // pending. A successful retry has lower alias priority than a manifest choice.

@@ -8,11 +8,14 @@
 
 #define KOBLAZE 1
 
-// Blaze: an optional native chapter hint, borrowed for one LoadDocument call.
+// Blaze: an optional native chapter hint and forward window for one LoadDocument.
+// The importer returns the resolved first and last spine indices.
 class lString32;
 struct KoblazeSpineTarget {
     const lString32 &path;
     int index;
+    int last;
+    long long budget;
 };
 KoblazeSpineTarget *koblazeSpineTarget();
 

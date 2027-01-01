@@ -52,6 +52,7 @@ All fields keep record format 1, legacy JSON schema 1 and database schema 4. Mis
 | `native_import_checked` | Boolean | `false` | True when the reader recorded its native baseline without a failed import. Kobo retries a matching CFI from an older checkpoint when this field is missing and the position was never imported. |
 | `native_writeback_failure` | object | none | The latest native save or mapping failure: result, failure flags, safe error codes and UTC time. No book text or positions. It stays through later successful saves and reopening. |
 | `image_views` | array, at most 64 | Fit | See [Image views](#image-views). |
+| `whole_body_font` | object | absent | Optional whole-book measurement for Hybrid. `key` binds it to the publication and parsing policy, including user CSS. `urem256` is the dominant size in 256ths of the root font (128–512), or zero to keep publisher sizes. A missing, invalid or mismatched entry falls back to sampling. |
 | `page_estimate` | object | reference weights | See [Page estimate](#page-estimate). |
 
 ### Main text marks
@@ -90,5 +91,5 @@ Books using a fallback spine resource use version 3. If a chapter fails to parse
 - `chapter_ticks`: where chapters start on the progress bar, as fractions of the main text from 0 to 1, rounded to six decimals. A whole-book layout measures them, so a book that opens again in chapter mode shows them at once, where the whole book puts them. An empty list means the book has none, so it is not measured again. Optional; older builds ignore it.
 - `chapter_ticks_range`: the main text marks that `chapter_ticks` were measured for. The ticks apply only for the same marks.
 - `place`, `read`, `parts`, `kept`, `whole_spreads` and `chapter_ticks` apply only when `layout` and `spine_items` match.
-- When a checkpoint goes over 16 KiB, `read` goes first, then the whole record, then image views.
+- When a checkpoint goes over 16 KiB, Kobalt drops `main_text_hints` and `whole_body_font` first, then `read`, then the whole record, then image views.
 - Older builds ignore the record. Whether they keep it depends on their book-state handling.

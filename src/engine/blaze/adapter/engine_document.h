@@ -1020,6 +1020,7 @@ private:
     bool normalizeBodyFontSize_ = false;
     // See ReaderSource::bodyFontSize.
     int bodyFontSize_ = 0;
+    bool bodyFontStable_ = false;
     QString verticalSpacing_ = "off", verticalSpacingScope_ = "all";
     int wordSpacing_ = 100;
     int justificationTracking_ = 0;
@@ -1077,6 +1078,7 @@ private:
     int bodyFontForReplacement() const;
     // Finds the body text size while Normalize body text size is on, and sets
     // the engine's root font and relative font sizes from it.
+    QString bodyFontKey() const;
     void applyBodyFont();
     void measureBodyFont(bool relativeStylesReady = false);
     void configure(QSize size, const QJsonObject &saved);

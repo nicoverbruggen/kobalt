@@ -532,6 +532,11 @@ void trimBookState(QJsonObject &checkpoint)
             return;
         checkpoint.remove("main_text_hints");
     }
+    if (checkpoint.contains("whole_body_font")) {
+        if (fits())
+            return;
+        checkpoint.remove("whole_body_font");
+    }
     // The page estimate is optional and can be rebuilt. Its read spine items
     // go first, then the whole record.
     if (checkpoint.contains("page_estimate")) {

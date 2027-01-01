@@ -2188,6 +2188,8 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
         engine_->propsApply(properties);
         engine_->requestRender();
         applyPublisherFontFallbacks();
+        if (normalizeBodyFontSize_ && bodyFontSize_ <= 0)
+            measureBodyFont();
         applyBodyFont();
         engine_->setDefaultInterlineSpace(100);
         applyStyleSheet();
@@ -3863,6 +3865,8 @@ QJsonObject EngineDocument::state() const
 {
     auto result = settingsState();
     const auto estimate = pageEstimateRecord(result);
+    if (source_ && !source_->wholeBodyFont.isEmpty())
+        result["whole_body_font"] = source_->wholeBodyFont;
     if (!noteReference_.isEmpty())
         result["note_reference"] = noteReference_;
     if (engine_) {

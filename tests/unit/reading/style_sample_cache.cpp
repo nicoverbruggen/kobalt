@@ -117,6 +117,7 @@ int main(int argc, char **argv)
     chapter["continues_after"] = true;
     chapter["chapter_load_ms"] = 31.5;
     chapter["page_estimate"] = QJsonObject{ { "version", 1 } };
+    chapter["whole_body_font"] = QJsonObject{ { "urem256", 384 } };
     chapter["rough_page"] = 12;
     chapter["rough_pages"] = 300;
     chapter["rough_item_page"] = 2;

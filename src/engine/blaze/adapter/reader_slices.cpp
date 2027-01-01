@@ -1,4 +1,5 @@
 #include "column_view.h"
+#include "../extensions/spine_window.h"
 #include "document_cache.h"
 #include "stop_point.h"
 #include "engine_document.h"
@@ -175,14 +176,9 @@ qint64 EngineDocument::unitBudget() const
 QPair<int, int> EngineDocument::unitFrom(int item) const
 {
     const auto &bytes = spineBytes();
-    const qint64 budget = unitBudget();
-    int last = item;
-    qint64 sum = bytes.value(item);
-    while (sum < budget && last + 1 < bytes.size() && last - item < 15
-           && sum + bytes[last + 1] <= budget) {
-        sum += bytes[++last];
-    }
-    return { item, last };
+    return { item, koblazeWindowEnd(item, bytes.size(), unitBudget(), [&](int i) {
+                 return bytes.value(i);
+             }) };
 }
 
 QPair<int, int> EngineDocument::unitUntil(int item) const

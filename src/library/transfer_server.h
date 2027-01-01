@@ -38,6 +38,7 @@ struct TransferStatus
     bool stopped = false;
     bool failed = false;
     bool expired = false;
+    QString localUrl;
 };
 
 // One session at a time. Notifications run on the owner's thread. Wait for

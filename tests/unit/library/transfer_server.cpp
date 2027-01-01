@@ -1,4 +1,5 @@
 #include "library/transfer_server.h"
+#include "library/transfer_endpoint.h"
 #include "library/book_metadata.h"
 #include "publication/whole_book_memory.h"
 #include "support/main_thread.h"
@@ -42,9 +43,13 @@ struct Client
     explicit Client(const TransferStatus &state)
         : host(QUrl(state.url).authority().toUtf8()),
           token(QUrl(state.qrUrl).fragment().toUtf8()),
-          port(QUrl(state.url).port())
+          port(QUrl(state.url).port(80))
     {
-        require(host.startsWith("127.0.0.1:") && token.size() == 32 && state.code.size() == 4,
+        require(host
+                                == (port == 80 ? QByteArray("127.0.0.1")
+                                               : "127.0.0.1:" + QByteArray::number(port))
+                        && state.qrUrl == state.url + "/#" + QString::fromLatin1(token)
+                        && token.size() == 32 && state.code.size() == 4,
                 "Invalid manual address or QR credential");
     }
 
@@ -88,6 +93,33 @@ struct Client
     }
 };
 
+void transferAddresses()
+{
+    using namespace transfer;
+    const auto alias = url("kobalt.local", 80);
+    const auto fallback = url("kobalt.local", 8080);
+    const QByteArray pinOrigin = "http://kobalt.local";
+    const QByteArray explicitPort = pinOrigin + ":80";
+    const QByteArray alternate = pinOrigin + ":8080";
+    require(alias == "http://kobalt.local" && matches(alias, "kobalt.local:80", &pinOrigin)
+                    && matches(alias, "kobalt.local", &explicitPort)
+                    && matches(fallback, "kobalt.local:8080", &alternate),
+            "Use the same canonical HTTP authority for Host and Origin");
+    require(!matches({}, "kobalt.local", nullptr)
+                    && !matches(alias, "kobalt.local.example", nullptr)
+                    && !matches(alias, "kobalt.local", &alternate)
+                    && !matches(fallback, "kobalt.local", &pinOrigin)
+                    && !matches(url("192.168.1.3", 80), "192.168.1.3", &pinOrigin),
+            "Only the advertised host and port may pair, including on port 80");
+    require(publication("Established under name 'kobalt.local'") == Publication::Published
+                    && publication("Name collision, picking new name 'kobalt-2.local'.")
+                            == Publication::Withdrawn
+                    && publication("Established under name 'kobalt-2.local'")
+                            == Publication::Withdrawn
+                    && publication("Starting") == Publication::Waiting,
+            "Do not announce an unconfirmed or renamed host");
+}
+
 QByteArray readFile(const QString &path)
 {
     QFile book(path);
@@ -105,6 +137,7 @@ QStringList files(const QString &folder)
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    transferAddresses();
     require(argc == 2, "Expected a test EPUB");
     const auto book = readFile(QString::fromLocal8Bit(argv[1]));
     QTemporaryDir directory;
@@ -130,18 +163,34 @@ int main(int argc, char **argv)
     const Client client(state);
     QTcpServer probe;
     probe.setProxy(QNetworkProxy::NoProxy);
-    require(!probe.listen(QHostAddress::LocalHost, 8080),
-            "Preferred port was available but unused");
+    require(!probe.listen(QHostAddress::LocalHost, 80), "Available HTTP port was skipped");
+    const bool reserved = probe.listen(QHostAddress::LocalHost, 8080);
+    require(!reserved || client.port == 80, "Available secondary port was skipped");
+    require(state.localUrl.isEmpty(), "Loopback must not publish a LAN name");
     TransferStatus other;
     TransferServer fallback;
     fallback.changed = [&](const TransferStatus &next) { other = next; };
     fallback.start("127.0.0.1", directory.path() + "/Other");
     until([&] { return other.stopped || !other.url.isEmpty(); });
     require(!other.failed && QUrl(other.url).port() > 0 && QUrl(other.url).port() != 8080
-                    && other.qrUrl.startsWith(other.url + "/#"),
+                    && QUrl(other.url).port() != 80 && other.qrUrl.startsWith(other.url + "/#"),
             "Busy port did not select a working address");
+    const Client spare(other);
+    spare.send(spare.headers("pair", "Origin: " + other.url.toLatin1() + "\r\n" + spare.auth())
+                       + "\r\n",
+               200);
     fallback.stop();
     until([&] { return other.stopped; });
+    if (reserved) {
+        probe.close();
+        other = {};
+        fallback.start("127.0.0.1", directory.path() + "/Other");
+        until([&] { return other.stopped || !other.url.isEmpty(); });
+        require(!other.failed && QUrl(other.url).port() == 8080,
+                "Use port 8080 when only the default port is busy");
+        fallback.stop();
+        until([&] { return other.stopped; });
+    }
 
     const auto page = client.send("GET / HTTP/1.1\r\nHost: " + client.host + "\r\n\r\n", 200);
     require(page.contains("<h1>Transfer Books</h1>") && !page.contains(client.token),
@@ -162,6 +211,10 @@ int main(int argc, char **argv)
     allowed.sort();
     require(expected == allowed, "Review the transfer allowlist when built-in book formats change");
     client.send("GET / HTTP/1.1\r\nHost: other\r\n\r\n", 403);
+    client.send("GET / HTTP/1.1\r\nHost: kobalt.local\r\n\r\n", 403);
+    client.send(client.headers("pair", "Origin: " + state.url.toLatin1() + "\r\n" + client.auth())
+                        + "\r\n",
+                200);
     client.send(client.headers("pair", "Origin: http://other\r\n" + client.auth()) + "\r\n", 403);
     client.send(client.headers("pair", "X-Kobalt-Code: invalid\r\n\r\n"), 403);
     require(client.send(

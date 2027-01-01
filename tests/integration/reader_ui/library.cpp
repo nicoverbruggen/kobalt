@@ -207,6 +207,13 @@ void ReaderUiTests::libraryTransfer()
     QVERIFY(qr->isVisible() && !qr->pixmap().isNull());
     QCOMPARE(qr->pixmap().toImage().pixelColor(0, 0), QColor(Qt::white));
     QCOMPARE(address->text(), state.url);
+    auto *shortcut = dialog->findChild<QLabel *>("transferShortcut");
+    QVERIFY(shortcut && !shortcut->isVisible());
+    state.localUrl = "http://kobalt.local:44973";
+    dialog->updateStatus(state);
+    QVERIFY(shortcut->isVisible());
+    QCOMPARE(shortcut->text(), state.localUrl);
+    QCOMPARE(address->text(), state.url);
     QCOMPARE(code->text(), state.code);
     QVERIFY(code->font().bold());
     QCOMPARE(code->font().family(), ui::chromeFont().family());
@@ -214,6 +221,10 @@ void ReaderUiTests::libraryTransfer()
     QVERIFY(view.rect().contains(dialog->card()->geometry()));
     view.resize(ui::px(760), ui::px(1280));
     QTRY_VERIFY(manual->y() > qr->geometry().bottom());
+    QVERIFY(shortcut->isVisible());
+    state.localUrl.clear();
+    dialog->updateStatus(state);
+    QVERIFY(!shortcut->isVisible());
     QVERIFY(address->isVisible() && code->isVisible());
     QCOMPARE(address->text(), state.url);
     QVERIFY(view.rect().contains(dialog->card()->geometry()));

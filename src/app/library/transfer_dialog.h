@@ -24,7 +24,7 @@ protected:
 private:
     QImage modules;
     void fitConnection();
-    QLabel *instructions, *scan, *qr, *noPin, *manual, *address, *code, *status, *note;
+    QLabel *instructions, *scan, *qr, *noPin, *manual, *address, *shortcut, *code, *status, *note;
     QWidget *connection, *illustration, *divider, *details;
     bool stacked = false;
     ui::ActionButton *finish;

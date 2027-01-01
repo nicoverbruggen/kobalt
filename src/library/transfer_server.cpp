@@ -2,6 +2,7 @@
 #include "book_metadata.h"
 #include "library_store.h"
 #include "transfer_page.h"
+#include "transfer_hostname.h"
 #include "publication/whole_book_memory.h"
 #include "support/main_thread.h"
 #include "support/qt_compat.h"
@@ -610,10 +611,11 @@ private:
                 return reply("400 Bad Request", "Invalid request.");
             headers.insert(key, line.mid(colon + 1).trimmed());
         }
-        const auto host = session.status.url.toLatin1().mid(7);
-        if (headers.value("host") != host
-            || (headers.contains("origin")
-                && headers.value("origin") != session.status.url.toLatin1()))
+        const auto host = headers.value("host").toLower();
+        const auto origin = headers.value("origin").toLower();
+        const auto *source = headers.contains("origin") ? &origin : nullptr;
+        if (!transfer::matches(session.status.url, host, source)
+            && !transfer::matches(session.status.localUrl, host, source))
             return reply("403 Forbidden", "Use the address shown on your reader.");
         if (headers.contains("transfer-encoding"))
             return reply("400 Bad Request", "A file size is required.");
@@ -790,11 +792,10 @@ bool Session::listen(QTcpServer &listener, const QString &ipv4)
     status.code = QString("%1").arg(pin, 4, 10, QLatin1Char('0'));
     listener.setProxy(QNetworkProxy::NoProxy);
     listener.setMaxPendingConnections(8);
-    if (!listener.listen(address, 8080)
-        && (listener.serverError() != QAbstractSocket::AddressInUseError
-            || !listener.listen(address, 0)))
+    if (!listener.listen(address, 80) && !listener.listen(address, 8080)
+        && !listener.listen(address, 0))
         return false;
-    status.url = QString("http://%1:%2").arg(address.toString()).arg(listener.serverPort());
+    status.url = transfer::url(address.toString(), listener.serverPort());
     status.qrUrl = status.url + "/#" + QString::fromLatin1(token);
     QObject::connect(&listener, &QTcpServer::newConnection, &listener, [this, &listener] {
         while (auto *client = listener.nextPendingConnection()) {
@@ -857,6 +858,20 @@ private:
             QTcpServer listener;
             if (!cancelled.load()) {
                 if (session.listen(listener, address)) {
+                    transfer::Hostname hostname;
+                    const QHostAddress ip(address);
+                    if ((ip.toIPv4Address() >> 24) != 127 && !cancelled.load()) {
+                        hostname.start(ip.toString(), [&](bool published) {
+                            const auto url = published
+                                    ? transfer::url(QStringLiteral("kobalt.local"),
+                                                    listener.serverPort())
+                                    : QString();
+                            if (session.status.localUrl != url && !cancelled.load()) {
+                                session.status.localUrl = url;
+                                session.notify(session.status);
+                            }
+                        });
+                    }
                     // Qt 5 can forget quit() called before exec(). Check once
                     // on its first turn as well as asking a running loop to exit.
                     qt::invoke(
@@ -872,6 +887,7 @@ private:
                 }
             }
         }
+        session.status.localUrl.clear();
         result = session.status;
         result.stopped = true;
     }

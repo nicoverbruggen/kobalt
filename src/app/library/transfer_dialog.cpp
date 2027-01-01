@@ -185,6 +185,10 @@ TransferDialog::TransferDialog(QWidget *parent, bool privateShelf) : ModalOverla
     address = label(methods, "transferAddress", {}, chrome::descriptionText, true);
     address->setWordWrap(false);
     browser->addWidget(address);
+    shortcut = label(methods, "transferShortcut", {}, chrome::descriptionText, true);
+    shortcut->setWordWrap(false);
+    browser->addWidget(shortcut);
+    shortcut->hide();
     browser->addSpacing(gap);
     browser->addWidget(label(methods, "transferPinPrompt", strings::get("transfer.pin"),
                              chrome::descriptionText));
@@ -276,6 +280,8 @@ void TransferDialog::updateStatus(const TransferStatus &state, bool wifiLost)
         qr->setVisible(!modules.isNull());
         connection->show();
     }
+    shortcut->setText(state.localUrl);
+    shortcut->setVisible(!state.localUrl.isEmpty());
     const bool receiving = !state.receiving.isEmpty();
     finish->setText(receiving ? strings::get("transfer.stop") : strings::get("common.done"));
     status->setText(receiving                ? strings::get("transfer.receiving")
@@ -288,7 +294,8 @@ void TransferDialog::fitConnection()
 {
     const int margin = 2 * int(ui::metrics::notice::sideClearance);
     const int wide = qMax(1, width() - margin);
-    const int addressWidth = ui::interfaceTextWidth(address->text(), address->font());
+    const int addressWidth = qMax(ui::interfaceTextWidth(address->text(), address->font()),
+                                  ui::interfaceTextWidth(shortcut->text(), shortcut->font()));
     const bool compact = height() <= ui::px(1100);
     const bool shortScreen = height() < ui::px(920);
     const bool narrow = !modules.isNull()
@@ -358,6 +365,8 @@ void TransferDialog::message(const QString &text, bool closing)
     qr->clear();
     code->clear();
     address->clear();
+    shortcut->clear();
+    shortcut->hide();
     instructions->setText(text);
     finish->setText(strings::get("common.done"));
     finish->setEnabled(!closing);

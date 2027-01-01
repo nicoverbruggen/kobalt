@@ -5999,8 +5999,14 @@ void LVDocView::getCurrentPageLinks(ldomXRangeList & list) {
 		class LinkKeeper: public ldomNodeCallback {
 			ldomXRangeList &_list;
 			bool check_first_text_node_parents_done;
+			// Blaze: DTBook keeps its native note references in the parsed book.
+			lUInt16 _noteRef;
+			bool isLink(ldomNode *node) const {
+				lUInt16 id = node->getNodeId();
+				return id == el_a || (_noteRef && id == _noteRef);
+			}
 		public:
-			LinkKeeper(ldomXRangeList & list) : _list(list) {
+			LinkKeeper(ldomXRangeList & list, lUInt16 noteRef) : _list(list), _noteRef(noteRef) {
 				check_first_text_node_parents_done = false;
 			}
 			/// called for each found text fragment in range
@@ -6012,7 +6018,7 @@ void LVDocView::getCurrentPageLinks(ldomXRangeList & list) {
 				ldomNode * node = r->getStart().getNode();
 				while ( node && !node->isElement() )
 					node = node->getParentNode();
-				while ( node && node->getNodeId() != el_a )
+				while ( node && !isLink(node) )
 					node = node->getParentNode();
 				if ( node ) { // <a> parent of first text node found
 					ldomXPointerEx xp = ldomXPointerEx(node, 0);
@@ -6024,7 +6030,7 @@ void LVDocView::getCurrentPageLinks(ldomXRangeList & list) {
 			virtual bool onElement(ldomXPointerEx * ptr) {
 				//
 				ldomNode * elem = ptr->getNode();
-				if (elem->getNodeId() == el_a) {
+				if (isLink(elem)) {
 					for (int i = 0; i < _list.length(); i++) {
 						if (_list[i]->getStart().getNode() == elem)
 							return true; // don't add, duplicate found!
@@ -6039,7 +6045,7 @@ void LVDocView::getCurrentPageLinks(ldomXRangeList & list) {
 				return true;
 			}
 		};
-		LinkKeeper callback(list);
+		LinkKeeper callback(list, getDocument()->findElementNameIndex("noteref"));
 		page->forEach(&callback);
 		if (m_view_mode == DVM_PAGES && getVisiblePageCount() > 1) {
 			// process second page

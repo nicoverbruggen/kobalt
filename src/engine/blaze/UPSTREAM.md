@@ -744,7 +744,9 @@ If the image has no alternative text, Blaze tries the image's own title. The sav
 
 **Summary:** spine items of type `application/x-dtbook+xml` load as chapters.
 
-**Code:** [dtbook.h](extensions/dtbook.h) and `ImportEpubDocument` in [epubfmt.cpp](crengine/src/epubfmt.cpp).
+A numbered `noteref` in a test EPUB had no tap target, while an ordinary anchor reached the note. Blaze collects these markers as links and resolves a local `idref` against the enclosing chapter's ID prefix. This works with existing parsed books and keeps each reference in its own copy of a repeated chapter.
+
+**Code:** [dtbook.h](extensions/dtbook.h), `ImportEpubDocument` in [epubfmt.cpp](crengine/src/epubfmt.cpp), `getCurrentPageLinks` in [lvdocview.cpp](crengine/src/lvdocview.cpp) and `getHRef` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
 
 **Upstream:** not upstream.
 

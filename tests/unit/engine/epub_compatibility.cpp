@@ -1768,13 +1768,56 @@ void checkUtf16SupplementaryCharacters()
     }
 }
 
-void checkDtbookChapterWindow()
+test::BookFiles dtbookFiles()
 {
     auto files = test::engineBook(false, 2, 25);
     files["OEBPS/book.opf"].replace(R"(href="c2.xhtml" media-type="application/xhtml+xml")",
                                     R"(href="chapter.xml" media-type="application/x-dtbook+xml")");
     files["OEBPS/toc.ncx"].replace("c2.xhtml", "chapter.xml#harbour");
     files.remove("OEBPS/c2.xhtml");
+    return files;
+}
+
+void checkDtbookNotes()
+{
+    auto files = dtbookFiles();
+    for (const QByteArray marker :
+         { "<a href='#bird'>1</a>", "<noteref idref='#bird'>1</noteref>" }) {
+        files["OEBPS/chapter.xml"] =
+                "<dtbook xmlns='http://www.daisy.org/z3986/2005/dtbook/' version='2005-3'>"
+                "<head/><book><bodymatter><level><hd>Harbour</hd>"
+                "<p id='harbour'>The cormorant returns."
+                + marker + "</p>"
+                + QByteArray("<p>The tide was rising along the sea wall.</p>").repeated(36)
+                + "<note id='bird'><p>1. A seabird. <a href='#harbour'>Back</a></p></note>"
+                  "</level></bodymatter></book></dtbook>";
+        EngineDocument model(test::readerFonts());
+        openPublication(model, files);
+        const auto follow = [&](bool toNote) {
+            const auto links = model.pageLinks();
+            require(links.size() == 1 && !links.first().rectangles.isEmpty(),
+                    ("Missing DTBook tap target for " + marker).constData());
+            const auto link = model.linkDetails(links.first().source);
+            if (toNote && marker.startsWith("<noteref"))
+                require(link.kind == LinkKind::Footnote && link.html.contains("seabird"),
+                        "Default taps must preview the DTBook note");
+            require(!link.target.isEmpty() && model.goTo(link.target), "Cannot follow DTBook link");
+        };
+        require(model.chapters().size() == 2 && model.goTo(model.chapters().last().position),
+                "Cannot open the DTBook passage");
+        const int origin = model.page();
+        follow(true);
+        require(model.page() > origin && !model.searchPage("seabird", model.page()).hits.isEmpty(),
+                "The note marker led to the wrong passage");
+        follow(false);
+        require(model.page() == origin && !model.searchPage("cormorant", origin).hits.isEmpty(),
+                "The note backlink did not return to the original passage");
+    }
+}
+
+void checkDtbookChapterWindow()
+{
+    auto files = dtbookFiles();
     files["OEBPS/chapter.xml"] =
             "<dtbook xmlns='http://www.daisy.org/z3986/2005/dtbook/' version='2005-3' xml:lang='en'>"
             "<head/><book><bodymatter><level><hd>Estuary</hd><p>Water.</p>"
@@ -2775,6 +2818,7 @@ int main(int argc, char **argv)
     checkPrefixedClosingTags();
     checkInlinePrintedPages();
     checkDtbookChapterWindow();
+    checkDtbookNotes();
     checkCodecs();
     checkInterlacedGifRows();
     checkMalformedGifs();

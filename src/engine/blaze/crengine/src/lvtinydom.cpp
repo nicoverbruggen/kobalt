@@ -17514,7 +17514,7 @@ lChar32 ldomXPointer::getChar()
     return text[offset];
 }
 
-/// returns href attribute of <A> element, plus xpointer of <A> element itself
+/// returns the destination and an xpointer to the link
 lString32 ldomXPointer::getHRef(ldomXPointer & a_xpointer)
 {
     if ( isNull() )
@@ -17522,12 +17522,24 @@ lString32 ldomXPointer::getHRef(ldomXPointer & a_xpointer)
     ldomNode * node = getNode();
     while ( node && !node->isElement() )
         node = node->getParentNode();
-    while ( node && node->getNodeId()!=el_a )
+    while ( node && node->getNodeId()!=el_a && !node->isNodeName("noteref") )
         node = node->getParentNode();
     if ( !node )
         return lString32::empty_str;
     a_xpointer.setNode(node);
     a_xpointer.setOffset(0);
+    // Blaze: resolve a DTBook note in the current copy of its chapter.
+    // The writer qualifies id, but preserves the original idref in cached books.
+    if (node->getNodeId() != el_a) {
+        const lString32 ref = node->getAttributeValue("idref");
+        if (ref.length() < 2 || ref[0] != '#')
+            return lString32::empty_str;
+        while (node && node->getNodeId() != el_DocFragment)
+            node = node->getParentNode();
+        if (!node)
+            return lString32::empty_str;
+        return cs32("#") + node->getAttributeValue(attr_id) + "_ " + ref.substr(1);
+    }
     lString32 ref = node->getAttributeValue( LXML_NS_ANY, attr_href );
     if (!ref.empty() && ref[0] != '#')
         ref = DecodeHTMLUrlString(ref);

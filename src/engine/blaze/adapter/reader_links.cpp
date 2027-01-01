@@ -334,8 +334,9 @@ NoteMatch noteReference(ldomNode *node)
             return NoteMatch::Passage;
         }
     }
-    if (token(node, "type", "noteref", true) || token(node, "role", "doc-noteref")
-        || token(node, "rel", "footnote") || token(node, "type", "note")) {
+    if (node->isNodeName("noteref") || token(node, "type", "noteref", true)
+        || token(node, "role", "doc-noteref") || token(node, "rel", "footnote")
+        || token(node, "type", "note")) {
         return NoteMatch::Explicit;
     }
     if (token(node, "type", "link", true) || token(node, "role", "doc-link")) {
@@ -1260,7 +1261,8 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
             match = NoteMatch::Passage;
         }
     }
-    auto markup = NoteMarkup::None;
+    auto markup = node->isNodeName("noteref") && target->isNodeName("note") ? NoteMarkup::Container
+                                                                            : NoteMarkup::None;
     int ancestors = 0;
     for (auto *parent = target;
          match != NoteMatch::Passage && parent && !parent->isNodeName("DocFragment");

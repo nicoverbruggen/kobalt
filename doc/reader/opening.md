@@ -166,7 +166,7 @@ On Kobo, [installation validation](kobo-ota.md#first-boot-and-recovery) must fin
   - By default, Adobe DRM, Kobo DRM, Tolino encryption and unknown protection flags stay in the built-in reader. A watermark alone does not exclude a book. Protection queries read classifications and record presence, never key values. A metadata query failure keeps the built-in reader active.
 
 
-- EPUB 2 books can use DTBook XML for chapters. Blaze reads headings, paragraphs and links, including NCX links to a passage inside a chapter. This covers text reading only.
+- EPUB 2 books can use DTBook XML for chapters. Blaze reads headings, paragraphs and links, including note references within a chapter and NCX links to a passage inside a chapter. This covers text reading only.
 
 ## Limits
 

@@ -1,6 +1,10 @@
 #include "kobalt_settings.h"
+#ifndef Q_MOC_RUN
+#  include "app/library/transfer_dialog.h"
+#endif
 #include "native_font_scale.h"
 #include "native_labels.h"
+#include "native_network_state.h"
 #include "native_symbol.h"
 #include "library_tab.h"
 #include "build_info.h"
@@ -448,6 +452,37 @@ public slots:
 private:
     QPointer<ui::ChoiceModal> grayscaleDialog;
 
+    void transferBooks(QPushButton *button, std::function<void(bool)> refresh)
+    {
+        if (!screen || !bindings.transferAvailable()) {
+            refresh(false);
+            return;
+        }
+        const auto readerScale = ui::textScale();
+        ui::setTextScale(ui::largeTextScale(nativeFontScale()));
+        auto *dialog = bindings.transferBooks(screen);
+        ui::setTextScale(readerScale);
+        if (dialog) {
+            stylePrompt(dialog);
+            dialog->fitCard();
+            // A disconnect/reconnect can finish before the user dismisses
+            // the transfer, while the coordinator still owns the listener.
+            connect(dialog, &QObject::destroyed, button,
+                    [button, refresh] { qt::later(0, button, [refresh] { refresh(true); }); });
+        }
+    }
+
+    void stylePrompt(QWidget *dialog)
+    {
+        // Nickel can paint white behind the hatch and supply a serif font.
+        ignoreNativeFontScale(dialog);
+        const auto sans = libraryTab::systemFonts(view->font().family()).sans;
+        dialog->setStyleSheet(QString("#%1 { background: transparent; }"
+                                      "QLabel, QPushButton { font-family: \"%2\"; }")
+                                      .arg(dialog->objectName(), sans));
+        dialog->setProperty("kobalt_touch_window", true);
+    }
+
     void showGrayscaleConfirmation()
     {
         if (!screen)
@@ -468,15 +503,7 @@ private:
             ui::setTextScale(readerScale);
             grayscaleDialog = dialog;
             dialog->setObjectName("kobaltGrayscaleConfirmation");
-            // This prompt sits directly on Nickel's Settings screen. Its host
-            // can paint white behind the hatch and supply a serif font.
-            ignoreNativeFontScale(dialog);
-            const auto sans = libraryTab::systemFonts(view->font().family()).sans;
-            dialog->setStyleSheet(
-                    QString("#kobaltGrayscaleConfirmation { background: transparent; }"
-                            "QLabel, QPushButton { font-family: \"%1\"; }")
-                            .arg(sans));
-            dialog->setProperty("kobalt_touch_window", true);
+            stylePrompt(dialog);
             dialog->dismissed = [dialog] { dialog->hide(); };
             connect(dialog->secondaryButton(), &QPushButton::clicked, dialog, &QWidget::hide);
             connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, dialog] {
@@ -589,6 +616,41 @@ private:
                                                  grayscaleSwitch, "kobaltSystemGrayscaleRow",
                                                  look));
             }
+        }
+
+        if (bindings.transferAvailable && bindings.transferBooks) {
+            // A separate row lets Nickel move the action onto the next page
+            // when the System Integration switches fill the first one.
+            auto *row = new QWidget(content);
+            auto *layout = new QVBoxLayout(row);
+            const int margin = ui::px(24);
+            layout->setContentsMargins(0, margin, 0, margin);
+            layout->setSpacing(0);
+            auto *button =
+                    libraryTab::actionButton(row, strings::get("transfer.title"),
+                                             libraryTab::systemFonts(view->font().family()).serif);
+            button->setObjectName("kobaltTransferBooks");
+            layout->addWidget(button, 0, Qt::AlignHCenter);
+            auto *hint = label(row, strings::get("transfer.offline"), look);
+            hint->setAlignment(Qt::AlignCenter);
+            layout->addWidget(hint);
+            // Nickel measures each page once. Leave room for either caption.
+            hint->ensurePolished();
+            const auto offlineHeight = hint->heightForWidth(look.rowWidth);
+            hint->setText(strings::get("transfer.public"));
+            hint->setFixedHeight(qMax(offlineHeight, hint->heightForWidth(look.rowWidth)));
+            const auto refresh = [button, hint,
+                                  available = bindings.transferAvailable](bool online) {
+                const bool ready = online && available();
+                button->setEnabled(ready);
+                hint->setText(ready ? strings::get("transfer.public")
+                                    : strings::get("transfer.offline"));
+            };
+            refresh(true);
+            observeTransferWifi(button, refresh);
+            connect(button, &QPushButton::clicked, this,
+                    [this, button, refresh] { transferBooks(button, refresh); });
+            content->addRow(row);
         }
 
         auto *about = content->addSection(heading(content, strings::get("library.about"), look));

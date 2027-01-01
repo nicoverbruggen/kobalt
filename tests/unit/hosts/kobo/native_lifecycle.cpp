@@ -420,6 +420,22 @@ int main(int argc, char **argv)
     emit usb->doneProcessing();
     emit usb->doneProcessing();
     require(scanCompletions == 1, "Scan completion was not consumed exactly once");
+    {
+        QObject transfer;
+        require(lifecycle.scanLibrary([&] { ++scanCompletions; }, &transfer),
+                "The next transfer could not start a scan");
+    }
+    emit usb->doneProcessing();
+    require(scanCompletions == 1, "A later scan replied to an abandoned transfer");
+    {
+        QObject transfer;
+        require(lifecycle.scanLibrary([&] { ++scanCompletions; }, &transfer),
+                "Could not start a scan before timeout");
+    }
+    require(lifecycle.scanLibrary([&] { ++scanCompletions; }),
+            "An expired transfer retained the scan callback");
+    emit usb->doneProcessing();
+    require(scanCompletions == 2, "The new scan did not complete");
     require(!kobalt::NativeLifecycle::shouldWaitForImport(0),
             "Kobalt waits on firmware without an import manager");
     require(lifecycle.connected(), "Mock Nickel managers did not connect");
@@ -965,6 +981,13 @@ int main(int argc, char **argv)
     require(usbWakeups == 1, "Unlock did not deliver the wake after USB cancellation");
     lifecycle.wake = {};
     lifecycle.usbCancelled = {};
+    std::function<void()> stopped;
+    lifecycle.stopTransfer = [&](std::function<void()> ready) { stopped = std::move(ready); };
+    kobalt::NativeLifecycle::interceptUsbWorkflow(usb);
+    kobalt::NativeLifecycle::disconnected();
+    stopped();
+    require(drains.isEmpty(), "A cancelled transfer drain must not close the reader");
+    lifecycle.stopTransfer = {};
     int assetReleases = 0, assetRestores = 0;
     lifecycle.storageReleased = [&] {
         require(!available() && !kobalt::NativeLifecycle::nativeSessionSaveAllowed(),

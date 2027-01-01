@@ -163,6 +163,12 @@ The reader skips a verified reconnect and logs `wifi-power-saver` with `moment` 
 
 Kobalt's own silent requests resolve `connectWirelessSilently()` with `dlsym` and do not pass through the hook. Skipping the call turns nothing off, so nothing waits on the main thread. When the book closes, Nickel connects again the next time it needs to.
 
+### Transfer books
+
+The session holds standby through the coordinator and protects Wi-Fi from Kobalt's own shutdown requests. On opening and every 30 seconds until the receiver stops, the firmware 4 adapter reports `QEvent::NetworkReplyUpdated` directly to the wireless watchdog and the registered `TimeEvent` type directly to `PowerManager::filter`. The latter updates the last-use time for Nickel's automatic sleep alarm. Neither event is broadcast to other objects. Firmware 6 exposes the same updates directly through `WifiWatchdog::updateLastActivityToNow()` and `PowerManager::updateLastUsed()`. These paths were checked on 4.46.23852 and 6.0.279225. If an interface is missing, its timer remains under Nickel's control.
+
+The session leaves radio and power preferences alone. Explicit sleep stops the listener. USB and shutdown wait for the worker to release its files before continuing.
+
 ### What Nickel does when Wi-Fi goes off
 
 `WirelessManager::off()` runs part of its work on the calling thread before it hands the radio to a worker:

@@ -2,9 +2,9 @@
 #include <atomic>
 
 namespace kobalt {
-// The updater uses its own Qt network manager. Nickel's idle clock does
-// not see those requests. Jobs are queued on the GUI thread and destroyed
-// on a worker, even if the window that requested the update has gone away.
+// The updater and book transfers use their own Qt sockets. Kobalt's Wi-Fi
+// cleanup must leave the radio alone until every user has released it.
+// Updates can be destroyed on a worker after the requesting window closes.
 class UpdateWifiUse
 {
 public:

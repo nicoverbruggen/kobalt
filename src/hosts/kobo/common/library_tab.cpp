@@ -332,18 +332,8 @@ private:
         body->setFixedSize(bodyWidth + 2, bodyHeight + px(this, 4));
         column->addWidget(body, 0, Qt::AlignHCenter);
         column->addSpacing(px(this, 64));
-        auto *open = new QPushButton(strings::get("library_tab.open"), this);
+        auto *open = actionButton(this, strings::get("library_tab.open"), fonts.serif);
         open->setObjectName("kobaltLibraryTabOpen");
-        open->setFocusPolicy(Qt::NoFocus);
-        applyFont(open, fonts.serif, 34, true);
-        // As Nickel's grey buttons: dark with white text while pressed.
-        open->setStyleSheet(QString("QPushButton { %1 background:#d9d9d9; border:none;"
-                                    " padding:%2px %3px; }"
-                                    " QPushButton:pressed { background:#262626; color:white; }")
-                                    .arg(open->styleSheet())
-                                    .arg(px(this, 18))
-                                    .arg(px(this, 24)));
-        new TouchClick(open);
         column->addWidget(open, 0, Qt::AlignHCenter);
         column->addStretch(1);
         connect(open, &QPushButton::clicked, this, [] {
@@ -570,6 +560,23 @@ void TabController::addNavigationTab(QWidget *view)
 const QString key = QStringLiteral("standalone_mode");
 // The same file as nickel::selectionPath, which also holds the reader choice.
 const QString configPath = QStringLiteral(KOBALT_CONFIG_DIR "/config.json");
+
+QPushButton *actionButton(QWidget *parent, const QString &text, const QString &family)
+{
+    auto *button = new QPushButton(text, parent);
+    button->setFocusPolicy(Qt::NoFocus);
+    applyFont(button, family, 34, true);
+    // As Nickel's grey buttons: dark with white text while pressed.
+    button->setStyleSheet(QString("QPushButton { %1 background:#d9d9d9; border:none;"
+                                  " padding:%2px %3px; }"
+                                  " QPushButton:pressed { background:#262626; color:white; }"
+                                  " QPushButton:disabled { color:#8c8c8c; }")
+                                  .arg(button->styleSheet())
+                                  .arg(px(parent, 18))
+                                  .arg(px(parent, 24)));
+    new TouchClick(button);
+    return button;
+}
 
 bool supported()
 {

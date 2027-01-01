@@ -11,6 +11,11 @@
 class QStackedWidget;
 
 namespace kobalt {
+namespace library {
+class TransferDialog;
+struct TransferCatalog;
+} // namespace library
+
 namespace shell {
 class StartScreen;
 }
@@ -40,11 +45,19 @@ public:
 
     // A Nickel book reset saved data but no reader could show it.
     void showRecoveryNotice(ReaderNotice notice);
+    void
+    setTransferAction(std::function<library::TransferDialog *(QWidget *, const QString &)> show,
+                      std::function<bool()> available);
 
     std::function<void()> documentFallback;
     // A local document selected in My Books can arrive before the first scan.
     void openDocument(const QString &path, const QString &position = {},
                       const QString &fingerprint = {});
+
+    static library::TransferCatalog transferIndex(const LibrarySession *shelf,
+                                                  const QString &directory, bool privateShelf);
+
+    void rescanBooks() { store.scan(); }
 
     // Between Nickel's sleep and wake.
     bool sleeping() const { return asleep; }

@@ -291,6 +291,12 @@ int main(int argc, char **argv)
     entry.modified = original.lastModified().toMSecsSinceEpoch();
     catalog.entries.insert(original.filePath(), entry);
     catalog.entries.insert(folder + "/earlier.txt", entry); // stale metadata
+    std::atomic_int lookups{ 0 };
+    catalog.lookup = [&](const QString &path, TransferCatalog::Entry &metadata) {
+        ++lookups;
+        if (path == folder + "/earlier.txt")
+            metadata.author = "Indexed by device";
+    };
     std::atomic_int cacheReads{ 0 };
     catalog.cachedCover = [&](const QString &, qint64, qint64) {
         ++cacheReads;
@@ -315,6 +321,7 @@ int main(int argc, char **argv)
     server.allowDownloads(true);
     for (const auto *route : { "books", "thumbnail", "download" })
         next.send(next.headers(route) + "\r\n", 403);
+    require(!lookups.load(), "Private metadata requires permission and pairing");
     const auto rows = QJsonDocument::fromJson(get("books", {}, 200)).array();
     require(rows.size() == 3 && !cacheReads.load(), "Listing must be flat and cache-free");
     bool indexed = false, plain = false;
@@ -325,6 +332,7 @@ int main(int argc, char **argv)
                     && row.value("format") == "KEPUB.EPUB";
         if (row.value("name") == "earlier.txt")
             plain = row.value("title").toString().isEmpty()
+                    && row.value("author") == "Indexed by device"
                     && row.value("size").toInt() == earlier.size();
     }
     require(indexed && plain, "Use cached metadata only for the matching file");
@@ -332,12 +340,14 @@ int main(int argc, char **argv)
             "Use the existing Library thumbnail first");
     get("thumbnail", "earlier.txt", 404);
     require(cacheReads.load() == 1, "A cache miss should fall back to a format icon");
+    const auto before = lookups.load();
     for (const auto *outside : { "../earlier.txt", "shelf/other.txt", ".hidden.txt", "shortcut.txt",
                                  "settings.json", "partial.epub.part", "incomplete.part.txt" }) {
         get("download", outside, 404);
         get("thumbnail", outside, 404);
     }
-    require(cacheReads.load() == 1, "Do not query caches outside the selected folder");
+    require(cacheReads.load() == 1 && lookups.load() == before,
+            "Do not query caches outside the selected folder");
     require(get("download", name, 200) == book && get("download", "earlier.txt", 200) == earlier,
             "Download the complete, unchanged original");
     server.allowDownloads(false);

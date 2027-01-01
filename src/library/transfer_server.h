@@ -19,6 +19,8 @@ struct TransferCatalog
     };
 
     QMap<QString, Entry> entries;
+    // Optional read-only lookup on the transfer worker for an eligible file.
+    std::function<void(const QString &, Entry &)> lookup;
     // A platform may have another cache keyed by file attributes. Never
     // invoke an opening, scanning or cover-generation path on a miss.
     std::function<QImage(const QString &, qint64, qint64)> cachedCover;

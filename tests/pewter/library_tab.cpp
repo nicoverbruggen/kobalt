@@ -381,6 +381,7 @@ void checkLibrary(const QString &fixtures, bool usb, DisableLibrary disable = Di
         };
         return host;
     };
+    QStringList destinations;
     nickel::LibrarySession session(paths, test::readerFonts(), test::readerPlaceholder(), services,
                                    root, catalogue);
     nickel::NickelPage page;
@@ -421,6 +422,31 @@ void checkLibrary(const QString &fixtures, bool usb, DisableLibrary disable = Di
             require(button && button->isVisible() && button->isEnabled(), name);
             button->click();
         };
+        session.setTransferAction(
+                [&](QWidget *owner, const QString &folder) -> library::TransferDialog * {
+                    require(owner == start->library(), "Transfer uses the current Library view");
+                    destinations.append(folder);
+                    return nullptr;
+                },
+                [] { return true; });
+        click("libraryMore");
+        click("libraryMoreTransfer");
+        require(destinations.size() == 1 && destinations.last().isEmpty(),
+                "The normal shelf receives books on public storage");
+        const auto folder = root + "/.adds/kobalt/books";
+        const auto hiddenBook = folder + "/private.epub";
+        require(QDir().mkpath(folder) && QFile::copy(first, hiddenBook), "seed a private shelf");
+        session.rescanBooks();
+        waitFor([&] { return !start->library()->isScanning() && percent(hiddenBook) >= 0; },
+                "select the private shelf");
+        click("libraryMore");
+        click("libraryMoreTransfer");
+        require(destinations.size() == 2 && destinations.last() == folder,
+                "The private shelf receives books in its own folder");
+        require(QFile::remove(hiddenBook), "remove the last private book");
+        session.rescanBooks();
+        waitFor([&] { return !start->library()->isScanning() && percent(shared) == 43; },
+                "return to the normal shelf");
         click("libraryMore");
         click("libraryMoreSettings");
         click("settingsDisplay");

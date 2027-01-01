@@ -4,6 +4,9 @@
 #include "clocks.h"
 #include "reading/appearance_settings.h"
 #include "reader_coordinator.h"
+#include "app/library/transfer_dialog.h"
+#include "book_transfer_session.h"
+#include "native_network_state.h"
 #include "native_wifi_power.h"
 #include "library_tab.h"
 #include "library_session.h"
@@ -385,6 +388,8 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
                 && heldSave->openingSaveParked();
     };
     lifecycle->sleepWorkBlocker = [this]() -> const char * {
+        if (transfer && transfer->holdsStandby())
+            return "book-transfer";
         if (homeSleep->waitingForFonts())
             return "sleep-fonts";
         if (run.reader && run.reader->pendingNetworkSync())
@@ -549,6 +554,8 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
                 NativeLifecycle::stockStorageGeneration);
     };
     lifecycle->preparePowerScreen = [this](NativeLifecycle::Shutdown mode) {
+        if (transfer)
+            transfer->interrupt();
         homeSleep->pauseBookUpdates(true);
         if (mode == NativeLifecycle::Shutdown::Reboot) {
             homeSleep->clear();
@@ -594,6 +601,22 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
             disposeForTransition([] { });
     };
     routeLifecycleToLibrary();
+    // Both USB entry points wait here before releasing the Library or
+    // Nickel's storage. A simultaneous shutdown joins the same drain.
+    lifecycle->stopTransfer = [this](std::function<void()> ready) {
+        if (transfer)
+            transfer->interrupt(std::move(ready));
+        else
+            ready();
+    };
+    lifecycle->prepareShutdown =
+            [this, prepare = std::move(lifecycle->prepareShutdown)](NativeLifecycle::Shutdown mode,
+                                                                    std::function<void()> ready) {
+                if (transfer)
+                    transfer->interrupt([prepare, mode, ready] { prepare(mode, ready); });
+                else
+                    prepare(mode, std::move(ready));
+            };
     if (bindings_.installInput)
         bindings_.installInput(this);
     connect(&timer, &QTimer::timeout, this, [this] { poll(); });
@@ -686,7 +709,47 @@ void ReaderCoordinator::finishHomeNavigation()
 
 bool ReaderCoordinator::idle() const
 {
-    return !library && !busy && !run.reader && !run.fallbackAlert && !lifecycle->draining;
+    return !library && !transfer && !busy && !run.reader && !run.fallbackAlert
+            && !lifecycle->draining;
+}
+
+QString ReaderCoordinator::bookTransferAddress() const
+{
+    if (!startupReady || transfer || updating || busy || run.reader || run.fallbackAlert
+        || lifecycle->blocked() || lifecycle->draining || NativeLifecycle::suspended()
+        || (library && library->reading()))
+        return {};
+    return transferWifiAddress();
+}
+
+library::TransferDialog *ReaderCoordinator::showBookTransfer(QWidget *parent,
+                                                             const QString &privateShelf)
+{
+    const auto address = bookTransferAddress();
+    if (!parent || address.isEmpty())
+        return nullptr;
+    BookTransferSession::Scan scan;
+    if (privateShelf.isEmpty()) {
+        scan = [this](QObject *owner, std::function<void()> done) {
+            return lifecycle->scanLibrary(std::move(done), owner);
+        };
+    }
+    auto *view = new library::TransferDialog(parent, !privateShelf.isEmpty());
+    transfer = new BookTransferSession(
+            view, std::move(scan),
+            [this, shelf = library] {
+                if (shelf && shelf == library && !lifecycle->blocked())
+                    shelf->rescanBooks();
+            },
+            this);
+    const auto directory =
+            privateShelf.isEmpty() ? QStringLiteral("/mnt/onboard/Books/Kobalt") : privateShelf;
+    transfer->start(address, directory,
+                    LibrarySession::transferIndex(library, directory, !privateShelf.isEmpty()));
+    view->show();
+    view->raise();
+    view->setFocus();
+    return view;
 }
 
 void ReaderCoordinator::finishStartup()
@@ -1584,6 +1647,11 @@ void ReaderCoordinator::showLibraryPage()
     library = new LibrarySession(environment_.paths, environment_.fonts(),
                                  environment_.placeholderFamily(), services,
                                  QStringLiteral("/mnt/onboard"));
+    library->setTransferAction(
+            [this](QWidget *parent, const QString &folder) {
+                return showBookTransfer(parent, folder);
+            },
+            [this] { return bookTransferAvailable(); });
     enableLibraryOpening();
     // Opening a Nickel book can reset saved data without showing a reader.
     if (pendingNotice.name == QLatin1String("recoveryNotice"))
@@ -1631,6 +1699,8 @@ void ReaderCoordinator::closeLibrary()
 {
     if (!library)
         return;
+    if (transfer)
+        transfer->interrupt();
     // On Exit or USB, the page also owns any hidden, prepared reader.
     // When opening a book the page and those controls go to the reader.
     if (libraryPage)
@@ -1659,6 +1729,8 @@ void ReaderCoordinator::routeLifecycleToLibrary()
     // A book open in the Library hands its own sleep frame to the sleep
     // screen, so the coordinator must not prepare its Home frame over it.
     lifecycle->sleep = [this, original = std::move(lifecycle->sleep)] {
+        if (transfer)
+            transfer->sleep();
         if (library && library->reading()) {
             library->sleep();
             return;
@@ -1682,6 +1754,11 @@ void ReaderCoordinator::routeLifecycleToLibrary()
     route(lifecycle->beforeWake, &LibrarySession::prepareWake);
     route(lifecycle->cancelWake, &LibrarySession::cancelWake);
     route(lifecycle->wake, &LibrarySession::wake);
+    lifecycle->wake = [this, original = std::move(lifecycle->wake)] {
+        original();
+        if (transfer && !lifecycle->blocked())
+            transfer->wake();
+    };
     lifecycle->readerInputActive = [this, original = std::move(lifecycle->readerInputActive)] {
         return (library && library->isVisible() && !library->sleeping())
                 || (original && original());

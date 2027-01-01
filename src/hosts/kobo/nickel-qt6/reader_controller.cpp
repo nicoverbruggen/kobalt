@@ -158,7 +158,7 @@ bool alternativeEnabled()
     return readJson(selectionPath).value("enabled").toBool(false);
 }
 
-bool settingsReady = false;
+QPointer<ReaderCoordinator> settingsReader;
 void *(*prerenderManager)();
 void (*stopPrerendering)(void *);
 
@@ -187,7 +187,7 @@ void updatePrerendering()
     if (benchmarkReader >= 0)
         block = benchmarkReader != 0;
 #endif
-    const bool next = block && settingsReady && readerAvailable();
+    const bool next = block && settingsReader && readerAvailable();
     // Cache the choice at startup and after USB. A Home paint must not
     // read settings from storage while the finger is on the screen.
     kobalt::platform::setHomePressEnabled(next && alternativeEnabled());
@@ -274,7 +274,7 @@ extern "C" __attribute__((visibility("default"))) void kobalt_settings_construct
                                                                                    QWidget *parent)
 {
     settingsConstructor(view, parent);
-    if (!settingsReady)
+    if (!settingsReader)
         return;
     kobalt::nickel::installKobaltSettings(
             view,
@@ -284,6 +284,10 @@ extern "C" __attribute__((visibility("default"))) void kobalt_settings_construct
               [] { return environment().grayscaleConfirmed; },
               [](bool on, std::function<void(bool)> done) {
                   environment().saveSystemGrayscale(on, std::move(done));
+              },
+              [] { return settingsReader && settingsReader->bookTransferAvailable(); },
+              [](QWidget *owner) {
+                  return settingsReader ? settingsReader->showBookTransfer(owner) : nullptr;
               } });
 }
 #ifdef KOBALT_READER_HARDWARE
@@ -546,10 +550,10 @@ public:
             finish();
             return;
         }
-        settingsReady = true;
+        settingsReader = candidate;
         updatePrerendering();
         if (reentered) {
-            settingsReady = false;
+            settingsReader = nullptr;
             updatePrerendering();
             delete candidate;
             waiting("reentrant-opening");
@@ -558,7 +562,7 @@ public:
         }
 #ifdef KOBALT_READER_HARDWARE
         if (!kobalt_startup_recovered(startupPath, KOBALT_CONFIG_DIR "/startup-removed.txt")) {
-            settingsReady = false;
+            settingsReader = nullptr;
             updatePrerendering();
             delete candidate;
             waiting("startup-guard");

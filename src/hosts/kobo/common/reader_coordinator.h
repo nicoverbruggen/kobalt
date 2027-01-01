@@ -25,6 +25,10 @@
 class QKeyEvent;
 
 namespace kobalt {
+namespace library {
+class TransferDialog;
+}
+
 namespace native {
 class PublicationEndpoint;
 }
@@ -62,6 +66,7 @@ struct ReaderEnvironment;
 class BatteryHistory;
 class HomeSleepScreen;
 class LibrarySession;
+class BookTransferSession;
 // Every accepted native opening invalidates a closed reader snapshot.
 void forgetHomeSleepScreen();
 
@@ -122,12 +127,18 @@ public:
     void prepareStartupReader();
     // Shared books leave the Library through Nickel's normal opening path.
     void openLibrary();
+
+    bool bookTransferAvailable() const { return !bookTransferAddress().isEmpty(); }
+
+    library::TransferDialog *showBookTransfer(QWidget *parent, const QString &privateShelf = {});
     // Kobalt's interface fonts, loaded once. The home sleep screen and the
     // Kobalt tab's logo use them outside a book.
     bool loadInterfaceFonts();
 
 private:
     QPointer<nickel::LibrarySession> library;
+    QPointer<BookTransferSession> transfer;
+    QString bookTransferAddress() const;
     // The Library's page in Nickel's view stack.
     std::unique_ptr<nickel::NickelPage> libraryPage;
     void showLibraryPage();

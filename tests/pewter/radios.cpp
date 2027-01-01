@@ -1,3 +1,7 @@
+#include "hosts/kobo/common/book_transfer_power.h"
+#include <QEvent>
+#include <QPointer>
+#include <QTimer>
 #include "hosts/kobo/common/native_bluetooth_dbus.h"
 #include "hosts/kobo/common/native_radios.h"
 #include "hosts/kobo/common/native_wifi_power.h"
@@ -397,12 +401,106 @@ extern "C" void *nh_dlhook(void *, const char *, void *)
     return nullptr;
 }
 
+class TimeEvent
+{
+public:
+    static int eventType();
+};
+
+int TimeEvent::eventType()
+{
+    return QEvent::User + 32;
+}
+
+class PowerManager : public QObject
+{
+public:
+    static PowerManager *sharedInstance();
+    void updateLastUsed();
+    bool filter(QObject *, QEvent *);
+};
+
+PowerManager *PowerManager::sharedInstance()
+{
+    static PowerManager instance;
+    return &instance;
+}
+
+void PowerManager::updateLastUsed()
+{
+    calls << "activity";
+}
+
+bool PowerManager::filter(QObject *, QEvent *event)
+{
+    if (event->type() == TimeEvent::eventType())
+        calls << "activity";
+    return false;
+}
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+class WifiWatchdog : public QObject
+#else
+class WirelessWatchdog : public QObject
+#endif
+{
+public:
+    static QObject *sharedInstance();
+    void updateLastActivityToNow();
+    bool filter(QObject *, QEvent *);
+};
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+using TransferWatchdog = WifiWatchdog;
+#else
+using TransferWatchdog = WirelessWatchdog;
+#endif
+
+QObject *TransferWatchdog::sharedInstance()
+{
+    static TransferWatchdog instance;
+    return &instance;
+}
+
+void TransferWatchdog::updateLastActivityToNow()
+{
+    calls << "network";
+}
+
+bool TransferWatchdog::filter(QObject *, QEvent *event)
+{
+    if (event->type() == QEvent::NetworkReplyUpdated)
+        calls << "network";
+    return false;
+}
+
+void transferPower()
+{
+    QPointer<QTimer> timer;
+    {
+        QObject session;
+        calls.clear();
+        nickel::protectBookTransfer(&session);
+        const auto expected = QStringList() << "network" << "activity";
+        require(calls == expected, "notify both idle clocks immediately");
+        timer = session.findChild<QTimer *>();
+        require(timer && timer->isActive() && timer->interval() < 60000,
+                "renew before auto sleep and wireless idle");
+        calls.clear();
+        QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection);
+        require(calls == expected, "renew a waiting transfer");
+    }
+    require(!timer, "closing transfers leaves no power timer");
+    calls.clear();
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication application(argc, argv);
     // The switches run while the reader takes input, behind the sheet. With
     // KOBALT_STRICT_MAIN_THREAD=1 a wait outside an AllowBlocking scope aborts.
     mainthread::Interaction screen([] { return true; });
+    transferPower();
     periodicSync();
     wifiSwitch();
     bluetoothSwitch();

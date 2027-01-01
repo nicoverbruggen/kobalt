@@ -285,13 +285,13 @@ using Headers = QMap<QByteArray, QByteArray>;
 struct Session
 {
     Session(QString folder, QString mount, const std::atomic_bool &cancel,
-            const std::atomic_bool &allow, const TransferCatalog &index,
+            const std::atomic_bool &allow, TransferCatalog index,
             std::function<void(const TransferStatus &)> callback)
         : directory(std::move(folder)),
           requiredMount(std::move(mount)),
           cancelled(cancel),
           downloads(allow),
-          catalog(index),
+          catalog(std::move(index)),
           notify(std::move(callback))
     {
     }
@@ -299,7 +299,7 @@ struct Session
     const QString directory, requiredMount;
     const std::atomic_bool &cancelled;
     const std::atomic_bool &downloads;
-    const TransferCatalog &catalog;
+    TransferCatalog catalog;
     std::function<void(const TransferStatus &)> notify;
     TransferStatus status;
     QByteArray token;
@@ -443,6 +443,9 @@ private:
         const auto found = entries.constFind(path);
         if (found != entries.cend() && found->size == book.size && found->modified == book.modified)
             book = *found;
+        if (!book.hidden && session.catalog.lookup
+            && (book.title.isEmpty() || book.author.isEmpty() || book.cover.isEmpty()))
+            session.catalog.lookup(path, book);
         return !book.hidden;
     }
 
@@ -841,7 +844,7 @@ private:
                          requiredMount,
                          cancelled,
                          downloads,
-                         catalog,
+                         std::move(catalog),
                          [this](const TransferStatus &status) {
                              qt::invoke(
                                      this,

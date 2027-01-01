@@ -1,4 +1,8 @@
 #include "hosts/kobo/common/native_sync_network.h"
+#include "hosts/kobo/common/book_transfer_session.h"
+#include "hosts/kobo/common/book_transfer_power.h"
+#include "hosts/kobo/common/native_network_state.h"
+#include "app/library/transfer_dialog.h"
 #include "hosts/kobo/common/native_wifi_power.h"
 #include "hosts/kobo/nickel-qt5/wifi_override.h"
 #include "storage/record_writer.h"
@@ -68,6 +72,10 @@ signals:
 static WirelessStatus *wirelessStatus = nullptr;
 static bool radioUp = false;
 
+namespace kobalt::nickel {
+void protectBookTransfer(QObject *) { }
+} // namespace kobalt::nickel
+
 extern "C" QObject *_ZN15WirelessManager14sharedInstanceEv()
 {
     return wirelessStatus;
@@ -76,6 +84,171 @@ extern "C" QObject *_ZN15WirelessManager14sharedInstanceEv()
 extern "C" bool _ZNK15WirelessManager2upEv(QObject *)
 {
     return radioUp;
+}
+
+static void bookTransfers()
+{
+    using namespace kobalt;
+    using nickel::BookTransferSession;
+    require(!nickel::usableLocalAddress(QHostAddress::AnyIPv4)
+                    && !nickel::usableLocalAddress(QHostAddress::LocalHost)
+                    && !nickel::usableLocalAddress(QHostAddress("169.254.2.3"))
+                    && !nickel::usableLocalAddress(QHostAddress("fe80::a"))
+                    && nickel::usableLocalAddress(QHostAddress("192.168.43.5")),
+            "The transfer address must be a usable LAN IPv4 address");
+    WirelessStatus wireless;
+    wirelessStatus = &wireless;
+    require(nickel::transferWifiAddress().isEmpty(), "A disabled radio cannot serve books");
+    wirelessStatus = nullptr;
+
+    QWidget host;
+    host.resize(1000, 1400);
+    host.show();
+    int scans = 0, refreshes = 0, releases = 0;
+    std::function<void()> complete;
+    QPointer<QObject> pending;
+    auto scan = [&](QObject *context, std::function<void()> done) {
+        ++scans;
+        pending = context;
+        complete = std::move(done);
+        return true;
+    };
+    auto refresh = [&] { ++refreshes; };
+    auto *view = new library::TransferDialog(&host, false);
+    auto *session = new BookTransferSession(view, scan, refresh, &host);
+    view->show();
+    require(bool(view->downloadsChanged), "Kobo must forward the session download choice");
+    const auto finish = view->done;
+    finish();
+    require(session->holdsStandby() && !scans, "Done must wait for file closure");
+    library::TransferStatus stopped;
+    stopped.received = 3;
+    stopped.stopped = true;
+    session->statusChanged(stopped);
+    require(session->holdsStandby() && pending && scans == 1 && !refreshes,
+            "One Nickel import must precede the Library refresh for the entire batch");
+    session->sleep();
+    session->wake();
+    require(pending && scans == 1, "Wake must preserve an accepted scan");
+    host.hide();
+    require(pending, "Covering the page for import must not cancel the pending refresh");
+    host.show();
+    complete();
+    require(!pending && !session->holdsStandby() && refreshes == 1 && view->isHidden(),
+            "Nickel completion must refresh once, close the screen and release standby");
+
+    view = new library::TransferDialog(&host, true);
+    session = new BookTransferSession(view, {}, refresh, &host);
+    view->show();
+    stopped.expired = true;
+    session->statusChanged(stopped);
+    require(!session->holdsStandby() && !view->isHidden(),
+            "Expiry must release the radio and standby while retaining the summary");
+    const auto acknowledge = view->done;
+    acknowledge();
+    require(scans == 1 && refreshes == 2 && view->isHidden(),
+            "Private transfers must refresh only Kobalt");
+
+    view = new library::TransferDialog(&host, false);
+    session = new BookTransferSession(view, scan, refresh, &host);
+    view->show();
+    session->interrupt([&] { ++releases; });
+    session->interrupt([&] { ++releases; });
+    require(view->isHidden() && !releases && session->holdsStandby(),
+            "A storage handoff must hide the code and wait for the worker");
+    session->statusChanged(stopped);
+    require(releases == 2 && scans == 1 && refreshes == 2 && !session->holdsStandby(),
+            "USB and shutdown must share the drain without importing released storage");
+
+    view = new library::TransferDialog(&host, false);
+    session = new BookTransferSession(view, scan, refresh, &host);
+    view->show();
+    session->statusChanged(stopped);
+    const auto requestImport = view->done;
+    requestImport();
+    require(pending && scans == 2, "A second batch must own a new import");
+    session->interrupt([&] { ++releases; });
+    require(!pending && releases == 3 && !session->holdsStandby() && refreshes == 2,
+            "A handoff during import must retire its callback");
+
+    view = new library::TransferDialog(&host, false);
+    int attempts = 0;
+    QEventLoop retry;
+    session = new BookTransferSession(
+            view,
+            [&](QObject *context, std::function<void()> done) {
+                if (++attempts <= 2)
+                    return false;
+                pending = context;
+                complete = std::move(done);
+                retry.quit();
+                return true;
+            },
+            refresh, &host);
+    view->show();
+    const auto requestBusy = view->done;
+    requestBusy();
+    session->sleep();
+    session->statusChanged(stopped);
+    require(!attempts && !session->holdsStandby(), "Defer Done until wake after worker closure");
+    session->wake();
+    require(attempts == 1, "Wake lost the pending Done action");
+    session->sleep();
+    require(!session->holdsStandby(), "A refused scan cannot hold standby during sleep");
+    session->wake();
+    require(attempts == 2, "Wake must resume a refused request");
+    require(session->holdsStandby() && refreshes == 2, "A busy import must wait for Nickel");
+    QTimer::singleShot(5000, &retry, &QEventLoop::quit);
+    retry.exec();
+    require(attempts == 3 && pending, "A refused scan must retry until accepted");
+    session->sleep();
+    complete();
+    require(!pending && refreshes == 2 && view->isHidden(), "Do not refresh a sleeping shelf");
+    session->wake();
+    require(refreshes == 3 && view->isHidden() && attempts == 3,
+            "Wake must deliver the completed import once without another scan");
+
+    // Let the real worker start. The initial observer reports a disabled
+    // radio, as if it disappeared between the menu tap and opening the port.
+    QTemporaryDir directory;
+    view = new library::TransferDialog(&host, false);
+    session = new BookTransferSession(view, scan, refresh, &host);
+    view->show();
+    wirelessStatus = &wireless;
+    session->start("127.0.0.1", directory.path(), {});
+    require(UpdateWifiUse::active(), "Wi-Fi cleanup must respect an active transfer");
+    QEventLoop stoppedLoop;
+    session->interrupt([&] { stoppedLoop.quit(); });
+    QTimer::singleShot(5000, &stoppedLoop, &QEventLoop::quit);
+    stoppedLoop.exec();
+    require(!UpdateWifiUse::active() && scans == 2 && refreshes == 3,
+            "An interrupted listener must release Wi-Fi without scanning");
+    wirelessStatus = nullptr;
+
+    view = new library::TransferDialog(&host, true);
+    session = new BookTransferSession(view, {}, refresh, &host);
+    view->show();
+    session->sleep();
+    session->wake();
+    require(view->isHidden() && session->holdsStandby(),
+            "A fast wake must not reveal credentials while the worker is stopping");
+    stopped.expired = false;
+    session->statusChanged(stopped);
+    require(view->isVisible() && !session->holdsStandby() && refreshes == 3,
+            "Wake should offer only the completed batch, without restarting transfers");
+    const auto afterSleep = view->done;
+    afterSleep();
+    require(refreshes == 4 && view->isHidden(), "Done should refresh a batch interrupted by sleep");
+
+    view = new library::TransferDialog(&host, false);
+    session = new BookTransferSession(view, scan, refresh, &host);
+    view->show();
+    session->sleep();
+    stopped.received = 0;
+    session->statusChanged(stopped);
+    session->wake();
+    require(view->isHidden() && !session->holdsStandby() && scans == 2,
+            "Wake should not restore an empty session or run a scan");
 }
 
 static void wifiNotifications()
@@ -458,6 +631,7 @@ int main(int argc, char **argv)
     require(logs.isValid(), "Cannot create temporary diagnostics directory");
     kobalt::initializeDiagnostics(logs.path(), false);
     wifiNotifications();
+    bookTransfers();
     wifiManagerLifetime();
     {
         std::atomic<int> reads{ 0 };

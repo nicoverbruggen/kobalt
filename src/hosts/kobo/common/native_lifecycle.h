@@ -2,6 +2,7 @@
 #include "usb_removal.h"
 #include "standby_diagnostics.h"
 #include <QObject>
+#include <QElapsedTimer>
 #include <QPointer>
 #include <QTimer>
 #include <atomic>
@@ -101,8 +102,9 @@ public:
     bool connected() const { return connected_; }
 
     // Request Nickel's ordinary local-library scan after native initialization.
-    // The completion is consumed once, when doneProcessing is emitted.
-    bool scanLibrary(std::function<void()> done);
+    // The completion is consumed once, when doneProcessing is emitted. A
+    // temporary owner can retire its request on timeout or storage handoff.
+    bool scanLibrary(std::function<void()> done, QObject *owner = nullptr);
 
     // Defer installation validation during an import for up to five minutes from startup.
     static bool importIdle();
@@ -127,7 +129,7 @@ public:
     std::function<bool()> openingWorkPending, readerSaveParked;
     std::function<void()> usbCancelled;
     static void finishSleepView();
-    std::function<void(std::function<void()>)> prepareUsb;
+    std::function<void(std::function<void()>)> stopTransfer, prepareUsb;
     std::function<void()> storageReleased, storageRestored;
     // Saves the reader before Nickel shuts down. Nickel continues when the
     // continuation runs or after shutdownSaveMilliseconds, whichever is first.
@@ -179,6 +181,8 @@ private:
     StandbyReasons sleepRefusals;
     bool measuringSleep = false;
     std::function<void()> scanDone;
+    QElapsedTimer startupScan;
+    QPointer<QObject> scanOwner;
     bool eventFilter(QObject *object, QEvent *event) override;
     void beginSleep(const char *source);
     void checkSleepView(const char *source);

@@ -784,7 +784,7 @@ bool NativeLifecycle::interceptShutdown(QObject *manager, Shutdown mode)
 void NativeLifecycle::drainForUsb(quint64 request, std::function<void()> handoff)
 {
     const QPointer<NativeLifecycle> guard(this);
-    prepareUsb([guard, request, handoff] {
+    auto prepared = [guard, request, handoff] {
         storage::afterSleepSnapshotWork([guard, request, handoff] {
             if (!guard || request != guard->generation || !guard->usbPending || guard->storageReady)
                 return;
@@ -793,6 +793,14 @@ void NativeLifecycle::drainForUsb(quint64 request, std::function<void()> handoff
             // Revoke its permit first, then drain off the GUI thread before Nickel exports.
             nickel::ReaderEnvironment::afterStockStorageWork(handoff);
         });
+    };
+    if (!stopTransfer)
+        return prepareUsb(std::move(prepared));
+    stopTransfer([guard, request, prepared] {
+        // Unplug or shutdown can retire this request while files are closing.
+        if (guard && request == guard->generation && guard->usbPending && !guard->storageReady
+            && !guard->poweringOff)
+            guard->prepareUsb(prepared);
     });
 }
 
@@ -963,16 +971,27 @@ void NativeLifecycle::disconnected()
     active->wakeRetry.start(0);
 }
 
-bool NativeLifecycle::scanLibrary(std::function<void()> done)
+static bool importMatches(bool active);
+
+bool NativeLifecycle::scanLibrary(std::function<void()> done, QObject *owner)
 {
     const auto instance = symbol<QObject *(*)()>("_ZN19PlugWorkflowManager14sharedInstanceEv");
     const auto scan = symbol<void (*)(QObject *)>("_ZN19PlugWorkflowManager4syncEv");
-    if (!connected_ || scanDone || !instance || !scan)
+    if (!connected_ || !instance || !scan)
+        return false;
+    // A missing startup completion must not block later transfers forever.
+    // Keep even a slow migration until a transfer needs an idle scanner.
+    if (scanOwner && !(owner && scanOwner == this && startupScan.hasExpired(30000)))
+        return false;
+    if (owner && (blocked() || importMatches(true)))
         return false;
     auto *manager = instance();
     if (!manager)
         return false;
     mainthread::blocking("native-library-scan");
+    if (!owner)
+        startupScan.start();
+    scanOwner = owner ? owner : this;
     scanDone = std::move(done);
     scan(manager);
     return true;
@@ -1004,7 +1023,9 @@ void NativeLifecycle::processingDone()
 {
     auto completed = std::move(scanDone);
     scanDone = {};
-    if (completed)
+    const bool current = !scanOwner.isNull();
+    scanOwner.clear();
+    if (current && completed)
         completed();
     // Ordinary library scans also emit this signal. Only a remount ends USB.
     if (poweringOff || !exported || !remounting)

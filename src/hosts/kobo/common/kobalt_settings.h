@@ -5,6 +5,10 @@
 class QWidget;
 
 namespace kobalt {
+namespace library {
+class TransferDialog;
+}
+
 namespace nickel {
 // Read the current choices each time Manage Kobalt opens.
 struct KobaltSettingsBindings
@@ -16,6 +20,8 @@ struct KobaltSettingsBindings
     std::function<bool()> systemGrayscale;
     std::function<bool()> grayscaleConfirmed;
     std::function<void(bool, std::function<void(bool)>)> setSystemGrayscale;
+    std::function<bool()> transferAvailable;
+    std::function<library::TransferDialog *(QWidget *)> transferBooks;
 };
 
 // Turns the About row of Nickel's More > Settings list into a Kobalt row. The

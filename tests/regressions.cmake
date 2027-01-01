@@ -51,6 +51,7 @@ function(kobalt_regressions group)
             target_link_libraries(kobalt-${name}-tests PRIVATE kobalt-regression-runtime Qt6::Core)
         elseif(check STREQUAL "native_sync_network")
             target_sources(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}/src/hosts/kobo/common/native_sync_network.cpp"
+                "${KOBALT_ROOT}/src/hosts/kobo/common/book_transfer_session.cpp"
                 "${KOBALT_ROOT}/src/hosts/kobo/common/native_sync_network.h"
                 "${KOBALT_ROOT}/src/hosts/kobo/common/window_presentation.cpp"
                 "${KOBALT_ROOT}/src/hosts/kobo/common/native_font_scale.cpp"

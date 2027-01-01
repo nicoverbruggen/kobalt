@@ -6,10 +6,12 @@
 #include "hosts/shared/start_screen.h"
 #include "hosts/shared/canvas.h"
 #include "library/book_metadata.h"
+#include "library/transfer_server.h"
 #include "app/library/library_view.h"
 #include "library_catalogue.h"
 #include "local_book_path.h"
 #include "native_lifecycle.h"
+#include "native_network_state.h"
 #include "orientation.h"
 #include "platform/api/display_refresh.h"
 #include "platform/api/reader_refresh.h"
@@ -53,6 +55,42 @@ std::shared_ptr<library::LocalSource> bookSource()
     return std::make_shared<library::LocalSource>(std::move(options));
 }
 } // namespace
+
+library::TransferCatalog LibrarySession::transferIndex(const LibrarySession *shelf,
+                                                       const QString &directory, bool privateShelf)
+{
+    auto index =
+            shelf ? library::transferCatalog(shelf->store, directory) : library::TransferCatalog{};
+    if (privateShelf)
+        return index;
+    // Manage Kobalt can start without the Library. Open the read-only
+    // connection lazily and release it on the worker before a USB handoff.
+    index.lookup = [db = std::shared_ptr<NickelDatabase>()](
+                           const QString &path, library::TransferCatalog::Entry &book) mutable {
+        if (!db)
+            db = std::make_shared<NickelDatabase>();
+        const auto connection = db->connection();
+        if (!connection.isOpen())
+            return;
+        QSqlQuery query(connection);
+        const auto id = contentId(path);
+        if (!query.prepare("SELECT Title,Attribution,ImageId FROM content WHERE ContentID=? "
+                           "AND ContentType=6 AND COALESCE(Accessibility,0)<>6 "
+                           "AND COALESCE(adobe_location,'')=''"))
+            return;
+        query.addBindValue(id);
+        if (!query.exec() || !query.next() || db->protection(id) != BookProtection::None)
+            return;
+        if (book.title.isEmpty())
+            book.title = query.value(0).toString().trimmed();
+        if (book.author.isEmpty())
+            book.author = query.value(1).toString().trimmed();
+        if (book.cover.isEmpty())
+            book.cover =
+                    nativeCoverPath(query.value(2).toString(), QStringLiteral("N3_LIBRARY_GRID"));
+    };
+    return index;
+}
 
 LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QString placeholder,
                                std::function<ReaderHostServices()> services, QString root,
@@ -196,6 +234,25 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         returnedEarly = true;
     });
     connect(&controller, &ReaderLifecycleController::closed, this, &LibrarySession::closed);
+}
+
+void LibrarySession::setTransferAction(
+        std::function<library::TransferDialog *(QWidget *, const QString &)> show,
+        std::function<bool()> available)
+{
+    observeTransferWifi(start, [this](bool connected) {
+        if (start->libraryShown())
+            start->library()->refreshTransferAvailability(connected);
+    });
+    start->setTransferAction({ [this, show](QWidget *parent) {
+                                  return show(parent, store.index().restrictedFolder);
+                              },
+                               [this, available] {
+                                   if (!store.fixedFolderSelected())
+                                       return strings::get("transfer.checking");
+                                   return available() ? QString()
+                                                      : strings::get("transfer.offline");
+                               } });
 }
 
 QString LibrarySession::bookIdentity() const

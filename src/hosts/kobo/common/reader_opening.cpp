@@ -97,7 +97,7 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening, LibraryOpening
 {
     QElapsedTimer openingStarted;
     openingStarted.start();
-    if (updating)
+    if (updating || !transfer.isNull())
         return true;
 #ifdef KOBALT_PACKAGE_READER
     // A verified, previously accepted release can retain the tap while

@@ -4,6 +4,7 @@
 #include <functional>
 
 class QWidget;
+class QPushButton;
 
 namespace kobalt {
 namespace libraryTab {
@@ -16,6 +17,8 @@ struct SystemFonts
 };
 
 SystemFonts systemFonts(const QString &nativeFamily);
+// Nickel-style actions in the tab panel and Manage Kobalt.
+QPushButton *actionButton(QWidget *parent, const QString &text, const QString &family);
 
 // Whether the firmware has the functions for Nickel's tab and view stack.
 bool supported();

@@ -3,12 +3,34 @@
 #include "platform/api/reader_host_services.h"
 #include "support/diagnostics.h"
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QObject>
 #include <QPointer>
 #include <cmath>
 #include <dlfcn.h>
 
 namespace kobalt {
+QString nickel::transferWifiAddress()
+{
+    const auto instance = symbol<QObject *(*)()>("_ZN15WirelessManager14sharedInstanceEv");
+    const auto up = symbol<bool (*)(QObject *)>("_ZNK15WirelessManager2upEv");
+    auto *manager = instance ? instance() : nullptr;
+    if (!manager || !up || !up(manager))
+        return {};
+    for (const auto &interface : QNetworkInterface::allInterfaces()) {
+        const auto ip = localAddress(interface);
+        if (ip.isNull())
+            continue;
+        // Qt 5.2 has no interface type. Older wireless drivers can use an
+        // Ethernet-style name. Check the kernel's wireless marker for those.
+        const auto name = interface.name();
+        if (name.startsWith(QLatin1String("wlan"))
+            || QFileInfo::exists(QStringLiteral("/sys/class/net/") + name + "/wireless"))
+            return ip.toString();
+    }
+    return {};
+}
+
 namespace {
 class WifiObserver final : public QObject
 {
@@ -131,6 +153,17 @@ std::function<void(QJsonObject &)> observeWifiDiagnostics(QObject *context)
 void observeNativeWifi(QObject *context, std::function<void(WifiStatus)> changed)
 {
     new WifiObserver(context, std::move(changed));
+}
+
+void nickel::observeTransferWifi(QObject *owner, std::function<void(bool)> changed)
+{
+    observeNativeWifi(owner, [changed, initial = true](WifiStatus state) mutable {
+        if (initial) {
+            initial = false;
+            return;
+        }
+        changed(state.enabled && state.connected);
+    });
 }
 } // namespace kobalt
 

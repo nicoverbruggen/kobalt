@@ -1,6 +1,7 @@
 // Qt 5.2's moc cannot parse the nested namespace in strings.h.
 #ifndef Q_MOC_RUN
 #  include "nickel.h"
+#  include "app/library/transfer_dialog.h"
 #  include "support/strings.h"
 #  include "ui/style/metrics.h"
 #  include "ui/style/scale.h"
@@ -56,6 +57,30 @@ public:
 };
 
 TouchCheckBox::TouchCheckBox(QWidget *parent) : QCheckBox(parent) { }
+
+class WirelessManager : public QObject
+{
+    Q_OBJECT
+public:
+    static WirelessManager *sharedInstance();
+    bool up() const;
+signals:
+    void wifiEnabled(bool);
+    void networkConnected();
+    void networkDisconnected();
+    void linkQualityForConnectedNetwork(double);
+};
+
+WirelessManager *WirelessManager::sharedInstance()
+{
+    static WirelessManager instance;
+    return &instance;
+}
+
+bool WirelessManager::up() const
+{
+    return true;
+}
 
 // Give each group its own page. Nickel decides how many groups fit together.
 class PagingContainer : public QStackedWidget
@@ -286,6 +311,13 @@ int main(int argc, char **argv)
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         createdDialog = nullptr;
     }
+    bool connected = true;
+    bindings.transferAvailable = [&] { return connected; };
+    bindings.transferBooks = [](QWidget *owner) {
+        auto *dialog = new kobalt::library::TransferDialog(owner, false);
+        dialog->show();
+        return dialog;
+    };
     bool grayscale = false, confirmed = false;
     bindings.systemGrayscale = [&] { return grayscale; };
     bindings.grayscaleConfirmed = [&] { return confirmed; };
@@ -338,6 +370,23 @@ int main(int argc, char **argv)
                                   : nullptr;
     check(librarySwitch && !librarySwitch->isChecked() && librarySwitch->isEnabled(),
           "Manage Kobalt offers the Library on Kobo");
+    auto *transfer = createdDialog ? createdDialog->findChild<QPushButton *>("kobaltTransferBooks")
+                                   : nullptr;
+    check(transfer && transfer->isEnabled(), "Transfer books works with the Library disabled");
+    if (transfer) {
+        emit static_cast<N3Dialog *>(createdDialog)->nextPage();
+        check(transfer->isVisible(), "Transfer books is reachable on the next page");
+        emit WirelessManager::sharedInstance() -> networkDisconnected();
+        check(!transfer->isEnabled() && transfer->isVisible(), "Disconnect disables in place");
+        emit WirelessManager::sharedInstance() -> networkConnected();
+        check(transfer->isEnabled() && transfer->isVisible(), "Reconnect restores the action");
+        transfer->click();
+        auto *dialog = createdDialog->findChild<QWidget *>("transferBooks");
+        check(dialog && dialog->isVisible() && dialog->property("kobalt_touch_window").toBool(),
+              "Transfer books opens a touch-enabled dialog inside Manage Kobalt");
+        delete dialog;
+        emit static_cast<N3Dialog *>(createdDialog)->prevPage();
+    }
     check(opening && opening->isChecked(), "Open books in Kobalt shows the saved choice");
     auto *gray = createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltSystemGrayscale")
                                : nullptr;
@@ -399,8 +448,13 @@ int main(int argc, char **argv)
     pending = {};
     // Changing the visibility of the Library does not change automatic opening.
     showLibrary = true;
+    connected = false;
     createdDialog = nullptr;
     emit about->tapped(true);
+    transfer = createdDialog ? createdDialog->findChild<QPushButton *>("kobaltTransferBooks")
+                             : nullptr;
+    check(transfer && !transfer->isEnabled(), "Offline transfers are disabled");
+    connected = true;
     librarySwitch =
             createdDialog ? createdDialog->findChild<QCheckBox *>("kobaltShowLibrary") : nullptr;
     check(librarySwitch && librarySwitch->isChecked(), "Kobo shows the saved Library choice");

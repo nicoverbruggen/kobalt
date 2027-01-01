@@ -249,13 +249,10 @@ function(kobalt_regressions group)
             set(arguments "${test_book}")
         endif()
         set(test_timeout 120)
-        if(lane STREQUAL "fast")
+        # Synced profile writes and verbose log rotation can take more than
+        # 30 seconds when other tests share the disk.
+        if(lane STREQUAL "fast" AND NOT check MATCHES "^(annotation_database|diagnostics)$")
             set(test_timeout 30)
-        endif()
-        # The annotation database check makes hundreds of synced profile
-        # writes, so a busy disk can stretch it past the fast lane's limit.
-        if(check STREQUAL "annotation_database")
-            set(test_timeout 120)
         endif()
         if(check STREQUAL "chapter_slices")
             # Each group needs its own process budget, including the stop-check sweep.

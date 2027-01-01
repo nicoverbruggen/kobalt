@@ -406,7 +406,7 @@ Shared native fixtures verify their immutable staged asset bundle once when cons
 
 - Native checks and screenshot runs use private temporary directories.
   - All native checks and screenshot runs use private working and temporary directories under `build/desktop-mac/test-tmp/`.
-  - The CMake parent removes those directories after success, failure, signal termination or its timeout: 30 seconds for fast checks, 120 seconds for integration checks and 300 seconds for the full screenshot run.
+  - The CMake parent removes those directories after success, failure, signal termination or timeout. Fast checks default to 30 seconds. The annotation database and diagnostics checks use the 120-second integration budget because they sync large amounts of data to disk. The full screenshot run has 300 seconds.
   - Regression children have a 90-second guard. CTest leaves five seconds after the launcher guard for cleanup. These process budgets detect hangs; they do not change per-action assertions or USB deadlines.
   - Desktop fixtures drain the reader before removing their profiles.
   - Screenshot staging stays inside the parent-owned temporary directory. If replacing a complete screenshot set fails and rollback also fails, the previous set remains outside that directory and the error names its location.

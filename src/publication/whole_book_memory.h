@@ -34,5 +34,5 @@ bool hasCustomMemorySampleProvider();
 void setMemorySampleProvider(std::function<MemorySample()> provider);
 
 // Preflight standalone documents before allocating their source buffers.
-qint64 documentByteBudget();
+qint64 documentByteBudget(MemorySample memory = currentMemorySample());
 } // namespace kobalt

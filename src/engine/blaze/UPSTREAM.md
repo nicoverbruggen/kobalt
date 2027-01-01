@@ -2033,9 +2033,9 @@ Blaze skips Palm markup detection and author and title guessing for explicitly s
 
 **Summary:** A provider can select the Markdown importer explicitly for a validated UTF-8 stream. A short note can then have a heading even when the text detector would reject it.
 
-The importer uses MD4C with the GitHub dialect. It treats raw HTML as text and discards image sources. Only the original document is available to the reader. A single named `DocFragment` gives headings, bookmarks and highlights the same source positions as other reading sections. The title goes directly into the document properties so a filename cannot introduce markup. The importer bounds the input and generated HTML and rejects short reads.
+The importer uses MD4C with the GitHub dialect. It treats raw HTML as text and discards image sources. Only the original document is available to the reader. A single named `DocFragment` gives headings, bookmarks and highlights the same source positions as other reading sections. The title goes directly into the document properties so a filename cannot introduce markup. The host supplies a byte budget for both the Markdown source and the generated HTML. The importer checks it as MD4C emits markup and stores the final HTML size in document properties for subsequent cache loads. It rejects short reads.
 
-**Code:** [lvdocview.cpp](crengine/src/lvdocview.cpp), [mdfmt.cpp](crengine/src/mdfmt.cpp) and [document_cache.cpp](../../../tests/unit/engine/document_cache.cpp).
+**Code:** [lvdocview.h](crengine/include/lvdocview.h), [lvdocview.cpp](crengine/src/lvdocview.cpp), [mdfmt.h](crengine/src/mdfmt.h), [mdfmt.cpp](crengine/src/mdfmt.cpp) and [document_cache.cpp](../../../tests/unit/engine/document_cache.cpp).
 
 **Upstream:** The inherited importer uses the text detector and passes the generated HTML to the document writer directly.
 

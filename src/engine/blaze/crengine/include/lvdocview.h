@@ -20,6 +20,7 @@
 #include "lvpagesplitter.h"
 #include "lvdrawbuf.h"
 #include "hist.h"
+#include <climits>
 #include "lvthread.h"
 #include "lvdocviewcmd.h"
 #include "lvdocviewprops.h"
@@ -984,7 +985,7 @@ public:
     bool LoadDocument( const lChar32 * fname, bool metadataOnly = false );
     /// load document from stream
     bool LoadDocument( LVStreamRef stream, bool metadataOnly = false, LVContainerRef epubContainer = LVContainerRef(),
-                       doc_format_t format = doc_format_none );
+                       doc_format_t format = doc_format_none, int markdownByteLimit = INT_MAX );
 
     /// save last file position
     void savePosition();

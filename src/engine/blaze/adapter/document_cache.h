@@ -60,7 +60,7 @@ inline QString documentCacheName(const QByteArray &fingerprint)
 // Earlier EPUBs can contain a scripted chapter instead of its static alternative,
 // stale image paths and links to the last occurrence of a repeated chapter.
 inline constexpr int epubCacheFormat = 29;
-inline constexpr int markdownCacheFormat = 1;
+inline constexpr int markdownCacheFormat = 7;
 inline constexpr int fictionBookCacheFormat = 9;
 inline constexpr int plainTextCacheFormat = 11;
 

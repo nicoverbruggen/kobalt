@@ -304,7 +304,8 @@ void markdownDocuments()
         require(file.open(QIODevice::WriteOnly) && file.write(text) == text.size(),
                 "Cannot save the Markdown fixture");
     };
-    auto open = [&](EngineDocument &document, const QJsonObject &settings = {}) {
+    auto open = [&](EngineDocument &document, const QJsonObject &settings = {},
+                    bool expected = true) {
         QString error;
         BookInspection inspection;
         auto endpoint = provider->open(request, &inspection, &error);
@@ -314,7 +315,8 @@ void markdownDocuments()
         auto resources = factory(publication.sizes(), {}, {});
         document.setDocumentCache(cache, publication.fingerprint(), "markdown", inspection.size);
         require(document.openResources(resources, publication.sizes(), QSize(600, 800), settings,
-                                       &error),
+                                       &error)
+                        == expected,
                 qPrintable(error));
     };
     // Blaze only writes a parsed-book cache for files of at least 30,000 bytes.
@@ -365,10 +367,10 @@ void markdownDocuments()
                         && preview.state().value("font_pixels").toInt() == pixels + 2
                         && restored.state().value("font_pixels").toInt() == pixels,
                 "A Markdown preview lost its passage or changed the source font");
-        const DocumentCacheProbe current(restored, 1);
+        const DocumentCacheProbe current(restored, markdownCacheFormat);
         DocumentCacheScope scope(cache);
         require(scope.enabled() && ldomDocCache::koblazeIndexed(current.name, current.checksum, 0),
-                "New Markdown documents must use format 1");
+                "New Markdown documents must use the current format");
         return DocumentCacheProbe(restored, 27);
     }();
     sharedKey.rekey(cache);
@@ -385,6 +387,24 @@ void markdownDocuments()
         open(incompatible, { { "position", anchor } });
         require(!incompatible.openedFromCache() && incompatible.page() > 0,
                 "Markdown must reject format 26 and keep the saved passage");
+    }
+    // The source fits 40 KiB but escaping ampersands expands the HTML beyond it.
+    write(QByteArray("A & B.\n\n").repeated(4000));
+    const auto constrained = [] { return MemorySample{ 500000, 100280 }; };
+    for (int pass = 0; pass < 3; ++pass) {
+        EngineDocument book(test::readerFonts());
+        if (pass != 1)
+            setMemorySampleProvider(constrained);
+        open(book, {}, pass == 1);
+        setMemorySampleProvider({});
+        if (pass == 1)
+            require(book.saveDocumentCache(), "Cache Markdown with expanded HTML");
+    }
+    write(QByteArray(10 * 1024 * 1024, ' ') + "\n# Large note\n");
+    {
+        EngineDocument large(test::readerFonts());
+        open(large);
+        require(large.chapters().size() == 1, "Blaze truncated large Markdown");
     }
     write("# Hi");
     EngineDocument shortNote(test::readerFonts());

@@ -25,6 +25,7 @@
 #include "lvtinydom.h"
 #include "mdfmt.h"
 
+#include <climits>
 #include <string>
 
 #include <md4c-html.h>
@@ -37,7 +38,7 @@ bool DetectMarkdownFormat(LVStreamRef stream, const lString32& fileName) {
         return false;
     // Check file size
     lvsize_t sz = stream->GetSize();
-    if (sz < 5 || sz > MARKDOWN_MAX_FILE_SIZE)
+    if (sz < 5 || sz > INT_MAX)
         return false;
     // Checking for compliance with the text format
     LVTextParser textParser(stream, NULL, true);
@@ -62,13 +63,14 @@ public:
 };
 
 struct MarkdownOutput {
+    size_t limit;
     std::string html;
     bool overflow = false;
 };
 
 void appendMarkup(const MD_CHAR *chunk, MD_SIZE size, void *context) {
     auto &output = *static_cast<MarkdownOutput *>(context);
-    if (output.overflow || size > 2 * MARKDOWN_MAX_FILE_SIZE - output.html.size()) {
+    if (output.overflow || size > output.limit - output.html.size()) {
         output.overflow = true;
         return;
     }
@@ -77,16 +79,22 @@ void appendMarkup(const MD_CHAR *chunk, MD_SIZE size, void *context) {
 } // namespace
 
 bool ImportMarkdownDocument(LVStreamRef stream, const lString32 &fileName, ldomDocument *doc,
-                            LVDocViewCallback *progressCallback, CacheLoadingCallback *formatCallback) {
+                            LVDocViewCallback *progressCallback, CacheLoadingCallback *formatCallback, int byteLimit) {
     const auto length = stream->GetSize();
-    if (!length || length > MARKDOWN_MAX_FILE_SIZE)
+    if (!length || byteLimit <= 0 || length > lvsize_t(byteLimit))
         return false;
-    if (doc->openFromCache(formatCallback))
-        return true;
+    // Blaze: a cache written with more free memory must still fit today.
+    const char *htmlBytes = "koblaze.markdown.html.bytes";
+    if (doc->openFromCache(formatCallback)) {
+        const int size = doc->getProps()->getIntDef(htmlBytes, 0);
+        return size > 0 && size <= byteLimit;
+    }
 
     MarkdownOutput output;
-    output.html.reserve(length + 128);
-    output.html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/></head><body>";
+    output.limit = size_t(byteLimit);
+    output.html.reserve(length);
+    static const char header[] = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"/></head><body>";
+    appendMarkup(header, sizeof(header) - 1, &output);
     {
         std::string rawData(length, '\0');
         lvsize_t count = 0;
@@ -99,7 +107,11 @@ bool ImportMarkdownDocument(LVStreamRef stream, const lString32 &fileName, ldomD
                 || output.overflow)
             return false;
     }
-    output.html += "</body></html>";
+    static const char footer[] = "</body></html>";
+    appendMarkup(footer, sizeof(footer) - 1, &output);
+    if (output.overflow)
+        return false;
+    doc->getProps()->setInt(htmlBytes, int(output.html.size()));
     // The parser consumes the generated document before this buffer goes away.
     LVStreamRef markup = LVCreateMemoryStream(&output.html[0], (int)output.html.size(), false, LVOM_READ);
     if (markup.isNull())

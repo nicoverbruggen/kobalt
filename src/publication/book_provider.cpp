@@ -36,9 +36,9 @@ using Format = ResourceCache::Format;
 QByteArray readDocument(QIODevice &file, const QString &name, Format format,
                         BookPreview *preview = nullptr, QSize maxCover = {})
 {
-    const qint64 limit = format == Format::Markdown ? maxTextDocumentBytes : documentByteBudget();
-    const auto deferred = [preview, format] {
-        if (preview && format != Format::Markdown)
+    const qint64 limit = documentByteBudget();
+    const auto deferred = [preview] {
+        if (preview)
             preview->result = BookPreview::Result::Deferred;
         return QByteArray();
     };
@@ -50,6 +50,7 @@ QByteArray readDocument(QIODevice &file, const QString &name, Format format,
             return {};
         if (stream.size() > limit)
             return deferred();
+        text.reserve(int(stream.size()));
         while (stream.valid() && !stream.finished())
             text += stream.next();
         if (!stream.valid() || text.size() != stream.size())

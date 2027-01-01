@@ -73,8 +73,6 @@ struct BookProvider
     bool isLocalEpub() const { return access == BookAccess::Local && input == Input::Epub; }
 };
 
-// Markdown conversion also holds generated HTML in memory.
-inline constexpr int maxTextDocumentBytes = 10 * 1024 * 1024;
 using DocumentConverter = std::function<QByteArray(const QByteArray &)>;
 std::unique_ptr<native::PublicationEndpoint> openTextDocument(const BookRequest &request,
                                                               BookInspection *inspection,

@@ -86,7 +86,7 @@ int main(int argc, char **argv)
         large.insert(large.indexOf("<body>"), "<!--" + QByteArray(10 * 1024 * 1024, 'x') + "-->");
         const auto compressed = test::zipFixture::zip({ { "large.fb2", large } }, {}, true);
         constexpr qint64 total = 512 * 1024;
-        setMemorySampleProvider([] { return MemorySample{ total, total / 5 + 64 * 1024 }; });
+        setMemorySampleProvider([] { return MemorySample{ total, total / 5 + 80 * 1024 }; });
         require(inspect(large, "large.fb2").result == BookPreview::Result::Ok
                         && inspect(compressed, fiction.path).result == BookPreview::Result::Ok,
                 "A book above 10 MiB fits the whole-book budget");
@@ -96,7 +96,8 @@ int main(int argc, char **argv)
                         && inspect(compressed, fiction.path).result
                                 == BookPreview::Result::Deferred,
                 "Check the uncompressed book against current memory");
-        setMemorySampleProvider([] { return MemorySample{ total, total / 5 + 5 }; });
+        setMemorySampleProvider([] { return MemorySample{ total, total / 5 + 7 }; });
+        require(documentByteBudget() == 1024, "Reserve space for source, generated markup and DOM");
         QBuffer note;
         note.setData(QByteArray(1025, 'x'));
         require(note.open(QIODevice::ReadOnly)
@@ -191,12 +192,23 @@ int main(int argc, char **argv)
         require(file.open(QIODevice::WriteOnly) && file.write(text) == text.size(),
                 "write Markdown");
     };
-    for (const auto &invalid :
-         { QByteArray(), QByteArray(" \r\n"), QByteArray("a\0b", 3), QByteArray("a\fb"),
-           QByteArray("\xff\xfe"), QByteArray(10 * 1024 * 1024 + 1, 'a') }) {
+    for (const auto &invalid : { QByteArray(), QByteArray(" \r\n"), QByteArray("a\0b", 3),
+                                 QByteArray("a\fb"), QByteArray("\xff\xfe") }) {
         save(invalid);
         require(!markdown->open(note, nullptr, nullptr), "invalid Markdown was accepted");
     }
+    save(QByteArray(10 * 1024 * 1024 + 1, 'a'));
+    setMemorySampleProvider([] { return MemorySample{ 512 * 1024, 192 * 1024 }; });
+    require(bool(markdown->open(note, nullptr, nullptr)), "Markdown above 10 MiB fits the budget");
+    setMemorySampleProvider([] { return MemorySample{ 512 * 1024, 110 * 1024 }; });
+    QFile largeNote(note.path);
+    require(largeNote.open(QIODevice::ReadOnly)
+                    && markdown->preview(largeNote, note.path, {}).result
+                            == BookPreview::Result::Deferred
+                    && largeNote.pos() == 0 && !markdown->open(note, nullptr, nullptr),
+            "Check the Markdown budget before reading or opening");
+    largeNote.close();
+    setMemorySampleProvider({});
     save("\xef\xbb\xbf# Hi");
     BookInspection inspected;
     auto endpoint = markdown->open(note, &inspected, nullptr);

@@ -32,10 +32,8 @@ class ldomDocument;
 class LVDocViewCallback;
 class CacheLoadingCallback;
 
-#define MARKDOWN_MAX_FILE_SIZE 10 * 1024 * 1024 // 10M
-
 bool DetectMarkdownFormat(LVStreamRef stream, const lString32& fileName);
-bool ImportMarkdownDocument(LVStreamRef stream, const lString32& fileName, ldomDocument* doc, LVDocViewCallback* progressCallback, CacheLoadingCallback* formatCallback);
+bool ImportMarkdownDocument(LVStreamRef stream, const lString32& fileName, ldomDocument* doc, LVDocViewCallback* progressCallback, CacheLoadingCallback* formatCallback, int byteLimit);
 
 #endif
 

@@ -35,10 +35,7 @@ public final class LibraryFilesTest {
         check(books.list().length == 1 && fresh.list().length == 1, "Duplicate private EPUB");
 
         // Check the limits without writing a gigabyte to the test directory.
-        for (String extension : new String[]{".epub", ".epub3"}) {
-            check(LibraryFiles.copyLimit(extension, true) == (1L << 30), "Allow EPUB imports up to 1 GiB");
-            check(LibraryFiles.copyLimit(extension, false) == 0, "Folder EPUBs have no import limit");
-        }
+        check(LibraryFiles.MAX_IMPORT_BYTES == (1L << 30), "Allow imports up to 1 GiB");
 
         for (String extension : new String[]{".Md", ".MARKDOWN"}) {
             byte[] content = ("# Morning " + extension).getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -64,34 +61,23 @@ public final class LibraryFilesTest {
                     () -> new ByteArrayInputStream(bytes), () -> true);
             check(documentCopy.file.getName().endsWith(suffix.toLowerCase(java.util.Locale.ROOT)), "Document suffix");
         }
-        for (String suffix : new String[]{".txt", ".fb2", ".fb2.zip"}) {
-            check(LibraryFiles.copyLimit(suffix, true) == LibraryFiles.copyLimit(".epub", true),
-                    "The document reader checks memory after import");
-            check(LibraryFiles.copyLimit(suffix, false) == 0, "Folder book has an import limit");
-        }
         check(LibraryFiles.extension("other.zip").isEmpty(), "Generic archive");
-        int imports = books.list().length;
-        try {
-            LibraryFiles.importBook(books, "long.markdown", null, null,
-                    () -> new ByteArrayInputStream(new byte[10 * 1024 * 1024 + 1]), () -> true);
-            throw new AssertionError("Oversized Markdown was saved");
-        } catch (IOException expected) {
-            check(books.list().length == imports, "Oversized Markdown left a private copy");
-        }
+        byte[] large = new byte[10 * 1024 * 1024 + 1];
+        Arrays.fill(large, (byte) 'a');
+        File importedNote = LibraryFiles.importBook(books, "long.markdown", null, null,
+                () -> new ByteArrayInputStream(large), () -> true).file;
+        check(importedNote.length() == large.length, "Markdown import truncated");
         Path cache = Files.createDirectory(root.resolve("library-cache"));
         Path previous = Files.write(cache.resolve("previous.epub"), bytes);
         Path note = Files.write(cache.resolve("older.markdown"), bytes);
         Path other = Files.write(cache.resolve("keep.bin"), bytes);
         File target = cache.resolve("book.epub").toFile();
         long date = 1700000000000L;
-        try {
-            LibraryFiles.cache(note.toFile(), 20, date,
-                    () -> new ByteArrayInputStream(new byte[10 * 1024 * 1024 + 1]), () -> true);
-            throw new AssertionError("Oversized folder Markdown was cached");
-        } catch (IOException expected) {
-            check(Files.exists(previous) && Arrays.equals(Files.readAllBytes(note), bytes),
-                    "A failed folder copy replaced the previous cache");
-        }
+        Path folderNote = root.resolve("notes").resolve("large.md");
+        Files.createDirectory(folderNote.getParent());
+        check(LibraryFiles.cache(folderNote.toFile(), large.length, date,
+                () -> new ByteArrayInputStream(large), () -> true) && Files.size(folderNote) == large.length,
+                "Folder Markdown truncated");
         PickerDelivery picker = new PickerDelivery();
         String[] syncName = { "book.epub" };
         long direct = picker.beginImport();

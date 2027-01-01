@@ -122,9 +122,8 @@ MemorySample currentMemorySample()
     return sample;
 }
 
-qint64 documentByteBudget()
+qint64 documentByteBudget(MemorySample memory)
 {
-    auto memory = currentMemorySample();
 #ifdef __APPLE__
     // macOS has no /proc. Use the existing total-memory fallback on desktop.
     if (memory.totalKib < 0 && !hasCustomMemorySampleProvider()) {
@@ -137,8 +136,12 @@ qint64 documentByteBudget()
     const auto budget = wholeBookMemoryBudget(memory.totalKib, memory.availableKib);
     // Keep an unknown device bounded by the ordinary resource cache. Qt 5
     // and Blaze use signed int lengths. Leave room for a trailing byte.
-    return budget.maxSpineBytes < 0
-            ? ResourceCache::budgetBytes
-            : qMin(budget.maxSpineBytes, qint64(std::numeric_limits<int>::max() - 1));
+    if (budget.maxGrowthKib < 0)
+        return ResourceCache::budgetBytes;
+    // Use one conservative limit from import through layout. In addition
+    // to the estimated 5x DOM cost, standalone books retain the source
+    // and Markdown can keep generated markup alive while building the DOM.
+    const qint64 bytes = budget.maxGrowthKib * 1024 / 7;
+    return qMin(bytes, qint64(std::numeric_limits<int>::max() - 1));
 }
 } // namespace kobalt

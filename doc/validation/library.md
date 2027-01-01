@@ -22,9 +22,9 @@ After importer or layout changes, also open a Russian and a Ukrainian book, incl
 
 For a mixed shelf, put a UTF-8 `.md` file and a `.markdown` file in the same folder as a readable EPUB. Use a short note and a document with several headings and pages. Rescan, open each document, check the headings in Chapters and verify the reading position after reopening. On Kobo and Tolino, confirm that only the EPUB appears in My Books. On PocketBook, confirm that opening the notes does not change the startup book. On all three devices, check that the source folder has no generated EPUBs.
 
-`desktop.libraryDrop` opens a Markdown file after an EPUB and rejects unsupported drops. `platform.android-library` checks cache names for opaque document URIs and the title of a private import. The Android checks cover folder listings, import suffixes, the Markdown size limit and eviction of old copies. `desktop.readerInspection` checks that the reader shows the original title of a private Markdown copy after opening and reloading.
+`desktop.libraryDrop` opens a Markdown file after an EPUB and rejects unsupported drops. `platform.android-library` checks cache names for opaque document URIs and the title of a private import. The Android checks cover folder listings, import suffixes, large Markdown imports and folder copies and eviction of old copies. `desktop.readerInspection` checks that the reader shows the original title of a private Markdown copy after opening and reloading.
 
-`model.local-resources` checks both Markdown suffixes, case handling, invalid documents and conflicting media types. `desktop.readerInspection` reloads short and long notes without ZIP inspection. `engine.document-cache` checks heading positions, search and cache invalidation after editing the file.
+`model.local-resources` checks both Markdown suffixes, case handling, memory budgets, invalid documents and conflicting media types. `desktop.readerInspection` reloads short and long notes without ZIP inspection. `engine.document-cache` checks heading positions, search and cache invalidation after editing the file.
 
 The landscape phone list check opens each of the four cells on consecutive pages and checks the book order.
 

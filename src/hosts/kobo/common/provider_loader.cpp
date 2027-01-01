@@ -2,6 +2,7 @@
 #include "publication/publication.h"
 #include "publication/resource_server.h"
 #include "publication/zip_resource.h"
+#include "publication/whole_book_memory.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include "support/strings.h"
@@ -146,11 +147,12 @@ static bool addDocument(BookProviders &registry, KobaltDocumentEntry *entry,
         struct Output
         {
             QByteArray bytes;
+            const qint64 limit = documentByteBudget();
             bool valid = true;
         } output;
         const auto append = [](void *context, const char *bytes, uint32_t size) {
             auto &out = *static_cast<Output *>(context);
-            if (!bytes || size > uint32_t(maxTextDocumentBytes - out.bytes.size()))
+            if (!bytes || size > uint32_t(out.limit - out.bytes.size()))
                 out.valid = false;
             if (out.valid)
                 out.bytes.append(bytes, int(size));

@@ -47,7 +47,7 @@ Use `llvm-cov show` with the same arguments to see individual lines. Check devic
 
 ### Desktop memory checks
 
-Use the sanitizer presets for bug fixing and regression testing. The suite covers startup, reading, the opening logo, the reader lifecycle and desktop annotation tests. Highlight and reader session tests run in both Accurate and Hybrid modes. It also runs `engine.epub-compatibility`, `engine.image-proportions` and `engine.document-cache`, which hold cases that only an instrumented engine reports: reads after a malformed GIF, a division by a zero image side and a use after free in the name tables. The tests run headlessly with local fixtures and temporary profiles.
+Use the sanitizer presets for bug fixing and regression testing. The suite covers startup, desktop window destruction after a failed open, reading, the opening logo, the reader lifecycle and desktop annotation tests. Highlight and reader session tests run in both Accurate and Hybrid modes. It also runs `engine.epub-compatibility`, `engine.image-proportions` and `engine.document-cache`, which hold cases that only an instrumented engine reports: reads after a malformed GIF, a division by a zero image side and a use after free in the name tables. The tests run headlessly with local fixtures and temporary profiles.
 
 - AddressSanitizer detects invalid memory accesses in the paths the tests execute. Its allocator made the uninitialized opening label fail consistently in the regression case. It does not detect every uninitialized read.
 - UndefinedBehaviorSanitizer's `vptr` check detects operations on C++ objects whose type or lifetime is invalid.

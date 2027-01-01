@@ -28,7 +28,7 @@ set(kobalt_test_areas
     "kobo:^(platform\\.(providers|startup-recovery|native-startup-wait|screensaver-loader|native-dialog-overlay|nickel-.*)|lifecycle\\.nativeOpeningStatus|model\\.qt-compat|ui\\.updateWindow.*)$"
     "settings:^(platform[.]pocketbook-(associations|ota)|desktop\\.(settings.*|backgroundStyleSamplesYieldToReader|lightDarkModeShortcut|themeChanges|themeApplyProgress|defaultIconTheme|androidColorSchemes|zenToolbarIconStyle|prototypeThemeKeys)|lifecycle\\.(settingsTeardownReleasesConfirmation|settingsKobaltLibraryVisibility|settingsChoiceSheetReusesRows|settingsFontSheetReusesRows|interfaceFontSections|settingsChoiceFitsAfterResize|appearance.*|textPresetsWithoutOpeningWait|preparedSettings|openSettingsSavedBeforeLeaving|settingsPageBindings|settingsBindingBuildsAnotherPage|uneditedPanelTransitions|overflowClosesCurrentPanel|turnSkipsHiddenControls)|model\\.(appearance-settings|text-presets|style-sample-cache|preview-store)|component\\.(ui|acknowledgments)|ui\\.(regularIconWeight|connectedModalFooter|modalFitsCompletedContentsOnShow|modalListDividers|modalFillsPages|modalClosesOnBackdropOnly|choiceSheetListFillsCard|paletteSwitchKeepsSheetColors|connectionsBusyState))$"
     "layout:^(engine\\..*|corpus\\..*|desktop\\.(columns|globalLayout|pageMargins|phoneMargins|advancedText|ruledLines|fineTypography|verticalJustification|stylesheet)|model\\.layout-(cache|compatibility))$"
-    "reading:^(desktop\\.(startup|reading|pollingWithoutCheckpoint|directOpeningDefersLibrary|directOpeningWaitsForPaint|libraryOpeningDelay|openingProgressStages|readerInspection|readerFindsMovedBook|readerReopensParsedBook|readerReleasesClosedBook|readerInterruptedProgress|readerOpeningPassageFollowsRequest|readerReusesEmbeddedControls|readerReadingClock|errors|formattingWarning|memoryLimitWarning|features)|lifecycle\\.(preloadedBookOpensWithFreshHost|readerAsPageOfAnotherWindow)|ui\\.openingLogoLayout|session\\.(reader-session|validation-book)|model\\.(local-resources|zip-resource|resource-cache|plain-archive))$"
+    "reading:^(desktop\\.(startup|reading|pollingWithoutCheckpoint|directOpeningDefersLibrary|directOpeningWaitsForPaint|libraryOpeningDelay|openingProgressStages|readerInspection|destroyAfterFailedOpen|readerFindsMovedBook|readerReopensParsedBook|readerReleasesClosedBook|readerInterruptedProgress|readerOpeningPassageFollowsRequest|readerReusesEmbeddedControls|readerReadingClock|errors|formattingWarning|memoryLimitWarning|features)|lifecycle\\.(preloadedBookOpensWithFreshHost|readerAsPageOfAnotherWindow)|ui\\.openingLogoLayout|session\\.(reader-session|validation-book)|model\\.(local-resources|zip-resource|resource-cache|plain-archive))$"
     "build:^build\\..*$")
 get_property(registered_tests DIRECTORY PROPERTY TESTS)
 foreach(test IN LISTS registered_tests)
@@ -59,7 +59,7 @@ foreach(test IN LISTS registered_tests)
     if("lifecycle" IN_LIST labels OR (test_area STREQUAL "annotations" AND "desktop" IN_LIST labels)
         # Annotation gestures belong to the input area.
         OR area_name MATCHES "^desktop[.]annotation"
-        OR test MATCHES "^(desktop[.](startup|reading)|ui[.]openingLogoSplash)$"
+        OR test MATCHES "^(desktop[.](startup|reading|destroyAfterFailedOpen)|ui[.]openingLogoSplash)$"
         OR area_name MATCHES "^session[.](highlight|reader)-session$"
         # These engine checks include cases that only an instrumented engine reports.
         OR test MATCHES "^engine[.](epub-compatibility|image-proportions|document-cache)$")

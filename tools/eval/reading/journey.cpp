@@ -380,6 +380,11 @@ int main(int argc, char **argv)
             qCritical() << failure;
             window.grab().save(journey.dir + "/failed.png");
             journey.steps["error"] = failure;
+            // Match normal desktop shutdown after a failed open.
+            app.setQuitOnLastWindowClosed(false);
+            window.close();
+            if (!QTest::qWaitFor([&] { return window.idle(); }, 10000))
+                qCritical() << "Desktop reader did not drain after failure";
             result = 1;
         }
         QObject::disconnect(&window, &desktop::Window::bookFailed, &window, nullptr);

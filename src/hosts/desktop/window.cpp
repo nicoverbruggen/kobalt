@@ -1206,6 +1206,9 @@ Window::~Window()
 {
     qApp->removeEventFilter(this);
     setTouchCursor(false);
+    // Removing the visible start screen can resize the canvas synchronously.
+    // Do not query the Library while its layout is being destroyed.
+    canvas->viewportResized = {};
     // The Library disconnects its store callback while the store is still alive.
     delete start;
 }

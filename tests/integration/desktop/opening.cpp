@@ -351,6 +351,23 @@ void DesktopTests::readerInspection()
     }
 }
 
+// A failed direct open leaves the Library visible when the desktop window is destroyed.
+void DesktopTests::destroyAfterFailedOpen()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    desktop::Window window(storage::Paths{ directory.filePath("profile") }, fixtureFonts(),
+                           fixturePlaceholder());
+    QSignalSpy failure(&window, &desktop::Window::bookFailed);
+    window.resize(850, 1150);
+    window.show();
+    window.openBook(directory.filePath("unknown.xyz"));
+    QTRY_COMPARE_WITH_TIMEOUT(failure.count(), 1, 10000);
+    QCOMPARE(failure.first().first().toString(),
+             QStringLiteral("Kobalt can't open this file format."));
+    QTRY_VERIFY(window.idle());
+}
+
 // Returning to the shelf releases the document. Prepared fonts and saved progress survive.
 void DesktopTests::readerReleasesClosedBook()
 {

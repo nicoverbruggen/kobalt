@@ -11,6 +11,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QRandomGenerator>
 #include <QTemporaryDir>
 #include <QtEndian>
 
@@ -309,6 +310,24 @@ int main(int argc, char **argv)
     require(noteResources->fresh()->readBounded("note.MaRkDoWn", 4).isEmpty(),
             "a revoked Markdown source still returned its text");
 
+    {
+        QRandomGenerator random(42);
+        QByteArray text(2 * ResourceCache::blockBytes, Qt::Uninitialized);
+        for (auto &c : text)
+            c = char('a' + random.bounded(26));
+        QBuffer input;
+        input.setData(test::zipFixture::zip({ { "large.xhtml", text } }, {}, true));
+        ZipResource large;
+        require(input.size() > ResourceCache::blockBytes && input.open(QIODevice::ReadOnly)
+                        && large.open(input, "large.xhtml"),
+                "Open a chapter spanning multiple compressed input blocks");
+        QByteArray decoded;
+        while (large.valid() && !large.finished())
+            decoded += large.next();
+        require(large.valid() && decoded == text && large.packedPayload().isEmpty(),
+                "Never offer a partial input buffer for chapter reuse");
+    }
+
     // Once inspected, reading the first member must not visit the directory again.
     class Archive : public QBuffer
     {
@@ -350,6 +369,26 @@ int main(int argc, char **argv)
     }
     for (bool compressed : { false, true }) {
         write(compressed);
+        ZipResource chapter;
+        require(chapter.open(path, "chapter.xhtml") && chapter.packedPayload().isEmpty()
+                        && chapter.next() == files["chapter.xhtml"] && chapter.finished(),
+                "Only a completed chapter can supply a validated payload");
+        auto payload = chapter.packedPayload();
+        require(payload.isEmpty() == !compressed, "Only retain compressed chapter input");
+        if (compressed) {
+            auto independent = localResourceFactory(path, std::make_shared<SourceLease>())(
+                    sizes(), {}, rejected);
+            independent->retainForPagination();
+            require(independent->size("chapter.xhtml") == files["chapter.xhtml"].size()
+                            && independent->forPagination()->statistics()["allocated_bytes"].toInt()
+                                    == 0,
+                    "An uninspected archive offered chapter bytes for reuse");
+            require(chapter.open(path, "chapter.xhtml") && chapter.samePayload(payload),
+                    "Identical compressed bytes failed verification");
+            payload[0] = char(payload.at(0) ^ 1);
+            require(!chapter.samePayload(payload) && chapter.next() == files["chapter.xhtml"],
+                    "Payload verification accepted a difference or consumed the stream");
+        }
         BookInspection inspection;
         auto source = epub->open(request, &inspection, nullptr);
         require(inspection.path == path && inspection.publication.sizes() == sizes(),
@@ -378,12 +417,25 @@ int main(int argc, char **argv)
             require(cache->readBounded("data.bin", ResourceCache::budgetBytes) == files["data.bin"]
                             && cache->statistics()["requests"].toInt() == requests,
                     "Cached bytes were read again");
+            cache->retainForPagination();
             require(cache->readBounded("chapter.xhtml", ResourceCache::budgetBytes)
                                     == files["chapter.xhtml"]
                             && !rejected->load(),
                     "Recoverable chapter HTML was rejected as package XML");
             require(cache->size("empty.bin") == 0, "Empty resource failed");
+            auto pages = cache->forPagination();
+            auto revoked = cache->forPagination();
+            require(cache->fresh()->statistics()["allocated_bytes"].toInt() == 0,
+                    "A fresh opening inherited chapter bytes");
+            const auto before = pages->statistics()["requests"].toInt();
+            require(pages->readBounded("chapter.xhtml", 1024) == files["chapter.xhtml"]
+                            && pages->statistics()["requests"].toInt() == before + 1
+                            && pages->statistics()["loads"].toInt() == (compressed ? 0 : 1),
+                    "Only verified deflated chapters can skip the second decode");
             lease->revoke();
+            require(revoked->size("chapter.xhtml") < 0
+                            && revoked->failure() == ResourceCache::Failure::Cancelled,
+                    "Pagination reused a revoked chapter");
             require(cache->readBounded("data.bin", ResourceCache::budgetBytes).isNull()
                             && cache->failure() == ResourceCache::Failure::Cancelled,
                     "Revocation allowed cached bytes to be read");
@@ -394,8 +446,19 @@ int main(int argc, char **argv)
         ResourceCache::ReadBatch batch;
         require(batchCache->readOptional("mimetype", 100, &batch) == files["mimetype"],
                 "Cannot start a scan before replacement");
+        batchCache->retainForPagination();
+        require(batchCache->size("chapter.xhtml") == files["chapter.xhtml"].size(),
+                "Read chapter before replacement");
+        auto pages = batchCache->forPagination();
+        auto detached = batchCache->forPagination();
+        batchCache->releaseBytes();
+        require(detached->readBounded("chapter.xhtml", 1024) == files["chapter.xhtml"]
+                        && detached->statistics()["loads"].toInt() == (compressed ? 0 : 1),
+                "Releasing the estimate cache invalidated the pagination snapshot");
         require(QFile::rename(path, path + ".original"), "move inspected file");
         require(QFile::copy(path + ".original", path), "replace with identical bytes");
+        require(pages->size("chapter.xhtml") < 0,
+                "Pagination reused a chapter from a replaced archive");
         require(batchCache->readOptional("book.opf", 100, &batch).isNull(),
                 "A batch accepted an archive replaced during the scan");
         require(!epub->open(request, &inspection, nullptr), "accepted a replaced archive");

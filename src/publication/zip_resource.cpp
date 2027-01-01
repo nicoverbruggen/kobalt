@@ -51,6 +51,11 @@ struct ZipResourceIndex::Data
     }
 };
 
+bool ZipResourceIndex::inspected() const
+{
+    return data_ && data_->inspected;
+}
+
 bool ZipResourceIndex::matchesPath(const QString &path) const
 {
     struct stat info{};
@@ -75,7 +80,7 @@ bool ZipResourceIndex::prepare(QIODevice &source)
         return true;
     // Only an independent stream can rebuild its index. A publication
     // must keep reading the file that passed inspection.
-    if (data_ && data_->inspected)
+    if (inspected())
         return false;
     data_.reset();
     zip::Directory contents;
@@ -247,6 +252,23 @@ bool ZipResource::openMember(QIODevice &source, const QByteArray &wanted,
     }
     data_ = std::move(data);
     return true;
+}
+
+QByteArray ZipResource::packedPayload() const
+{
+    // At most one input buffer. When the member fits, inflate never
+    // overwrites those bytes. The completed stream also checked its CRC.
+    if (!valid() || !finished() || !data_->deflated || data_->stream.total_in > data_->input.size())
+        return {};
+    return QByteArray(data_->input.data(), int(data_->stream.total_in));
+}
+
+bool ZipResource::samePayload(const QByteArray &before)
+{
+    if (!valid() || before.isEmpty() || !data_->deflated || data_->emitted
+        || data_->packed != before.size() || size_t(before.size()) > data_->input.size())
+        return false;
+    return data_->source->peek(before.size()) == before;
 }
 
 QByteArray ZipResource::next()

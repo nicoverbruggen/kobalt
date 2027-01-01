@@ -36,6 +36,7 @@ struct ldomNode;
 
 namespace kobalt {
 class ColumnView;
+struct PageEstimateFraction;
 
 namespace nickel {
 class NickelPositionCodec;
@@ -43,6 +44,7 @@ struct NativePositionCache;
 } // namespace nickel
 
 struct EpubCfiCache;
+struct OpenBook;
 struct ReaderSource;
 struct PageEstimateLayout;
 class PageMap;
@@ -441,7 +443,7 @@ private:
     std::shared_ptr<ReaderSource> source_;
     // A replacement reads fresh resources but belongs to the same book.
     // Consumed by openSource(), before it touches the embedded font cache.
-    quint64 openingFontSource_ = 0;
+    std::shared_ptr<OpenBook> openingBook_;
     QJsonObject openingTimes_;
     std::unique_ptr<ColumnView> engine_;
     struct SearchText;
@@ -856,9 +858,8 @@ private:
                                   const std::function<bool()> &current,
                                   const QVector<int> &exact = {}) const;
     QByteArray textFractionXhtml(int item, const std::function<bool()> &current) const;
-    double readTextFraction(int item, const QString &position, bool previous = false,
-                            const std::function<bool()> &current = {},
-                            qint64 *wordsBefore = nullptr) const;
+    bool readTextFraction(int item, const QString &position, bool previous,
+                          const std::function<bool()> &current, PageEstimateFraction &value) const;
     // The page in its chapter and the pages of the chapter from the
     // estimate of the pages, when only a part of the book has a layout.
     void estimateChapterPages(const QVector<ChapterLink> &links, ChapterSelection &result) const;

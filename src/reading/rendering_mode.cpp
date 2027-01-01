@@ -15,7 +15,8 @@ Mode forced(int value)
 // The engine reads one value when a book opens. This is the only caller.
 void select()
 {
-    kobalt::setChapterModeOverride(effective(Mode(preferred_.load())) == Mode::Accurate ? 0 : 1);
+    const auto mode = effective(Mode(preferred_.load()));
+    kobalt::setChapterModeOverride(mode == Mode::Hybrid ? 2 : mode == Mode::Fast ? 1 : 0);
 }
 } // namespace
 

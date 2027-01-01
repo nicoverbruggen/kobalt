@@ -68,10 +68,9 @@ struct ReaderSourceIndexProbe
     static qint64 retainedSearchBytes(const EngineDocument &model)
     {
         qint64 bytes = 0;
-        const auto &texts = model.source_->searchTexts;
-        if (texts)
-            for (int item : texts->keys())
-                bytes += texts->object(item)->capacity() * sizeof(QChar);
+        const auto &texts = model.source_->book->searchTexts;
+        for (int item : texts.keys())
+            bytes += texts.object(item)->capacity() * sizeof(QChar);
         return bytes;
     }
 

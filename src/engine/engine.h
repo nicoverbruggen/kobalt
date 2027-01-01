@@ -580,7 +580,8 @@ public:
 // Creates the Blaze adapter used by the reader.
 std::unique_ptr<Engine> createEngine(EngineFontInputs fonts);
 
-// 1 opens the books that follow in chapter mode and 0 opens them as a whole.
+// 1 (Fast) and 2 (Hybrid) open chapters. Only Hybrid expects a second
+// whole-book pass. 0 opens the whole book immediately.
 // The application sets it through renderingMode in reading/rendering_mode.h.
 // -1, the default, leaves the choice to the environment.
 void setChapterModeOverride(int mode);

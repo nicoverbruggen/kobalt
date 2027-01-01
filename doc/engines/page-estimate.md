@@ -38,6 +38,7 @@ In chapter mode only the slice on the screen has a layout. The rough page number
 
 - Measuring runs on the engine worker after the pages beside the current page, in the idle time after a turn.
 - Before the user reads, Hybrid first tries the whole book from the parsed-book cache, which has the real pages. Measuring starts when there is no cache file.
+- For a local EPUB, Hybrid can reuse the chapter bytes read during measurement. The resource cache keeps the compressed input for deflated HTML and XHTML chapters when it fits in one 64 KiB block and the cache budget allows it. The whole-book worker checks the file identity, local header and every compressed byte before sharing the decoded chapter. Other chapters load normally. Blaze still applies styles and lays out each page independently of the estimate.
 - A change of appearance keeps the measurements, because they do not depend on the layout.
 - It takes at most 32 parts in one idle time and stops when the user asks for another page.
 - Until a spine item is measured, its pages come from its size in bytes and the pages per byte of the measured spine items.
@@ -56,7 +57,8 @@ In chapter mode only the slice on the screen has a layout. The rough page number
 - The same chunked XHTML measurement counts source words for the whole book. To split that count by chapter, Fast reads up to 256 consecutive destinations in the same spine item per XHTML scan. This includes the loaded item because its layout can cover only part of the text.
 - Fast uses these counts for chapter bars and time estimates after measurement finishes. CSS-hidden source text can make them differ from Accurate's styled-document counts. Fast does not write them into Accurate's word-count cache.
 - Links load their target unit on demand. Missing-target classification checks the target chapter for the requested ID. Unmarked legacy notes keep the accepted guessed kind.
-- Search caches source text separately, loads matching units with cancellation, and keeps the unit origin in its cursor across background replacement.
+- One [open book](../../src/engine/blaze/adapter/reader_source.h) shares up to 512 KiB of folded search text and 4096 measured positions across chapter, preview and whole-book layouts. Each position keeps its text fraction and preceding word count together. A preview maps its local fragment to the original spine occurrence, including when several items name the same file. Older FictionBook bookmarks map to generated XHTML before lookup. Failed reads leave the affected entries available for retry. Each layout keeps its own page observations and resource access.
+- Search loads matching units with cancellation and keeps the unit origin in its cursor across background replacement.
 
 ## Measured accuracy
 

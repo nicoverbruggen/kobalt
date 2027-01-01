@@ -191,6 +191,10 @@ private:
         if (!stream.valid() || !stream.finished()) {
             return fail("error.could_not_load_a_book_resource");
         }
+        if (member && member->retainPacked && index.inspected() && !image
+            && (name.endsWith(".xhtml", Qt::CaseInsensitive)
+                || name.endsWith(".html", Qt::CaseInsensitive)))
+            member->packed = stream.packedPayload();
         if (!inspected && !prefix.isEmpty()) {
             vouch();
             if (!deliver(prefix))
@@ -258,7 +262,18 @@ ResourceFactory localResourceFactory(QString path, std::shared_ptr<SourceLease> 
                                        [access] { return access->cancelled(); },
                                        [access] { return access->statistics(); },
                                        std::move(probe) });
-        cache->setCheckedLoader(std::move(load));
+        auto verify = [access](const QString &name, const QByteArray &packed) {
+            QElapsedTimer timer;
+            timer.start();
+            ++access->requests;
+            ZipResource stream;
+            const bool match = !access->cancelled()
+                    && stream.open(access->path, name, access->index) && stream.samePayload(packed)
+                    && !access->cancelled();
+            access->readNs += timer.nsecsElapsed();
+            return match;
+        };
+        cache->setCheckedLoader(std::move(load), std::move(verify));
         return cache;
     };
 }

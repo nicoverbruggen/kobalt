@@ -177,16 +177,7 @@ qint64 countPrefixes(ldomDocument *document, const QVector<ldomXPointerEx> &posi
         return !current || current();
     };
 
-    unsigned characters = 0;
-    const auto append = [&](char32_t c) {
-        if (++characters % chunkCharacters == 0 && !checkpoint())
-            return false;
-        if (c == ' ')
-            counter.boundary();
-        else
-            counter.append(c);
-        return true;
-    };
+    int remaining = chunkCharacters;
 
     struct Frame
     {
@@ -214,22 +205,19 @@ qint64 countPrefixes(ldomDocument *document, const QVector<ldomXPointerEx> &posi
             }
             const auto found = events.constFind(node);
             if (node->isText()) {
-                const auto bytes = node->getText8();
-                const char *rest = bytes.c_str();
-                // Chapter anchors use character offsets. Keep those nodes
-                // intact. Elsewhere only the non-ASCII suffix needs decoding.
-                if (found == events.cend()) {
-                    while (*rest && static_cast<unsigned char>(*rest) < 128) {
-                        if (!append(*rest++))
-                            return -1;
-                    }
-                }
-                const auto text = Utf8ToUnicode(rest);
+                const auto text = node->getText();
                 int offset = 0;
                 const auto scan = [&](int end) {
-                    for (; offset < end; ++offset) {
-                        if (!append(text[offset]))
-                            return false;
+                    while (offset < end) {
+                        const int count = std::min(end - offset, remaining);
+                        counter.appendRun(text.c_str() + offset, count);
+                        offset += count;
+                        remaining -= count;
+                        if (!remaining) {
+                            if (!checkpoint())
+                                return false;
+                            remaining = chunkCharacters;
+                        }
                     }
                     return true;
                 };
@@ -291,11 +279,13 @@ qint64 countPrefixes(ldomDocument *document, const QVector<ldomXPointerEx> &posi
 
 } // namespace
 
-WordRange EngineDocument::mainWordRange(const QString &first, const QString &after,
+WordRange EngineDocument::mainWordRange(const QString &start, const QString &stop,
                                         const std::function<bool()> &current)
 {
-    if (totalWords_ < 0 || (first.isEmpty() && after.isEmpty()))
+    if (totalWords_ < 0 || (start.isEmpty() && stop.isEmpty()))
         return { 0, totalWords_ };
+    const auto first = source_->mapPosition(start);
+    const auto after = source_->mapPosition(stop);
     const QPair<QString, QString> range{ first, after };
     if (range == countedRange_)
         return rangeWords_;
@@ -310,7 +300,7 @@ WordRange EngineDocument::mainWordRange(const QString &first, const QString &aft
             if (item < 0 || item >= map.items())
                 return -1;
             textFraction(item, position, false, current);
-            qint64 count = source_->textWordPrefixes.value(position, -1);
+            qint64 count = source_->book->places.value(source_->bookPosition(position)).wordsBefore;
             if (count < 0)
                 return -1;
             for (int i = 0; i < item; ++i) {
@@ -346,11 +336,11 @@ WordRange EngineDocument::mainWordRange(const QString &first, const QString &aft
         if (!after.isEmpty())
             end = prefixes[1].words;
     }
-    if (current && !current())
+    // A temporary read error must not turn a missing prefix into a cached range.
+    if ((current && !current()) || begin < 0 || end < begin || end > totalWords_)
         return {};
     countedRange_ = range;
-    rangeWords_ = begin >= 0 && end >= begin && end <= totalWords_ ? WordRange{ begin, end }
-                                                                   : WordRange{};
+    rangeWords_ = { begin, end };
     return rangeWords_;
 }
 
@@ -360,8 +350,8 @@ QStringList EngineDocument::chapterSourcePositions(const QVector<ChapterLink> &c
     QStringList positions;
     QVector<int> entries(spineItemCount_, 0);
     for (const auto &chapter : chapters) {
-        positions.append(chapter.position);
-        const int item = spineItemIndex(chapter.position);
+        positions.append(source_->mapPosition(chapter.position));
+        const int item = spineItemIndex(positions.last());
         if (item >= 0 && item < entries.size())
             ++entries[item];
     }
@@ -385,7 +375,7 @@ QStringList EngineDocument::chapterSourcePositions(const QVector<ChapterLink> &c
                 return;
             }
             if (!position.isEmpty())
-                positions[i] = position;
+                positions[i] = source_->mapPosition(position);
         }
     };
     try {
@@ -440,7 +430,8 @@ DocumentWordCounts EngineDocument::wordCounts(std::function<bool()> current)
             if (item < 0 || item >= map.items())
                 return {};
             // Even in the loaded window, word offsets come from the source XHTML.
-            if (i >= prefetchedEnd && !source_->textFractions.contains(position)) {
+            const auto key = source_->bookPosition(position);
+            if (i >= prefetchedEnd && !source_->book->places.contains(key)) {
                 prefetchedEnd = cacheChapterTextFractions(
                         item, i, chapters.size(),
                         [&](int n) -> const QString & { return positions.at(n); }, current);
@@ -450,7 +441,7 @@ DocumentWordCounts EngineDocument::wordCounts(std::function<bool()> current)
             textFraction(item, position, false, current);
             // A spine item without words has no place in it to look up.
             const auto prefix =
-                    source_->textWordPrefixes.value(position, map.itemWords(item) > 0 ? -1 : 0);
+                    map.itemWords(item) > 0 ? source_->book->places.value(key).wordsBefore : 0;
             if (prefix < 0)
                 return {};
             prefixes.append(starts[item] + qMin(prefix, map.itemWords(item)));

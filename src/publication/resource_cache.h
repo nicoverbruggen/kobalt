@@ -54,6 +54,10 @@ public:
     {
         bool known = false;
         quint32 crc = 0;
+        // Only a windowed reader expecting a whole-book pass needs a copy
+        // of the compressed input for byte-for-byte validation on reuse.
+        bool retainPacked = false;
+        QByteArray packed;
     };
 
     using Current = std::function<bool()>;
@@ -107,7 +111,13 @@ public:
 
     // Replaces the loader of the access by one that can vouch for its bytes.
     // Before the first read.
-    void setCheckedLoader(CheckedLoader loader) { checkedLoader_ = std::move(loader); }
+    using VerifyPayload = std::function<bool(const QString &, const QByteArray &)>;
+
+    void setCheckedLoader(CheckedLoader loader, VerifyPayload verify = {})
+    {
+        checkedLoader_ = std::move(loader);
+        verifyPayload_ = std::move(verify);
+    }
 
     // Worker-only, after the previous opening has drained. Existing streams
     // retain this cache object; all access callbacks must change together.
@@ -115,6 +125,12 @@ public:
     // New resource bytes and image state, through the same authorized access.
     // Retains member fingerprints so a reload still rejects changed content.
     std::shared_ptr<ResourceCache> fresh() const;
+
+    // Share immutable chapter blocks only. The new cache checks the current
+    // archive before first use and manages its own eviction and image state.
+    void retainForPagination() { retainPacked_ = true; }
+
+    std::shared_ptr<ResourceCache> forPagination() const;
     ResourceCache(QStringList names, Loader loader, std::shared_ptr<std::atomic_bool> cancelled,
                   Statistics transferStatistics = {}, ImageProbe imageProbe = {});
     QSize deferredImageSize(const QString &name);
@@ -243,7 +259,9 @@ private:
         std::list<QString>::iterator recent;
         qint64 size = 0;
         qint64 capacity = 0;
-        std::vector<std::unique_ptr<char[]>> blocks;
+        std::vector<std::shared_ptr<char>> blocks;
+        bool borrowed = false;
+        QByteArray packed;
     };
 
     PositionMapper positionMapper_;
@@ -258,6 +276,8 @@ private:
     bool searchNamesByBisection_;
     Loader loader_;
     CheckedLoader checkedLoader_;
+    VerifyPayload verifyPayload_;
+    bool retainPacked_ = false;
     Statistics transferStatistics_;
     ImageProbe imageProbe_;
     ImageLoader imageLoader_;

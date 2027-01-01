@@ -8,6 +8,18 @@
 #include <lvstream.h>
 
 namespace kobalt {
+// Shared across layouts of one opening, including a parked whole-book build.
+// No resource access, document nodes, page observations or borrowed entries.
+struct OpenBook
+{
+    explicit OpenBook(quint64 id) : identity(id) { }
+
+    const quint64 identity;
+    QCache<int, QString> searchTexts{ 512 * 1024 };
+    static constexpr int maxPlaces = 4096;
+    QHash<QString, PageEstimateFraction> places;
+};
+
 // Private backing storage shared only by engine documents and their previews.
 struct ReaderSource
 {
@@ -41,10 +53,13 @@ struct ReaderSource
     bool contentContainer = false;
     // A number for this source and no other, also after it is destroyed.
     const quint64 identity = nextIdentity();
-    // The open book. The documents that replace one another while it is
-    // open share it, such as the whole book that Hybrid builds. Embedded
-    // fonts and the Nickel position cache are kept per open book.
-    quint64 fontIdentity = identity;
+    std::shared_ptr<OpenBook> book;
+    // A section preview renumbers its sole spine item to zero.
+    int previewItem = -1;
+
+    int bookItem(int item) const { return previewItem >= 0 ? previewItem : item; }
+
+    QString bookPosition(const QString &position) const;
 
     static quint64 nextIdentity()
     {
@@ -96,12 +111,6 @@ struct ReaderSource
 
     // EPUB spine flags, including fragments whose text the chapter window omitted.
     QVector<bool> nonLinearItems;
-    // Folded chapter text used to skip items during search. Recent keys share
-    // one byte budget across the documents of an open book.
-    std::shared_ptr<QCache<int, QString>> searchTexts;
-    // The part of the text of its spine item before each position that was
-    // looked up in the XHTML. It does not depend on the layout.
-    QHash<QString, double> textFractions;
 
     // One entry per saved endpoint, shared by chapter windows for the same appearance.
     struct SelectionEndpoints
@@ -111,7 +120,6 @@ struct ReaderSource
     };
 
     std::shared_ptr<SelectionEndpoints> selectionEndpoints;
-    QHash<QString, qint64> textWordPrefixes;
     // Whether a linked target exists, checked on demand without loading its
     // chapter. Unknown or interrupted checks are not retained.
     enum class LinkTarget { Unknown, Missing, Passage, Footnote, Styled };

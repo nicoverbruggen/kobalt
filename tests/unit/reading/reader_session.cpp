@@ -2917,10 +2917,13 @@ int run(int argc, char **argv)
                                     nativeResourceFactory(path, server.serverPort(), lease),
                                     secondPositions };
         unnamedRequest.syncFilename = QStringLiteral("");
-        session->open(std::move(unnamedRequest), [&](OpeningResult result) {
-            require(result.ready(), qPrintable(openingMessage(result)));
-            opened.quit();
-        });
+        session->open(
+                std::move(unnamedRequest),
+                [&](OpeningResult result) {
+                    require(result.ready(), qPrintable(openingMessage(result)));
+                    opened.quit();
+                },
+                {}, {}, [] { require(false, "A held preview allowed its source to be rebound"); });
         opened.exec();
         require(session->syncFilenameDigest().isEmpty() && session->syncDigest().size() == 32,
                 "A missing source name disables filename matching without affecting binary identity");

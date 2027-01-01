@@ -578,6 +578,29 @@ void fictionWindows()
                             && !book.searchPage("Утренний", book.page()).hits.isEmpty(),
                     "Follow note to its section");
 
+            // While the novel's middle is outside the window, both kinds
+            // of bookmark must use the same converted XHTML and word prefix.
+            const auto mapped = resources->mapPosition(legacy);
+            const QString following = "/FictionBook[1]/body[1]/section[3]/p[13001]/text()[1].5";
+            const auto mappedNext = resources->mapPosition(following);
+            while (book.refinePageEstimate()) { }
+            const auto estimates = book.bookPages({ legacy, following });
+            require(mapped != legacy && mappedNext != following && estimates.size() == 2
+                            && estimates.first() > 0
+                            && estimates == book.bookPages({ mapped, mappedNext }),
+                    "Legacy FictionBook bookmarks changed estimated pages");
+            require(book.wordCounts().total > 0, "Count the converted FictionBook");
+            const auto oldRange = book.mainWordRange(legacy, following, {});
+            const auto newRange = book.mainWordRange(mapped, mappedNext, {});
+            require(newRange.count() > 0 && !(oldRange != newRange),
+                    "Legacy FictionBook bookmarks changed word offsets");
+            const auto nextWord = legacy.left(legacy.size() - 1) + "12";
+            book.setChapters({ { "Start", legacy }, { "Next", nextWord } }, {});
+            const auto counts = book.wordCounts();
+            require(counts.chapters.size() == 2 && counts.chapters[0].firstWord > 0
+                            && counts.chapters[1].firstWord >= counts.chapters[0].firstWord,
+                    "External FictionBook entries lost their converted chapter positions");
+
             require(book.goTo(legacy) && book.spineItemOf(book.position()) > 10
                             && !book.searchPage("деревья", book.page()).hits.isEmpty(),
                     "Open an older paragraph position near the midpoint");

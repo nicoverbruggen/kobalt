@@ -85,7 +85,23 @@ struct ReaderLocationProbe
     // How many positions have their place in the text of a spine item.
     static int textPlaces(const EngineDocument &model)
     {
-        return int(model.source_->textFractions.size());
+        return int(model.source_->book->places.size());
+    }
+
+    static double measure(const EngineDocument &model, const QString &position)
+    {
+        return model.textFraction(spineItemIndex(position), position);
+    }
+
+    static bool sharedText(const EngineDocument &model)
+    {
+        return model.full_ && model.source_->book == model.full_->source_->book
+                && model.source_ != model.full_->source_;
+    }
+
+    static bool mayContain(const EngineDocument &model, int item, const QString &pattern)
+    {
+        return model.mayContain(item, pattern);
     }
 
     static QStringList items(const EngineDocument &model)
@@ -215,7 +231,10 @@ struct ReaderLocationProbe
     // The place of `position` in its spine item, read from its XHTML.
     static double readTextFraction(const EngineDocument &model, int item, const QString &position)
     {
-        return model.readTextFraction(item, position);
+        PageEstimateFraction value;
+        require(model.readTextFraction(item, position, false, {}, value),
+                "Could not scan the unloaded chapter");
+        return value.fraction;
     }
 
     // Drops the saved part of the page estimate record, so that the next
@@ -397,6 +416,29 @@ void blocks()
             "</body></html>");
     require(ruby.parsed && ruby.words == 3,
             "An SVG in a ruby annotation must not hide following words from the count");
+
+    // Inline markup forces small text tokens. Compare the same characters
+    // in long runs, with spaces and word connectors at every batch offset.
+    for (int pad = 0; pad < 16; ++pad) {
+        const auto text = QByteArray(pad, 'M')
+                + " A long sentence about wide Words and thin letters.  Two spaces "
+                  "reader's one-two   café -- new\nline 日本語 and one final trailing space ";
+        QByteArray split;
+        const auto units = QString::fromUtf8(text);
+        for (const auto c : units)
+            split += "<span>" + QString(c).toUtf8() + "</span>";
+        for (const auto tag : { "p", "h1", "h3" }) {
+            const auto open = QByteArray("<body><") + tag + ">";
+            const auto close = QByteArray("</") + tag + "></body>";
+            const auto run = measurePageEstimate(open + text + close);
+            const auto scalar = measurePageEstimate(open + split + close);
+            require(run.parsed && scalar.parsed && run.blocks.size() == 1
+                            && scalar.blocks.size() == 1 && run.words == scalar.words
+                            && run.characters == scalar.characters
+                            && run.blocks.first().width == scalar.blocks.first().width,
+                    "Text grouping changed an estimate");
+        }
+    }
 
     // Parts of any size give the same result as the whole.
     for (const int size : { 1, 7, 64 }) {
@@ -2464,11 +2506,21 @@ void interruptedChapterPlace()
             "A single idle step must retry both distinct chapter places in the same file");
 
     auto &source = Probe::source(model);
-    const auto cachedWords = source.textWordPrefixes.value(later, -1);
+    auto &places = source.book->places;
+    const auto cachedWords = places.value(later).wordsBefore;
+    const QString plate = QStringLiteral("/body/DocFragment[3]/body/div/svg");
+    require(Probe::measure(model, plate) < 0 && places.contains(plate),
+            "A completed scan of an image-only chapter must be remembered");
     require(cachedWords >= 0, "The first batch must keep its word prefixes");
     source.pageEstimate.chapterPlaces = 0;
-    source.textFractions.remove(target);
-    source.textWordPrefixes.remove(target);
+    places.remove(target);
+    PageEstimateFraction expected;
+    {
+        EngineDocument fresh(test::readerFonts());
+        openResources(fresh, pagesBook(), { { "font_pixels", 28 }, { "line_spacing_version", 1 } });
+        require(Probe::measure(fresh, target) > 0, "Cannot measure the fresh chapter position");
+        expected = Probe::source(fresh).book->places.value(target);
+    }
     const QString start = QStringLiteral("/body/DocFragment[2].0");
     model.setChapters({ { "Start", start },
                         { "Missing", target },
@@ -2481,25 +2533,96 @@ void interruptedChapterPlace()
     const auto original = source.container;
     source.container = LVOpenDirectory(lString8(empty.path().toUtf8().constData()));
     require(!source.container.isNull() && Probe::measurePlace(model, {})
-                    && Probe::measuredPlaces(model) == 2
-                    && source.textFractions.value(start, -1) == 0
-                    && source.textWordPrefixes.value(start, -1) == 0
-                    && source.textFractions.value(target, 0) < 0
-                    && !source.textFractions.contains(retry)
-                    && !source.textFractions.contains(last),
-            "A failed read must leave later positions in the same file available for retry");
+                    && Probe::measuredPlaces(model) == 2 && places.value(start).fraction == 0
+                    && places.value(start).wordsBefore == 0 && !places.contains(target)
+                    && !places.contains(retry) && !places.contains(last),
+            "A failed batch must retain only the independently resolved fragment start");
+    require(Probe::measure(model, target) < 0 && !places.contains(target),
+            "A failed individual read must leave the position available for retry");
+    require(Probe::mayContain(model, 1, "quasar") && !source.book->searchTexts.contains(1),
+            "A failed search read must allow a match without caching a negative result");
     source.container = original;
-    while (source.textFractions.size() < 4096) {
-        const auto old = QString::number(source.textFractions.size());
-        source.textFractions.insert(old, 0);
-        source.textWordPrefixes.insert(old, 0);
+    require(!Probe::mayContain(model, 1, "quasar") && source.book->searchTexts.contains(1),
+            "Search did not retry after access returned");
+    require(Probe::measure(model, target) == expected.fraction && expected.fraction > 0
+                    && places.value(target).wordsBefore == expected.wordsBefore,
+            "Retrying the original position lost its fraction or word count");
+    while (places.size() < OpenBook::maxPlaces) {
+        const auto old = QString::number(places.size());
+        places.insert(old, PageEstimateFraction{ 0, 0 });
     }
-    require(!Probe::measurePlace(model, {}) && source.textWordPrefixes.value(retry, -1) >= 0
-                    && source.textWordPrefixes.value(last, -1) >= 0
-                    && source.textWordPrefixes.value(later, -1) == cachedWords
-                    && source.textFractions.contains(later)
-                    && !source.textFractions.contains(QStringLiteral("42")),
+    require(!Probe::measurePlace(model, {}) && places.value(retry).wordsBefore >= 0
+                    && places.value(last).wordsBefore >= 0
+                    && places.value(later).wordsBefore == cachedWords
+                    && !places.contains(QStringLiteral("42")),
             "Retry and eviction must keep the recovered and previously cached word prefixes");
+    while (model.refinePageEstimate()) { }
+    require(model.wordCounts().total > 0, "Cannot count the chapters before the range read");
+    places.remove(target);
+    source.container = LVOpenDirectory(lString8(empty.path().toUtf8().constData()));
+    require(model.mainWordRange(target, later, {}).count() < 0 && !places.contains(target),
+            "A missing prefix must leave the word range unknown");
+    source.container = original;
+    require(model.mainWordRange(target, later, {}).count() == cachedWords - expected.wordsBefore
+                    && places.value(target).wordsBefore == expected.wordsBefore,
+            "The same word range did not recover when access returned");
+    const auto book = source.book;
+    require(model.prepareFullDocument({}) == Engine::FullDocument::Ready
+                    && model.setChapterMode(false, {}, {}) && Probe::source(model).book == book,
+            "The recovered source measurements did not cross the handoff");
+    model.releaseRetired();
+    book->places.remove(target);
+    book->searchTexts.clear();
+    require(Probe::measure(model, target) == expected.fraction
+                    && book->places.value(target).wordsBefore == expected.wordsBefore
+                    && !Probe::mayContain(model, 1, "quasar"),
+            "Recomputing an evicted entry after handoff changed the result");
+}
+
+// A section preview shortens the spine. The two copies of the same file
+// must still have distinct positions in the book that owns the indexes.
+void sharedBookText()
+{
+    test::BookFiles files;
+    files["first.xhtml"] = test::publisherHtml("<p>Beginning</p>");
+    files["other.xhtml"] = test::publisherHtml("<p>Later passage</p><p>Lantern</p>");
+    files = test::publisherPackage("en", "Repeated", files,
+                                   "<itemref idref='first.xhtml'/><itemref idref='other.xhtml'/>"
+                                   "<itemref idref='other.xhtml'/>");
+    EngineDocument model(test::readerFonts());
+    openResources(model, files, { { "font_pixels", 28 } });
+    const auto book = Probe::source(model).book;
+    require(!Probe::mayContain(model, 0, "lantern"), "Unexpected first chapter search hit");
+    for (int item : { 1, 2 }) {
+        const auto saved =
+                QStringLiteral("/body[1]/DocFragment[%1]/body[1]/p[2]/text()[1].0").arg(item + 1);
+        require(model.goTo(saved), "Cannot select the repeated passage");
+        EngineDocument preview(test::readerFonts());
+        QString error;
+        require(preview.openPreview(model, { 600, 800 }, &error), qPrintable(error));
+        const auto local = preview.position();
+        require(Probe::source(preview).book == book && spineItemIndex(local) == 0
+                        && Probe::mayContain(preview, 0, "lantern")
+                        && book->searchTexts.contains(item)
+                        && !Probe::mayContain(model, 0, "lantern"),
+                "Preview search used another spine occurrence");
+        require(Probe::measure(preview, local) > 0 && book->places.contains(saved)
+                        && !book->places.contains(local),
+                "Preview text measurement used its shortened spine");
+    }
+    require(model.setChapterMode(true, {}, {}) && Probe::source(model).book == book
+                    && model.prepareFullDocument({}) == Engine::FullDocument::Ready
+                    && Probe::sharedText(model) && model.setChapterMode(false, {}, {})
+                    && Probe::source(model).book == book,
+            "Switching layouts lost the shared text indexes or reused resource access");
+    require(model.applyAppearance(appearance::Patch(QJsonObject{ { "font_pixels", 36 } }))
+                    && Probe::source(model).book == book && book->searchTexts.contains(0)
+                    && book->searchTexts.contains(1) && book->searchTexts.contains(2),
+            "Changing type size discarded folded chapter text");
+    files["first.xhtml"] = test::publisherHtml("<p>Lantern</p>");
+    openResources(model, files, { { "font_pixels", 28 } });
+    require(Probe::source(model).book != book && Probe::mayContain(model, 0, "lantern"),
+            "Another opening reused the previous publication's search filter");
 }
 
 // The layout at the open gives its pages, also of a spine item without text
@@ -4297,6 +4420,7 @@ int main(int argc, char **argv)
     slicedItem(page.layout());
     openObserved();
     interruptedChapterPlace();
+    sharedBookText();
     forwardPages();
     laterCounted();
     chaptersMeasuredInIdle();

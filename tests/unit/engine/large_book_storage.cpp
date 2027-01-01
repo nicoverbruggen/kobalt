@@ -131,6 +131,37 @@ bool writeStoredEpub(const QString &path, const test::BookFiles &files)
 // cache, and CREngine marks that cache stale, so idle time saves it again.
 static void checkStoredText()
 {
+    // A single output slot forces the scalar decoder, even with ample
+    // input. Compare bytes consumed as well as output at every alignment.
+    for (int pad = 0; pad < 16; ++pad) {
+        const auto bytes = QByteArray(pad, 'x') + QByteArray("a\0b", 3)
+                + "123456789é語💡abcdefgh\xed\xa0\x80\xed\xb0\x80\xff\xe2\x82";
+        const auto *input = reinterpret_cast<const lUInt8 *>(bytes.constData());
+        lChar32 decoded[64] = {};
+        int consumed = bytes.size(), written = 64;
+        Utf8ToUnicode(input, consumed, decoded, written);
+        int offset = 0;
+        for (int i = 0; i < written; ++i) {
+            int remaining = bytes.size() - offset, one = 1;
+            lChar32 scalar;
+            Utf8ToUnicode(input + offset, remaining, &scalar, one);
+            require(one == 1 && scalar == decoded[i], "Batched UTF-8 decode changed a character");
+            offset += remaining;
+        }
+        require(offset == consumed && consumed == bytes.size() - 2,
+                "Decoder consumed an incomplete sequence");
+        const auto encoded = UnicodeToUtf8(decoded, written);
+        int at = 0;
+        for (int i = 0; i < written; ++i) {
+            const auto one = UnicodeToUtf8(decoded + i, 1);
+            require(at + one.length() <= encoded.length()
+                            && !std::memcmp(encoded.c_str() + at, one.c_str(), one.length()),
+                    "Batched UTF-8 encode changed a byte");
+            at += one.length();
+        }
+        require(at == encoded.length(), "Wrong UTF-8 byte count");
+    }
+
     // Match the original byte-string conversion, including a zero inside
     // a sequence, incomplete trailing bytes and the short-string boundary.
     for (int n : { 0, 1, 7, 8, 29, 31, 32, 33, 127, 4095, 4096, 4097 }) {

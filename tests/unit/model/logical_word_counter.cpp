@@ -21,6 +21,29 @@ qint64 words(const char *text)
 
 int main()
 {
+    // Exercise every ASCII value in a full batch, including connectors
+    // split between calls. The final suffix checks the carried state.
+    for (char32_t c = 0; c < 128; ++c) {
+        std::u32string sample = U"word-one 0123456abcdefghijklmnop";
+        sample += c;
+        sample +=
+                U"abcdefghijklmno AB cd'ef--gひらがな 中文 café\u0301\u00ad123 abcdefghijklmnopqrstuvwxyz";
+        for (int split = 0; split <= int(sample.size()); ++split) {
+            kobalt::LogicalWordCounter scalar, batch;
+            batch.appendRun(sample.data(), split);
+            for (int i = 0; i < split; ++i)
+                scalar.append(sample[i]);
+            require(batch.words() == scalar.words(), "Batched count changed a prefix");
+            batch.appendRun(sample.data() + split, int(sample.size()) - split);
+            for (int i = split; i < int(sample.size()); ++i)
+                scalar.append(sample[i]);
+            batch.append('-');
+            batch.append('a');
+            scalar.append('-');
+            scalar.append('a');
+            require(batch.words() == scalar.words(), "Batched count changed an inline word");
+        }
+    }
     require(words("") == 0 && words(" . -- ' ’  😀 ") == 0,
             "Punctuation or symbols counted as words");
     require(words("rainbow don't Reader’s café café co­operation A𐐀word 123") == 8,

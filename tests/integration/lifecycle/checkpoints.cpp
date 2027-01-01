@@ -146,6 +146,7 @@ void ReaderLifecycleTests::preloadedBookOpensWithFreshHost()
     const auto paths = testPaths();
     const auto path = fixture();
     const auto identity = QUrl::fromLocalFile(QFileInfo(path).absoluteFilePath()).toString();
+    QString passage;
     {
         ReaderFixture previous(paths, testFonts, testPlaceholder);
         CloseHost cleanup{ previous };
@@ -161,6 +162,12 @@ void ReaderLifecycleTests::preloadedBookOpensWithFreshHost()
                 dynamic_cast<ReadingPage *>(previous.window()->findChild<QWidget *>("readingPage"));
         QVERIFY(page);
         QTRY_VERIFY(page->headerText().contains("09:00"));
+        QTRY_VERIFY(!previous.session()->busy());
+        const auto start = previous.session()->pageStart();
+        QVERIFY(previous.session()->turn(1));
+        QTRY_VERIFY(!previous.session()->busy());
+        passage = previous.session()->pageStart();
+        QVERIFY(!passage.isEmpty() && passage != start);
         previous.shutdown();
         QTRY_VERIFY_WITH_TIMEOUT(previous.idle(), 10000);
     }
@@ -191,6 +198,9 @@ void ReaderLifecycleTests::preloadedBookOpensWithFreshHost()
     QTRY_VERIFY_WITH_TIMEOUT(completed, 30000);
     QVERIFY(kept);
     QVERIFY(lease->revoked());
+    const auto digest = kept->sourceHash();
+    QVERIFY(!digest.isEmpty());
+    QCOMPARE(kept->pageStart(), passage);
     source.reset();
     QCOMPARE(storage::readBookState(paths, identity).object, saved.object);
 
@@ -214,6 +224,8 @@ void ReaderLifecycleTests::preloadedBookOpensWithFreshHost()
     host.open(path, nativeSize, std::move(kept));
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
     QCOMPARE(reused.count(), dark ? 0 : 1);
+    QCOMPARE(host.session()->sourceHash(), digest);
+    QCOMPARE(host.session()->pageStart(), passage);
     QCOMPARE(host.session()->state().value("dark_mode").toBool(), dark);
     QVERIFY(!host.session()->image().isNull());
     QCOMPARE(observers, 2);

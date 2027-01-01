@@ -7,6 +7,7 @@
 #include <QXmlStreamReader>
 #include <algorithm>
 #include <climits>
+#include <array>
 #include <iterator>
 
 namespace kobalt {
@@ -15,7 +16,7 @@ namespace {
 // values for a book face, not measurements of the reading font. Real glyph
 // advances were measured and were not more precise once the model weights
 // were fitted; see doc/engines/page-estimate.md.
-float advance(char32_t c)
+constexpr float advance(char32_t c)
 {
     if (c == U' ')
         return 0.26f;
@@ -333,10 +334,47 @@ void PageEstimateMeasurer::end(const QString &name)
     }
 }
 
-void PageEstimateMeasurer::text(const QString &text)
+void PageEstimateMeasurer::text(const QChar *text, int length)
 {
+    static const auto widths = [] {
+        std::array<float, 128> table{};
+        for (unsigned i = 0; i < table.size(); ++i)
+            table[i] = advance(i);
+        return table;
+    }();
     const float scale = scales_.last();
-    for (int i = 0; i < text.size(); ++i) {
+    int nextBatch = 0;
+    for (int i = 0; i < length; ++i) {
+        if (i >= nextBatch && length - i >= 16) {
+            nextBatch = i + 16;
+            char32_t run[16];
+            unsigned special = 0;
+            for (int j = 0; j < 16; ++j) {
+                run[j] = text[i + j].unicode();
+                special |= run[j] - 32u > 94u;
+            }
+            for (int j = 1; j < 16; ++j)
+                special |= (run[j - 1] == ' ') & (run[j] == ' ');
+            if (!special) {
+                if (!wordSkip_)
+                    wordCounter_.appendRun(run, 16);
+                // Defer a trailing space until more text arrives. Keep the
+                // floating-point additions in the same order as below.
+                const int first = run[0] == ' ';
+                const int end = 16 - (run[15] == ' ');
+                if (pendingSpace_ || (first && content_)) {
+                    width_ += advance(U' ') * scale;
+                    ++characters_;
+                }
+                for (int j = first; j < end; ++j)
+                    width_ += widths[run[j]] * scale;
+                content_ = true;
+                pendingSpace_ = end < 16;
+                characters_ += end - first;
+                i += 15;
+                continue;
+            }
+        }
         const QChar unit = text[i];
         if (whitespace(unit)) {
             if (!wordSkip_)
@@ -345,7 +383,7 @@ void PageEstimateMeasurer::text(const QString &text)
             continue;
         }
         char32_t c = unit.unicode();
-        if (unit.isHighSurrogate() && i + 1 < text.size())
+        if (unit.isHighSurrogate() && i + 1 < length)
             c = QChar::surrogateToUcs4(unit, text[++i]);
         if (!wordSkip_)
             wordCounter_.append(c);
@@ -354,7 +392,7 @@ void PageEstimateMeasurer::text(const QString &text)
             ++characters_;
         }
         pendingSpace_ = false;
-        width_ += advance(c) * scale;
+        width_ += (c < 128 ? widths[c] : advance(c)) * scale;
         content_ = true;
         ++characters_;
     }
@@ -371,8 +409,10 @@ void PageEstimateMeasurer::feed(const QByteArray &chunk, bool last)
             start(parser_->name().toString());
         else if (parser_->isEndElement())
             end(parser_->name().toString());
-        else if (parser_->isCharacters() && !skip_)
-            text(parser_->text().toString());
+        else if (parser_->isCharacters() && !skip_) {
+            const auto view = parser_->text();
+            text(view.data(), int(view.size()));
+        }
     }
     const bool waiting = parser_->error() == QXmlStreamReader::PrematureEndOfDocumentError;
     if (waiting && !last)
@@ -400,8 +440,10 @@ PageEstimateItem measurePageEstimate(const QByteArray &xhtml)
 
 QVector<PageEstimateFraction>
 pageEstimateTextFractions(const QByteArray &xhtml, const QVector<PageEstimatePosition> &positions,
-                          const std::function<bool()> &current)
+                          const std::function<bool()> &current, bool *emptyBody)
 {
+    if (emptyBody)
+        *emptyBody = false;
     QVector<PageEstimateFraction> result(positions.size());
     if (positions.isEmpty())
         return result;
@@ -569,8 +611,13 @@ pageEstimateTextFractions(const QByteArray &xhtml, const QVector<PageEstimatePos
                 break;
         }
     }
-    if (interrupted || (current && !current()) || !body || characters <= 0)
+    if (interrupted || (current && !current()) || !body)
         return result;
+    if (characters <= 0) {
+        if (emptyBody)
+            *emptyBody = !reader.hasError();
+        return result;
+    }
     // Parents precede children. Propagate the deepest matched start to paths
     // whose element or text node did not exist.
     for (int i = 1; i < paths.size(); ++i)

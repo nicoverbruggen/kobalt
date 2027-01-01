@@ -2468,11 +2468,10 @@ bool EngineDocument::mayContain(int item, const QString &pattern) const
 {
     if (item < 0 || item >= spineItemCount_)
         return false;
-    auto &texts = source_->searchTexts;
-    if (!texts)
-        texts = std::make_shared<QCache<int, QString>>(512 * 1024);
+    auto &texts = source_->book->searchTexts;
+    const int key = source_->bookItem(item);
     // CSS can hide intervening text nodes, joining visible parts of a word.
-    if (const auto *text = texts->object(item))
+    if (const auto *text = texts.object(key))
         return text->isEmpty() || searchKeyMayHold(*text, pattern);
     const auto href = spineItems().value(item);
     auto stream = source_->container->OpenStream(Utf8ToUnicode(href.toUtf8().constData()).c_str(),
@@ -2487,8 +2486,8 @@ bool EngineDocument::mayContain(int item, const QString &pattern) const
     }
     const auto text = bytes.isEmpty() ? QString() : chapterSearchKey(bytes);
     const qint64 cost = sizeof(QString) + qint64(text.capacity()) * sizeof(QChar);
-    if (cost <= texts->maxCost())
-        texts->insert(item, new QString(text), int(cost));
+    if (!bytes.isEmpty() && cost <= texts.maxCost())
+        texts.insert(key, new QString(text), int(cost));
     return text.isEmpty() || searchKeyMayHold(text, pattern);
 }
 

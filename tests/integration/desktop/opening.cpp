@@ -410,11 +410,21 @@ void DesktopTests::readerReleasesClosedBook()
     QTRY_VERIFY(controller.window()->readyForPresentation() && position() != start);
     const auto next = position();
     QVERIFY(leave());
+
+    // USB can also take storage while the reader is showing a saved passage.
+    std::weak_ptr<SourceLease> access;
+    controller.setOpeningResources([&](OpenRequest &request) { access = request.lease; });
     QVERIFY(open(copy));
     QCOMPARE(position(), next);
-    QVERIFY(leave());
+    QVERIFY(!access.expired());
+    QSignalSpy handoff(&controller, &ReaderLifecycleController::closed);
+    controller.requestClose(ReaderLifecycleController::CloseReason::Usb);
+    QTRY_COMPARE_WITH_TIMEOUT(handoff.count(), 1, 10000);
+    QVERIFY(controller.idle() && access.expired());
     controller.prepareReaderControls(size);
     QVERIFY(open(copy));
+    QVERIFY(!access.expired());
+    controller.setOpeningResources({});
     QCOMPARE(position(), next);
     QVERIFY(leave());
 

@@ -33,7 +33,7 @@ using chapterxml::Source;
 // The parsed source of the chapter file that was read last. The reader asks
 // for the place of every page, mostly in the same chapter, and the file does
 // not change while its book is open. `identity` is the open book
-// (ReaderSource::fontIdentity), which no other book gets. The documents of
+// (OpenBook::identity), which no other book gets. The documents of
 // one book share it, so the whole book that Hybrid adopts keeps the file.
 struct SourceCache
 {
@@ -569,7 +569,7 @@ public:
     // The open book of `engine`, for chapterSource(); 0 keeps nothing.
     static quint64 sourceIdentity(const EngineDocument &engine)
     {
-        return engine.source_ ? engine.source_->fontIdentity : 0;
+        return engine.source_ ? engine.source_->book->identity : 0;
     }
 
     static NativePositionCache &cache(const EngineDocument &engine)

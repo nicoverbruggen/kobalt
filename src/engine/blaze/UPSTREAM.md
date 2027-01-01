@@ -275,6 +275,12 @@ The storage manager checks the item type and byte span before decoding. Short st
 
 **Upstream:** present upstream. For a stored text node, `ldomNode::getText` passes the `lString8` returned by the storage manager to `Utf8ToUnicode`.
 
+### Convert ASCII runs in the XML reader and text store
+
+The XML reader widens eight ASCII bytes at a time when both buffers have room. A high bit sends the next character through the existing UTF-8 decoder, including its handling of incomplete sequences and paired surrogates. The text store does the reverse for groups of eight ASCII characters. The byte count uses the same four thresholds as the encoder, including its one-byte replacement for values beyond the four-byte range.
+
+The changes are in `Utf8ToUnicode`, `Utf8ByteCount` and `UnicodeToUtf8` in [lvstring.cpp](crengine/src/lvstring.cpp). Upstream converts these runs one character at a time.
+
 ### Copy a plain paragraph in batches
 
 **Summary:** Blaze fills the source indices and wrap flags of a single Latin text fragment in separate loops.

@@ -738,10 +738,10 @@ bool EngineDocument::measureChapterPlaces(const std::function<bool()> &current) 
     while (done < total) {
         if (current && !current())
             return true;
-        const auto &position = positionAt(done);
+        const auto position = source_->mapPosition(positionAt(done));
         const int item = spineItemIndex(position);
         if (item < 0 || item >= spineItemCount_ || (item >= windowFirst_ && item <= windowLast_)
-            || source_->textFractions.contains(position)) {
+            || source_->book->places.contains(source_->bookPosition(position))) {
             ++done;
             continue;
         }
@@ -1766,29 +1766,23 @@ bool EngineDocument::showSliceFrom(const SliceStart &start, int before)
 double EngineDocument::textFraction(int item, const QString &position, bool previous,
                                     const std::function<bool()> &current) const
 {
-    const QString key = previous ? QStringLiteral("previous:") + position : position;
-    const auto known = source_->textFractions.constFind(key);
-    if (known != source_->textFractions.cend())
-        return known.value();
+    auto key = source_->bookPosition(position);
+    if (previous)
+        key.prepend(QStringLiteral("previous:"));
+    auto &places = source_->book->places;
+    if (const auto known = places.constFind(key); known != places.cend())
+        return known.value().fraction;
     // The contents of a spine item without a layout point to its start, a
     // path without elements. That place needs no read of its XHTML.
-    if (!previous && pathInSpineItem(position).section('.', 0, 0).isEmpty()) {
-        source_->textFractions.insert(key, 0);
-        source_->textWordPrefixes.insert(position, 0);
-        return 0;
+    PageEstimateFraction value{ 0, 0 };
+    if (previous || !pathInSpineItem(position).section('.', 0, 0).isEmpty()) {
+        if (!readTextFraction(item, position, previous, current, value))
+            return -1;
     }
-    if (source_->textFractions.size() > 4096) {
-        source_->textFractions.clear();
-        source_->textWordPrefixes.clear();
-    }
-    qint64 words = -1;
-    const double fraction = readTextFraction(item, position, previous, current, &words);
-    if (current && !current())
-        return -1;
-    if (!previous && words >= 0)
-        source_->textWordPrefixes.insert(position, words);
-    source_->textFractions.insert(key, fraction);
-    return fraction;
+    if (places.size() >= OpenBook::maxPlaces)
+        places.clear();
+    places.insert(key, value);
+    return value.fraction;
 }
 
 QByteArray EngineDocument::textFractionXhtml(int item, const std::function<bool()> &current) const
@@ -1811,10 +1805,9 @@ QByteArray EngineDocument::textFractionXhtml(int item, const std::function<bool(
             != LVERR_OK)
             return {};
         if (!read)
-            break;
+            return {};
         offset += int(read);
     }
-    xhtml.resize(offset);
     return xhtml;
 }
 
@@ -1831,98 +1824,89 @@ int EngineDocument::cacheChapterTextFractions(int item, int first, int count,
             return !stopped;
         };
     }
+    // Older FictionBook bookmarks can refer to a paragraph that is now in
+    // a generated XHTML chapter. Group, scan and cache its mapped position.
+    const auto mapped = [&](int i) { return source_->mapPosition(positionAt(i)); };
     // Keep the pending paths bounded on books with long TOCs.
     constexpr int maxPlaces = 256;
     int end = first + 1;
-    while (end < count && end - first < maxPlaces && spineItemIndex(positionAt(end)) == item)
+    while (end < count && end - first < maxPlaces && spineItemIndex(mapped(end)) == item)
         ++end;
     if (end == first + 1) {
-        textFraction(item, positionAt(first), false, active);
+        textFraction(item, mapped(first), false, active);
         return stopped ? first : end;
     }
     QStringList keys;
     QVector<PageEstimatePosition> paths;
     QStringList starts;
     int firstFilePosition = first;
-    int startsBeforeFile = 0;
+    auto &places = source_->book->places;
     QSet<QString> seen;
     for (int i = first; i < end; ++i) {
         if (!exact.isEmpty() && exact.at(i) >= 0)
             continue;
-        const auto &position = positionAt(i);
-        if (seen.contains(position))
+        const auto position = mapped(i);
+        const auto key = source_->bookPosition(position);
+        if (seen.contains(key))
             continue;
-        seen.insert(position);
-        if (source_->textFractions.contains(position))
+        seen.insert(key);
+        if (places.contains(key))
             continue;
         const auto path = pathInSpineItem(position);
         if (path.section('.', 0, 0).isEmpty()) {
             // A bare fragment needs no XHTML.
-            starts.append(position);
+            starts.append(key);
             continue;
         }
-        if (keys.isEmpty()) {
+        if (keys.isEmpty())
             firstFilePosition = i;
-            startsBeforeFile = starts.size();
-        }
-        keys.append(position);
+        keys.append(key);
         paths.append({ path, false });
     }
-    const auto makeRoom = [&](int additional) {
-        if (source_->textFractions.size() + additional <= 4096)
-            return;
-        // Keep cache hits in this group. They were omitted from the XML walk.
-        const auto keepGroup = [&](auto &cache) {
-            for (auto it = cache.begin(); it != cache.end();) {
-                if (seen.contains(it.key()))
-                    ++it;
-                else
-                    it = cache.erase(it);
-            }
-        };
-        keepGroup(source_->textFractions);
-        keepGroup(source_->textWordPrefixes);
-    };
     QVector<PageEstimateFraction> values;
+    bool empty = false;
     if (!paths.isEmpty()) {
         const auto xhtml = textFractionXhtml(item, active);
         if (active && !active())
             return first;
-        if (xhtml.isNull()) {
-            // Bare fragments before the failed read were resolved without I/O.
-            // Leave subsequent positions available to reopen the file.
+        // Make progress on persistent errors without caching a failed probe.
+        // The next idle step can retry the same file for subsequent entries.
+        if (xhtml.isNull())
             end = firstFilePosition + 1;
-            keys = keys.mid(0, 1);
-            starts = starts.mid(0, startsBeforeFile);
-            values.append(PageEstimateFraction{});
-        } else {
-            values = pageEstimateTextFractions(xhtml, paths, active);
-        }
+        else
+            values = pageEstimateTextFractions(xhtml, paths, active, &empty);
     }
     if (active && !active())
         return first;
-    makeRoom(keys.size() + starts.size());
-    for (const auto &position : starts) {
-        source_->textFractions.insert(position, 0);
-        source_->textWordPrefixes.insert(position, 0);
+    if (places.size() + values.size() + starts.size() > OpenBook::maxPlaces) {
+        // Keep hits from this group. They were omitted from the XML walk.
+        for (auto it = places.begin(); it != places.end();) {
+            if (seen.contains(it.key()))
+                ++it;
+            else
+                it = places.erase(it);
+        }
     }
-    for (int i = 0; i < keys.size(); ++i) {
-        source_->textFractions.insert(keys[i], values[i].fraction);
-        if (values[i].wordsBefore >= 0)
-            source_->textWordPrefixes.insert(keys[i], values[i].wordsBefore);
-    }
+    for (const auto &key : starts)
+        places.insert(key, PageEstimateFraction{ 0, 0 });
+    for (int i = 0; i < values.size(); ++i)
+        if (values[i].fraction >= 0 || empty)
+            places.insert(keys[i], values[i]);
     return end;
 }
 
-double EngineDocument::readTextFraction(int item, const QString &position, bool previous,
-                                        const std::function<bool()> &current,
-                                        qint64 *wordsBefore) const
+bool EngineDocument::readTextFraction(int item, const QString &position, bool previous,
+                                      const std::function<bool()> &current,
+                                      PageEstimateFraction &value) const
 {
     const auto xhtml = textFractionXhtml(item, current);
     if (xhtml.isNull() || (current && !current()))
-        return -1;
-    return pageEstimateTextFraction(xhtml, pathInSpineItem(position), previous, wordsBefore,
-                                    current);
+        return false;
+    bool empty = false;
+    value = pageEstimateTextFractions(xhtml, { { pathInSpineItem(position), previous } }, current,
+                                      &empty)
+                    .first();
+    return (empty || value.fraction >= 0) && (!current || current());
 }
 
 QVector<int> EngineDocument::bookPages(const QStringList &positions,
@@ -2126,7 +2110,7 @@ QVector<int> EngineDocument::chapterBookPages(const QStringList &positions,
         // Other text counts from its XHTML.
         if (pages < 0) {
             if (i >= prefetchedEnd && (item < windowFirst_ || item > windowLast_)
-                && !source_->textFractions.contains(position)) {
+                && !source_->book->places.contains(source_->bookPosition(position))) {
                 prefetchedEnd = cacheChapterTextFractions(
                         item, i, positions.size(),
                         [&](int n) -> const QString & { return positions.at(n); }, current, result);

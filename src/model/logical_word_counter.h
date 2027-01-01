@@ -12,14 +12,44 @@ namespace kobalt {
 class LogicalWordCounter
 {
 public:
+    // Count consecutive ASCII letter and number runs in one batch. Keep
+    // connectors and Unicode on the ordinary state machine.
+    void appendRun(const char32_t *text, int length)
+    {
+        while (length >= 16) {
+            unsigned special = 0;
+            unsigned letters[17];
+            letters[0] = inWord_;
+            for (int i = 0; i < 16; ++i) {
+                const unsigned c = text[i];
+                special |= (c >= 128) | asciiConnector(c);
+                letters[i + 1] = asciiLetterOrNumber(c);
+            }
+            if (special) {
+                for (int i = 0; i < 16; ++i)
+                    append(text[i]);
+            } else {
+                unsigned starts = 0;
+                for (int i = 1; i <= 16; ++i)
+                    starts += letters[i] & !letters[i - 1];
+                words_ += starts;
+                inWord_ = letters[16];
+                connector_ = false;
+            }
+            text += 16;
+            length -= 16;
+        }
+        for (int i = 0; i < length; ++i)
+            append(text[i]);
+    }
+
     void append(char32_t character)
     {
         const auto value = uint(character);
         if (value < 128) {
-            if ((value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z')
-                || (value >= '0' && value <= '9')) {
+            if (asciiLetterOrNumber(value)) {
                 letter();
-            } else if (value == '\'' || value == '-') {
+            } else if (asciiConnector(value)) {
                 connector();
             } else {
                 boundary();
@@ -58,6 +88,13 @@ public:
     qint64 words() const { return words_; }
 
 private:
+    static bool asciiLetterOrNumber(unsigned c)
+    {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    }
+
+    static bool asciiConnector(unsigned c) { return c == '\'' || c == '-'; }
+
     void letter()
     {
         if (!inWord_) {

@@ -54,11 +54,32 @@ std::shared_ptr<ResourceCache> ResourceCache::fresh() const
                                                           byteBudget_, wholeBookLimit_ });
     result->checkedLoader_ = checkedLoader_;
     result->positionMapper_ = positionMapper_;
+    result->verifyPayload_ = verifyPayload_;
     result->setProviderCachePolicy(providerCacheKey_, diskCacheAllowed_);
     result->imageLoader_ = imageLoader_;
     result->nativeImages_ = nativeImages_;
     result->fingerprints_ = fingerprints_;
     return result;
+}
+
+std::shared_ptr<ResourceCache> ResourceCache::forPagination() const
+{
+    auto other = fresh();
+    if (!verifyPayload_ || !error_.isEmpty())
+        return other;
+    for (const auto &name : recent_) {
+        const auto &entry = entries_.at(name);
+        if (entry.packed.isEmpty())
+            continue;
+        other->recent_.push_back(name);
+        auto copy = entry;
+        copy.recent = std::prev(other->recent_.end());
+        copy.borrowed = true;
+        other->entries_.emplace(name, std::move(copy));
+        other->allocated_ += entry.capacity;
+    }
+    other->peak_ = other->allocated_;
+    return other;
 }
 
 bool ResourceCache::rebind(const ResourceCache &fresh)
@@ -83,6 +104,7 @@ bool ResourceCache::rebind(const ResourceCache &fresh)
     loader_ = fresh.loader_;
     checkedLoader_ = fresh.checkedLoader_;
     positionMapper_ = fresh.positionMapper_;
+    verifyPayload_ = fresh.verifyPayload_;
     cancelled_ = fresh.cancelled_;
     transferStatistics_ = fresh.transferStatistics_;
     imageProbe_ = fresh.imageProbe_;
@@ -493,6 +515,21 @@ ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit, Q
     }
     limit = qBound(qint64(0), limit, byteBudget_);
     auto found = entries_.find(name);
+    if (found != entries_.end() && found->second.borrowed) {
+        auto &entry = found->second;
+        if (verifyPayload_(name, entry.packed)) {
+            entry.borrowed = false;
+            allocated_ -= entry.packed.size();
+            entry.capacity -= entry.packed.size();
+            entry.packed.clear();
+        } else {
+            // Let the regular loader and fingerprint checks handle a change.
+            allocated_ -= entry.capacity;
+            recent_.erase(entry.recent);
+            entries_.erase(found);
+            found = entries_.end();
+        }
+    }
     if (found != entries_.end()) {
         if (found->second.size > limit) {
             error_ = strings::get("error.resource_exceeds_inspection_limit");
@@ -511,6 +548,7 @@ ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit, Q
     // that already checked the bytes against a CRC-32 supplies that value,
     // which is the same number. For every other loader the cache computes it.
     MemberCrc member;
+    member.retainPacked = retainPacked_ && bool(verifyPayload_);
     uLong computed = crc32(0L, Z_NULL, 0);
     QString failure;
     Failure cause = Failure::None;
@@ -542,7 +580,8 @@ ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit, Q
                 while (allocated_ + blockBytes > byteBudget_ && !recent_.empty())
                     evict();
                 // Reads stop at size; unused bytes need no initialization.
-                pending.blocks.emplace_back(new char[size_t(blockBytes)]);
+                pending.blocks.emplace_back(new char[size_t(blockBytes)],
+                                            std::default_delete<char[]>());
                 pending.capacity += blockBytes;
                 allocated_ += blockBytes;
                 peak_ = qMax(peak_, allocated_);
@@ -629,12 +668,19 @@ ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit, Q
     // Small chapters and stylesheets should not retain a whole block. Keep the
     // temporary copy within the budget without evicting another resource for it.
     if (tail && allocated_ + tail <= byteBudget_) {
-        std::unique_ptr<char[]> compact(new char[size_t(tail)]);
+        std::shared_ptr<char> compact(new char[size_t(tail)], std::default_delete<char[]>());
         std::memcpy(compact.get(), pending.blocks.back().get(), size_t(tail));
         peak_ = qMax(peak_, allocated_ + tail);
         pending.blocks.back() = std::move(compact);
         pending.capacity -= blockBytes - tail;
         allocated_ -= blockBytes - tail;
+    }
+    if (member.known && !member.packed.isEmpty()
+        && allocated_ + member.packed.size() <= byteBudget_) {
+        allocated_ += member.packed.size();
+        pending.capacity += member.packed.size();
+        pending.packed = std::move(member.packed);
+        peak_ = qMax(peak_, allocated_);
     }
     loadNs_ += transfer.nsecsElapsed();
     fingerprints_[name] = digest;

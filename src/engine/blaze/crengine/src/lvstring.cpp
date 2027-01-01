@@ -3056,10 +3056,10 @@ int Utf8ByteCount(const lChar32 * str)
 int Utf8ByteCount(const lChar32 * str, int len)
 {
     int count = 0;
-    lUInt32 ch;
-    while ((len--) > 0) {
-        ch = *str++;
-        count += charUtf8ByteCount(ch);
+    for (int i = 0; i < len; ++i) {
+        const lUInt32 ch = str[i];
+        // The encoder writes one byte for values above its four-byte range.
+        count += 1 + (ch > 0x7f) + (ch > 0x7ff) + (ch > 0xffff) - 3 * (ch > 0x1fffff);
     }
     return count;
 }
@@ -3113,6 +3113,17 @@ void Utf8ToUnicode(const lUInt8 * src,  int &srclen, lChar32 * dst, int &dstlen)
     lChar32 * endp = p + dstlen;
     lUInt32 ch;
     while (p < endp && s < ends) {
+        if (ends - s >= 8 && endp - p >= 8) {
+            lUInt64 bytes;
+            memcpy(&bytes, s, sizeof(bytes));
+            if (!(bytes & 0x8080808080808080ULL)) {
+                for (int i = 0; i < 8; ++i)
+                    p[i] = s[i];
+                s += 8;
+                p += 8;
+                continue;
+            }
+        }
         ch = *s;
         if ( (ch & 0x80) == 0 ) {
             *p++ = (char)ch;
@@ -3283,7 +3294,21 @@ lString8 UnicodeToUtf8(const lChar32 * s, int count)
     lChar8 * buf = dst.modify();
     {
         lUInt32 ch;
-        while ((count--) > 0) {
+        while (count > 0) {
+            if (count >= 8 && *s < 128) {
+                lUInt32 bits = 0;
+                for (int i = 0; i < 8; ++i)
+                    bits |= s[i];
+                if (bits < 128) {
+                    for (int i = 0; i < 8; ++i)
+                        buf[i] = (lChar8)s[i];
+                    buf += 8;
+                    s += 8;
+                    count -= 8;
+                    continue;
+                }
+            }
+            --count;
             ch = *s++;
             if (!(ch & ~0x7F)) {
                 *buf++ = ( (lUInt8)ch );

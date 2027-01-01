@@ -19,6 +19,8 @@ class ZipResourceIndex
 public:
     bool empty() const { return !data_; }
 
+    bool inspected() const;
+
     bool matches(QIODevice &source) const;
     // A batch keeps the descriptor open, even if a parent directory moves.
     bool matchesPath(const QString &path) const;
@@ -54,6 +56,8 @@ public:
     // Select exactly one matching member without decoding legacy ZIP file names.
     bool openUnique(QIODevice &source, const QByteArray &suffix, qint64 limit);
     QByteArray next();
+    QByteArray packedPayload() const;
+    bool samePayload(const QByteArray &before);
     qint64 size() const;
     // The CRC-32 of the member in the archive directory. A stream that
     // finishes valid delivered bytes with this CRC-32.

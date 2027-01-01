@@ -615,13 +615,14 @@ namespace {
 // folder. The file is looked for once.
 std::atomic_int chapterModeOverride{ -1 };
 
-bool chapterMode()
+int chapterMode()
 {
     const int override = chapterModeOverride.load();
     if (override >= 0)
-        return override > 0;
-    if (qgetenv("KOBALT_CHAPTER_MODE").toInt() > 0)
-        return true;
+        return override;
+    const int mode = qgetenv("KOBALT_CHAPTER_MODE").toInt();
+    if (mode > 0)
+        return mode;
 #ifdef KOBALT_CONFIG_DIR
     static const bool marker = QFile::exists(QStringLiteral(KOBALT_CONFIG_DIR "/chapter-mode"));
     return marker;
@@ -683,6 +684,15 @@ int spineItemIndex(const QString &position, bool *atStart)
         *atStart = end == position.size()
                 || (position.size() - end == 2 && position.endsWith(QLatin1String(".0")));
     return qMax(1, index) - 1;
+}
+
+QString ReaderSource::bookPosition(const QString &position) const
+{
+    if (previewItem < 0)
+        return position;
+    static const QRegularExpression fragment(QStringLiteral("/DocFragment(?:\\[1\\])?(?=/|\\.|$)"));
+    auto key = position;
+    return key.replace(fragment, QStringLiteral("/DocFragment[%1]").arg(previewItem + 1));
 }
 
 static bool inspectMemoryArchive(const QByteArray &bytes, Publication &publication, QString *error)
@@ -1012,6 +1022,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     // A retry of a cold opening that already declined the whole book keeps
     // that decision, so the fallback is still reported once it opens.
     bool wholeBookDeclinedOnOpen = saved.value("koblaze_whole_book_declined").toBool();
+    const int mode = chapterMode();
     const bool wholeBookAllowed = !wholeBookDeclinedOnOpen
             && wholeBookFitsBudget(markupBytes, openBudget)
             && (!source->resources || markupBytes <= source->resources->wholeBookLimit());
@@ -1025,9 +1036,9 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
             return fail(OpeningFailureKind::InvalidContent,
                         strings::key("error.cannot_read_the_publication"));
         firstSpineItem = lastSpineItem = -1;
-    } else if ((chapterMode() || !wholeBookAllowed) && !saved.contains("koblaze_first_spine_item")
+    } else if ((mode || !wholeBookAllowed) && !saved.contains("koblaze_first_spine_item")
                && !source->parent) {
-        wholeBookDeclinedOnOpen = !chapterMode() && !wholeBookAllowed;
+        wholeBookDeclinedOnOpen = !mode && !wholeBookAllowed;
         const int item = qMax(0, spineItemIndex(bookmark));
         slicePages_ = chapterSlicePages();
         firstSpineItem = slicePages_ > 0 ? item : qMax(0, item - 1);
@@ -1038,6 +1049,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     QElapsedTimer windowTimer;
     windowTimer.start();
     windowFirst_ = firstSpineItem < 0 ? -1 : firstSpineItem;
+    if (windowFirst_ >= 0 && mode == 2 && wholeBookAllowed && source->resources)
+        source->resources->retainForPagination();
     windowLast_ = firstSpineItem < 0 ? -1 : lastSpineItem;
     sliceFirst_ = sliceEnd_ = visiblePages_ = sliceForcedEnd_ = sliceExtra_ = 0;
     sliceTarget_ = -1;
@@ -1068,8 +1081,10 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         source->contentContainer = true;
     }
     OpeningCallback callback(engine_, progress, openInterrupt_, normalizeBodyFontSize_);
-    if (openingFontSource_)
-        source->fontIdentity = std::exchange(openingFontSource_, 0);
+    if (openingBook_)
+        source->book = std::move(openingBook_);
+    if (!source->book)
+        source->book = std::make_shared<OpenBook>(source->identity);
     source_ = std::move(source);
     // Choose the document stylesheet before Blaze checks the cached layout.
     applyStyleSheet();
@@ -1093,9 +1108,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
 #  ifdef KOBLAZE_DOCUMENT_FONT_DATA
         // The fork keeps the data of embedded fonts for the next part of
         // the same book. Another book has other fonts under the same names.
-        const quint64 book =
-                source_->parent ? source_->parent->fontIdentity : source_->fontIdentity;
-        useDocumentFontSource(book);
+        const auto &book = source_->parent ? source_->parent->book : source_->book;
+        useDocumentFontSource(book->identity);
 #  endif
         // Experimental, with the koblaze fork only: load the text of a
         // window of spine items. The others stay empty.
@@ -1426,7 +1440,7 @@ void EngineDocument::carryBoundaries(EngineDocument &next) const
     // A new layout of the same spine can use them without rereading its chapters.
     if (from.boundaries.status == ReaderSource::Boundaries::Complete
         && to.boundaries.status == ReaderSource::Boundaries::Unchecked && !from.parent && !to.parent
-        && from.fontIdentity == to.fontIdentity && spineItems() == next.spineItems()
+        && from.book == to.book && spineItems() == next.spineItems()
         && nonLinearSpineItems() == next.nonLinearSpineItems())
         to.boundaries = from.boundaries;
 }
@@ -1444,8 +1458,8 @@ void EngineDocument::carryTextKnowledge(EngineDocument &next) const
     auto &to = *next.source_;
     carryBoundaries(next);
     // Reuse wrapper results in this layout's TOC order and with its own probe limit.
-    if (!from.parent && !to.parent && from.fontIdentity == to.fontIdentity
-        && !from.chapterImageReadFailed && to.chapterImages.isEmpty())
+    if (!from.parent && !to.parent && from.book == to.book && !from.chapterImageReadFailed
+        && to.chapterImages.isEmpty())
         to.previousChapterImages = from.chapterImages;
     if (from.pageEstimate.map.items() == spineItemCount_) {
         // The weights that this book corrected, and the measured text.
@@ -1460,24 +1474,12 @@ void EngineDocument::carryTextKnowledge(EngineDocument &next) const
         to.pageEstimate.ticksKey = from.pageEstimate.ticksKey;
         to.pageEstimate.ticksRange = from.pageEstimate.ticksRange;
     }
-    // A new document usually knows nothing yet: it shares the tables then,
-    // so that the turn that adopts the whole book copies nothing.
-    const auto merge = [](auto &into, const auto &known) {
-        if (into.isEmpty()) {
-            into = known;
-            return;
-        }
-        for (auto it = known.cbegin(); it != known.cend(); ++it)
-            into.insert(it.key(), it.value());
-    };
     // The chapter file that the Nickel position codec parsed belongs to the
     // book, not to this document.
     if (nativePositions_ && !next.nativePositions_)
         next.nativePositions_ = nativePositions_;
     if (!to.selectionEndpoints)
         to.selectionEndpoints = from.selectionEndpoints;
-    merge(to.textFractions, from.textFractions);
-    merge(to.textWordPrefixes, from.textWordPrefixes);
     if (to.linkTargets.isEmpty())
         to.linkTargets = from.linkTargets;
     else {
@@ -1486,8 +1488,6 @@ void EngineDocument::carryTextKnowledge(EngineDocument &next) const
              ++it)
             to.linkTargets.insert(it.key(), it.value());
     }
-    if (!to.searchTexts)
-        to.searchTexts = from.searchTexts;
 }
 
 void EngineDocument::retire(std::unique_ptr<EngineDocument> old)
@@ -1620,8 +1620,7 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
     saved["koblaze_first_spine_item"] = item;
     saved["koblaze_last_spine_item"] = item;
     EngineDocument next(fonts_);
-    next.openingFontSource_ =
-            source_->parent ? source_->parent->fontIdentity : source_->fontIdentity;
+    next.openingBook_ = source_->book;
     // The same slices as an opening, so that the saved page estimate fits.
     next.slicePages_ = fast ? qMax(1, chapterSlicePages()) : 0;
     next.userStyleSheet_ = userStyleSheet_;
@@ -2469,7 +2468,7 @@ Engine::FullDocument EngineDocument::prepareFullDocumentWith(const std::function
             if (!state->abandoned) {
                 const std::function<bool()> wanted = [state] { return state->wanted(); };
                 document->openInterrupt_ = [state] { return !state->wanted(); };
-                document->openingFontSource_ = source->fontIdentity;
+                document->openingBook_ = source->book;
                 koblazeSetPausePoint(&FullBuild::pausePoint, state);
                 try {
                     const StopCheck check(wanted);
@@ -2490,8 +2489,9 @@ Engine::FullDocument EngineDocument::prepareFullDocumentWith(const std::function
                         document->interrupt_ = nullptr;
                     } else {
                         opened = source->resources
-                                ? document->openResources(source->resources->fresh(), source->sizes,
-                                                          size, saved, &error, progress)
+                                ? document->openResources(source->resources->forPagination(),
+                                                          source->sizes, size, saved, &error,
+                                                          progress)
                                 : document->open(source->bytes, size, saved, &error, progress);
                     }
                     if (opened && document->pages() > 0) {
@@ -3020,6 +3020,7 @@ bool EngineDocument::openPreview(Engine &other, QSize size, QString *error,
     if (preview->singleDocument()) {
         // A standalone document has one stream. Its position already
         // refers to that fragment and there is no EPUB spine to shorten.
+        preview->book = source.source_->book;
         preview->container = container;
         return openSource(std::move(preview), size, settings, error);
     }
@@ -3032,6 +3033,12 @@ bool EngineDocument::openPreview(Engine &other, QSize size, QString *error,
         return fail(strings::get("error.could_not_locate_the_current_section"));
     // A fallback supplies the text, but only the original item is in the spine.
     const auto spineHref = enginelocation::spineHref(fragment);
+    const auto section = qstring(fragment->getAttributeValue("Source"));
+    const int item = spineItemIndex(source.position());
+    if (item >= 0 && !section.isEmpty() && source.spineItems().value(item) == section) {
+        preview->previewItem = source.source_->bookItem(item);
+        preview->book = source.source_->book;
+    }
     // The document container already decodes obfuscated fonts. Loading it as
     // another EPUB would apply that transformation twice. Previews must start
     // from the original resource container, like the main document.

@@ -81,7 +81,7 @@ private:
     void flush(PageEstimateBlock::Kind kind);
     void start(const QString &name);
     void end(const QString &name);
-    void text(const QString &text);
+    void text(const QChar *text, int length);
 
     std::unique_ptr<QXmlStreamReader> parser_;
     PageEstimateItem item_;
@@ -123,7 +123,8 @@ struct PageEstimateFraction
 
 // Resolve positions in the same spine item in one read, in input order.
 // An interrupted read leaves every fraction and word count at -1.
+// Only a complete scan of a textless body sets emptyBody.
 QVector<PageEstimateFraction>
 pageEstimateTextFractions(const QByteArray &xhtml, const QVector<PageEstimatePosition> &positions,
-                          const std::function<bool()> &current = {});
+                          const std::function<bool()> &current = {}, bool *emptyBody = nullptr);
 } // namespace kobalt

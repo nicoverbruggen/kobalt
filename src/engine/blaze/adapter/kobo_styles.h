@@ -2,14 +2,26 @@
 #include <QByteArray>
 #include <QRegularExpression>
 #include <QXmlStreamReader>
+#include <cstring>
 #include "xml_entities.h"
 
 namespace kobalt {
 // Remove only the complete known injection. A reused marker can contain custom CSS.
 inline QByteArray withoutKoboStyleHacks(const QByteArray &bytes)
 {
-    if (!bytes.contains("kobostylehacks")) {
-        return bytes;
+    constexpr char marker[] = "kobostylehacks";
+    constexpr auto length = sizeof(marker) - 1;
+    const char *at = bytes.constData();
+    const char *end = at + bytes.size();
+    for (;;) {
+        if (size_t(end - at) < length)
+            return bytes;
+        at = static_cast<const char *>(std::memchr(at, marker[0], size_t(end - at) - length + 1));
+        if (!at)
+            return bytes;
+        if (std::memcmp(at, marker, length) == 0)
+            break;
+        ++at;
     }
     const auto text = QString::fromUtf8(bytes);
     // Kobo's injection is UTF-8. Preserve other encodings and invalid input verbatim.

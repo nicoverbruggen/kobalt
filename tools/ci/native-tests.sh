@@ -121,6 +121,10 @@ fi
             ctest --preset linux --show-only=json-v1 > build/native-inventory.json
         fi
         if [[ "$mode" != build ]]; then
+            # Permission and directory sync checks need a Linux filesystem.
+            # The disposable container owns this directory until it exits.
+            KOBALT_TEST_TMP_ROOT=$(mktemp -d)
+            export KOBALT_TEST_TMP_ROOT
             if [[ "$mode" == paired ]]; then
                 ctest --preset linux --show-only=json-v1 > build/validate/linux-tests.json
                 ctest --preset linux --parallel "$jobs" -L "^linux-extra$" --no-tests=error

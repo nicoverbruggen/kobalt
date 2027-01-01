@@ -134,8 +134,17 @@ int main(int argc, char **argv)
     require(heading && heading->isVisibleTo(&panel)
                     && heading->text() == kobalt::strings::get("acknowledgments.group_kobalt"),
             "The first page does not start with the Kobalt heading");
-    auto *engine = panel.findChild<QLabel *>("acknowledgmentsGroup_engine");
-    require(engine, "The engine heading is missing");
+    const auto engineHeadingShown = [&] {
+        auto *engine = panel.findChild<QLabel *>("acknowledgmentsGroup_engine");
+        return engine && engine->isVisibleTo(&panel)
+                && engine->text() == kobalt::strings::get("acknowledgments.group_engine");
+    };
+    // Credits added to an earlier group can move this heading to another page.
+    for (qsizetype page = 0; page < entries.size() && !engineHeadingShown(); ++page)
+        click("acknowledgmentsNext");
+    require(engineHeadingShown(), "The engine heading is missing from the project list");
+    panel.open();
+    app.processEvents();
     bool statement = false;
     for (auto *label : panel.findChildren<QLabel *>())
         statement |= label->isVisibleTo(&panel)

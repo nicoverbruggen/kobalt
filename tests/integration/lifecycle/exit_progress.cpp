@@ -719,6 +719,7 @@ void ReaderLifecycleTests::closeRetriesBusyDatabase()
     QCOMPARE(host.progress->writes, 1);
 }
 
+// Returning to the same page hides the return action even after a footnote reflows.
 void ReaderLifecycleTests::returnHiddenOnReflowedNote()
 {
     QTemporaryDir directory;

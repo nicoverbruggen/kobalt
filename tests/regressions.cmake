@@ -350,6 +350,25 @@ kobalt_regressions(engine
     engine/image_decode_cache engine/spine_item_rows engine/alternate_layout)
 kobalt_regressions(component
     ui/ui ui/controls/text_field app/about/acknowledgments app/reader/settings/kosync_ui)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+    # Keep the firmware pointer check wherever Linux implements it. A shared
+    # build directory can move between kernels, so probe again on configure.
+    include(CheckCXXSourceRuns)
+    unset(KOBALT_NO_PROCESS_VM_READV CACHE)
+    check_cxx_source_runs([=[
+        #include <cerrno>
+        #include <sys/syscall.h>
+        #include <unistd.h>
+        int main() {
+            long n = syscall(SYS_process_vm_readv, getpid(), nullptr, 0UL, nullptr, 0UL, 0UL);
+            return n == -1 && errno == ENOSYS ? 0 : 1;
+        }
+    ]=] KOBALT_NO_PROCESS_VM_READV)
+    if(KOBALT_NO_PROCESS_VM_READV STREQUAL "1")
+        # Only the fake display owns both buffers and can safely copy directly.
+        target_compile_options(kobalt-page-animation-tests PRIVATE -UKOBALT_READER_HARDWARE)
+    endif()
+endif()
 target_sources(kobalt-page-animation-tests PRIVATE "${KOBALT_ROOT}/src/hosts/kobo/display/page_animation.cpp")
 target_include_directories(kobalt-page-animation-tests PRIVATE "${KOBALT_ROOT}" "${source}")
 foreach(target kobalt-reader-ui-tests kobalt-reader-lifecycle-tests kobalt-ui-tests

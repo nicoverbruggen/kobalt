@@ -28,7 +28,7 @@ using headerfooter::Layout;
 namespace {
 QFont valueFont()
 {
-    QFont font = ui::headerFooterFont(headerFooterMetrics::valueText);
+    QFont font = ui::headerFooterFont(headerFooterMetrics::emptyText);
     font.setLetterSpacing(QFont::AbsoluteSpacing, metrics::chrome::captionSpacing);
     return font;
 }
@@ -40,12 +40,11 @@ void paintValue(QPainter &painter, const QRect &bounds, const Content &content, 
 {
     const QFont font = painter.font();
     const qreal body = qRound(font.pixelSize() * .75);
-    const auto textFont = content.batteryIcon && !content.text.isEmpty()
+    auto textFont = content.batteryIcon && !content.text.isEmpty()
             ? ui::batteryTextFont(font, body, ui::headerFooterTextWeight())
             : font;
     painter.save();
     painter.setClipRect(bounds, Qt::IntersectClip);
-    painter.setFont(textFont);
     const int icon = content.batteryIcon ? qCeil(ui::batteryWidth(body)) : 0;
     const int gap =
             content.batteryIcon && !content.text.isEmpty() ? int(metrics::reading::batteryGap) : 0;
@@ -59,6 +58,7 @@ void paintValue(QPainter &painter, const QRect &bounds, const Content &content, 
         text = ui::headerFooterText(content, textFont, room);
         textWidth = ui::interfaceTextWidth(text, textFont, stripDigits);
     }
+    painter.setFont(textFont);
     const int total = textWidth + gap + icon;
     const int x = align & Qt::AlignLeft ? bounds.x()
             : align & Qt::AlignRight    ? bounds.right() + 1 - total
@@ -137,6 +137,8 @@ public:
         update();
     }
 
+    bool empty() const { return content.empty(); }
+
     void setAppearance(int margin, bool grey)
     {
         if (margin == sideMargin && grey == greyscale)
@@ -171,7 +173,7 @@ protected:
         else
             paintDashes(painter, box, ui::dividerColor(this));
         const int inset = metrics::list::lineInset;
-        const int side = sideMargin < 0 ? int(metrics::reading::headerSide) : sideMargin;
+        const int side = sideMargin < 0 || empty() ? int(metrics::reading::headerSide) : sideMargin;
         const int textLeft = column == 0 ? side : inset;
         const int textRight = column == 2 ? side : inset;
         const QRect bounds(textLeft, stripTop, qMax(0, width() - textLeft - textRight),
@@ -181,9 +183,7 @@ protected:
                 : column == 2                   ? Qt::AlignRight
                                                 : Qt::AlignHCenter;
         if (content.empty()) {
-            QFont font = valueFont();
-            font.setPixelSize(headerFooterMetrics::emptyText);
-            painter.setFont(font);
+            painter.setFont(valueFont());
             painter.setPen(pressed ? ink : ui::noteColor(this));
             ui::drawInterfaceText(painter, bounds, strings::get("header_footer.empty"),
                                   align | Qt::AlignVCenter);
@@ -229,6 +229,7 @@ void SlotMap::setSlots(const Layout &next, const SlotContents &contents)
     for (int slot = 0; slot < headerfooter::slotCount; ++slot)
         setSlot(slot, contents[slot]);
     updateSlotAppearance();
+    layoutCells();
     update();
 }
 
@@ -283,6 +284,7 @@ void SlotMap::updateBattery(const headerfooter::Values &values)
         if (headerfooter::batteryField(field))
             setSlot(slot, headerfooter::content(field, values, layout.uppercase[slot]));
     }
+    layoutCells();
 }
 
 QSize SlotMap::sizeHint() const
@@ -302,17 +304,32 @@ QSize SlotMap::sizeHint() const
 
 void SlotMap::resizeEvent(QResizeEvent *)
 {
-    for (int slot = 0; slot < headerfooter::slotCount; ++slot) {
-        const int column = slot % 3;
-        const int left = width() * column / 3, right = width() * (column + 1) / 3;
-        const bool footer = headerfooter::footerSlot(slot);
-        // Either row leaves room for the bar, which can be on either edge.
-        const int rowHeight = qMin(height() / 2,
-                                   metrics::reading::stripHeight(headerfooter::maximumSize,
-                                                                 headerfooter::maximumExtraHeight)
-                                           + progressSpace() + metrics::spacing::row);
-        const int top = footer ? height() - rowHeight : 0;
-        cells[slot]->setGeometry(left, top, right - left, rowHeight);
+    layoutCells();
+}
+
+void SlotMap::layoutCells()
+{
+    // Either row leaves room for the bar, which can be on either edge.
+    const int rowHeight = qMin(height() / 2,
+                               metrics::reading::stripHeight(headerfooter::maximumSize,
+                                                             headerfooter::maximumExtraHeight)
+                                       + progressSpace() + metrics::spacing::row);
+    for (int first : { 0, 3 }) {
+        const int top = first ? height() - rowHeight : 0;
+        int left = width() / 3, right = 2 * width() / 3;
+        if (cells[first]->empty() && !cells[first + 1]->empty() && cells[first + 2]->empty()) {
+            // Give the center the remaining width after two tappable Empty labels.
+            const int label =
+                    ui::interfaceTextWidth(strings::get("header_footer.empty"), valueFont());
+            const int side =
+                    qMax<int>(metrics::chrome::compactCellWidth,
+                              label + metrics::reading::headerSide + metrics::list::lineInset);
+            left = qMin(left, side);
+            right = width() - left;
+        }
+        cells[first]->setGeometry(0, top, left, rowHeight);
+        cells[first + 1]->setGeometry(left, top, right - left, rowHeight);
+        cells[first + 2]->setGeometry(right, top, width() - right, rowHeight);
     }
 }
 

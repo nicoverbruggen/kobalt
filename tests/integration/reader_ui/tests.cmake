@@ -96,6 +96,7 @@ foreach(check androidKeyboardHandoff widgetKeyboardEntry widgetKeyboardAccents w
         buttonFeedbackPointsInsideButton
         paletteSwitchKeepsSheetColors
         chapterPageSurvivesLongTitles
+        centeredPageCounts
         pageCountBesideLongTitle
         batteryTextAlignment
         annotationPaintPreservesText

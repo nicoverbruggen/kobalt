@@ -282,6 +282,13 @@ private:
     std::array<headerfooter::Field, 3> stripFields(bool footer) const;
     SlotAppearance stripAppearance(bool footer) const;
     int slotInset(int slot) const;
+
+    struct SlotWidths
+    {
+        int left, centreEdge, centreWidth, right, rightText;
+    };
+
+    SlotWidths slotWidths(const QFont &font, bool footer, bool sleeping) const;
     void paintSlots(QPainter &painter, const QRect &bounds, bool footer,
                     bool sleeping = false) const;
     bool panelBelowHeader = false;

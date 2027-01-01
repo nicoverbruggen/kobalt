@@ -23,8 +23,8 @@ QLabel *makeZenMark(QWidget *parent, const char *name);
 // look's ink. Plain and rich text only, without mnemonics or selection.
 void paintLabelText(QPainter &painter, const QLabel *label);
 
-// Elides only the name in a field with a chapter or title and its page.
-QString headerFooterText(const headerfooter::Content &content, const QFont &font, int width);
+// Shorten the name first. Only shrink the slot font if even the compact count is too wide.
+QString headerFooterText(const headerfooter::Content &content, QFont &font, int width);
 void drawHeaderFooterText(QPainter &painter, const QRect &area, int baseline, const QString &text,
                           bool halfSpaces);
 

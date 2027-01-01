@@ -145,6 +145,8 @@ private slots:
     void stripSizesIgnoreInterfaceText();
     void chapterPageSurvivesLongTitles_data();
     void chapterPageSurvivesLongTitles();
+    void centeredPageCounts_data();
+    void centeredPageCounts();
     void pageCountBesideLongTitle_data();
     void pageCountBesideLongTitle();
     void connectionsBusyState();

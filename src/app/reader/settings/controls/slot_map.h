@@ -39,6 +39,7 @@ private:
     class Cell;
     void setSlot(int slot, const headerfooter::Content &content);
     void updateSlotAppearance();
+    void layoutCells();
     std::array<Cell *, headerfooter::slotCount> cells{};
     headerfooter::Layout layout;
     ReadingPage::ReflowLayout bodyLayout;

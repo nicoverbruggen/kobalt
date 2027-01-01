@@ -136,11 +136,24 @@ void paintLabelText(QPainter &painter, const QLabel *label)
     painter.setPen(pen);
 }
 
-QString headerFooterText(const headerfooter::Content &content, const QFont &font, int width)
+QString headerFooterText(const headerfooter::Content &content, QFont &font, int width)
 {
     constexpr auto digits = TextDigits::Tabular;
+    if (width <= 0)
+        return {};
     if (interfaceTextWidth(content.text, font, digits) <= width)
         return content.text;
+    if (!content.compactPosition.isEmpty()
+        && (content.position.isEmpty()
+            || interfaceTextWidth(content.position, font, digits) > width)) {
+        const auto &count = content.compactPosition;
+        int needed = interfaceTextWidth(count, font, digits);
+        while (needed > width && font.pixelSize() > 1) {
+            font.setPixelSize(qMax(1, font.pixelSize() * width / needed));
+            needed = interfaceTextWidth(count, font, digits);
+        }
+        return needed <= width ? count : QString();
+    }
     if (content.position.isEmpty())
         return elideInterfaceText(content.text, font, width, digits);
     const QString ellipsis(QChar(0x2026));
@@ -149,7 +162,7 @@ QString headerFooterText(const headerfooter::Content &content, const QFont &font
     };
     QString best = joined(ellipsis);
     if (interfaceTextWidth(best, font, digits) > width)
-        return content.position;
+        return elideInterfaceText(content.position, font, width, digits);
     QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, content.name);
     QVector<int> boundaries;
     finder.toStart();

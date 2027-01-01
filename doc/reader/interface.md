@@ -204,7 +204,7 @@ The reader centers the arrow in the return button. It aligns the caption using 7
 
 - Layout has a Header and footer row.
   - Its button shows the preset in force, left-aligned and vertically centered, and opens the Header and footer view. The header and the footer have three slots each: left, center and right. A center slot is centered on the page.
-  - When the slots do not fit, the side slots get less space first. With the center empty, Kobalt shortens a book title, chapter title or author name to keep the page count on the opposite side visible.
+  - When the slots do not fit, the side slots get less space first. An empty side slot keeps its alignment setting but takes no extra space for the book margin. With the center empty, Kobalt shortens a book title, chapter title or author name to keep the page count on the opposite side visible.
 
 - Each slot shows one field.
   - The field picker shows these groups in order.
@@ -223,7 +223,7 @@ The reader centers the arrow in the return button. It aligns the caption using 7
 - In Hybrid mode, a correction to an existing chapter pages left count can wait for the next strip redraw if only that footer field changes. Navigation uses the new count immediately.
 - When a chapter heading and its first subsection start on the same screen, the countdown includes that screen in the subsection. Both entries keep their own destinations in Chapters.
 - Pages left in book counts the current page and uses the same main-text total as Page in book. Back matter shows zero. An estimate has a ~ until the exact count is ready. When publisher page numbers are enabled and the book has a page list, the book and chapter countdowns use screens.
-- The chapter with its page and the title with the book page keep the page count visible when the name is too long. Only the name ends with an ellipsis. If no name fits beside the count, the field shows the count alone. Beside an Arabic or Hebrew name, the count keeps its own order.
+- The chapter with its page and the title with the book page keep the page count visible when the name is too long. Only the name ends with an ellipsis. If no name fits beside the count, the field shows the count alone. On narrow screens the count can use a compact form such as 1000/~3375. If that still needs more room, only the count uses smaller text. Beside an Arabic or Hebrew name, the count keeps its own order.
 
 - Time left uses the same estimate as Stats.
   - On Kobo, it uses Nickel's reading pace as soon as source word counts are ready. Android and desktop use saved word-based reading history. They show a rough estimate with `≈` while history is limited.

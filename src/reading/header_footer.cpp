@@ -11,15 +11,6 @@ QString pageTotal(int pages, bool estimated)
 }
 
 namespace {
-QString pageFraction(int page, int pages, bool estimated, bool useScreens)
-{
-    return pages > 0 ? screenLabel(strings::get("common.page_fraction")
-                                           .arg(page)
-                                           .arg(pageTotal(pages, estimated)),
-                                   useScreens)
-                     : QString();
-}
-
 // A local estimate remains approximate while reading history accumulates.
 QString timeLeft(Field field, const Values &values)
 {
@@ -67,17 +58,6 @@ QString percentDone(int page, int pages, bool decimal)
     // Integer arithmetic avoids rounding a penultimate page up to 100.0%.
     const qint64 tenths = 1000 * qint64(qBound(1, page, pages)) / pages;
     return percent(tenths, decimal);
-}
-
-// Beside a name the page reads 5 of 33, so the slash does not compete with
-// the dot between the two parts.
-QString pageOf(int page, int pages, bool estimated, bool useScreens)
-{
-    return pages > 0 ? screenLabel(strings::get("header_footer.page_of")
-                                           .arg(page)
-                                           .arg(pageTotal(pages, estimated)),
-                                   useScreens)
-                     : QString();
 }
 
 QString milliseconds(qint64 value)
@@ -152,17 +132,36 @@ Content content(Field field, const Values &values, bool uppercase)
         result.text = values.chapter;
         break;
     case Field::ChapterPage:
-        // Chapter counts always follow the layout, so both chapter fields omit the unit.
-        result.text = values.percentTenths >= 0 || values.chapterPagesPending
-                ? calculating()
-                : pageFraction(values.chapterPage, values.chapterPages,
-                               values.chapterPagesEstimated, false);
-        break;
     case Field::BookPage:
-        result.text = values.percentTenths >= 0
-                ? calculating()
-                : pageFraction(values.page, values.pages, values.pagesEstimated, values.useScreens);
+    case Field::ChapterAndPage:
+    case Field::TitleAndPage: {
+        const bool chapter = field == Field::ChapterPage || field == Field::ChapterAndPage;
+        const bool named = field == Field::ChapterAndPage || field == Field::TitleAndPage;
+        const int pages = chapter ? values.chapterPages : values.pages;
+        QString position;
+        if (values.percentTenths >= 0 || (chapter && values.chapterPagesPending)) {
+            position = calculating();
+        } else if (pages > 0) {
+            const int page = chapter ? values.chapterPage : values.page;
+            const auto total = pageTotal(
+                    pages, chapter ? values.chapterPagesEstimated : values.pagesEstimated);
+            // Chapter counts always follow the layout, so both chapter fields omit the unit.
+            const bool screens = !chapter && values.useScreens;
+            auto fraction = strings::get("common.page_fraction").arg(page).arg(total);
+            position = screenLabel(
+                    named ? strings::get("header_footer.page_of").arg(page).arg(total) : fraction,
+                    screens);
+            result.compactPosition = screenLabel(fraction.remove(' '), screens);
+        }
+        if (named) {
+            result.name = chapter ? values.chapter : values.title;
+            result.position = besideName(result.name, position);
+            result.text = joined(result.name, result.position);
+        } else {
+            result.text = position;
+        }
         break;
+    }
     case Field::ChapterPagesLeft:
         if (values.percentTenths >= 0 || values.chapterPagesPending) {
             result.text = calculating();
@@ -179,24 +178,6 @@ Content content(Field field, const Values &values, bool uppercase)
             const int left = qMax(0, values.pages - qMax(1, values.page) + 1);
             result.text = pagesLeft(left, values.useScreens, values.pagesEstimated);
         }
-        break;
-    case Field::ChapterAndPage:
-        result.name = values.chapter;
-        result.position = besideName(values.chapter,
-                                     values.percentTenths >= 0 || values.chapterPagesPending
-                                             ? calculating()
-                                             : pageOf(values.chapterPage, values.chapterPages,
-                                                      values.chapterPagesEstimated, false));
-        result.text = joined(result.name, result.position);
-        break;
-    case Field::TitleAndPage:
-        result.name = values.title;
-        result.position = besideName(values.title,
-                                     values.percentTenths >= 0
-                                             ? calculating()
-                                             : pageOf(values.page, values.pages,
-                                                      values.pagesEstimated, values.useScreens));
-        result.text = joined(result.name, result.position);
         break;
     case Field::BatteryPercentOnly:
     case Field::BatteryPercent:
@@ -249,6 +230,7 @@ Content content(Field field, const Values &values, bool uppercase)
             ? screenLabel(values.matterPage, values.useScreens)
             : values.printedPage;
     if (!label.isEmpty() && (field == Field::BookPage || field == Field::TitleAndPage)) {
+        result.compactPosition.clear();
         if (field == Field::BookPage) {
             result.text = label;
             return result;
@@ -263,6 +245,7 @@ Content content(Field field, const Values &values, bool uppercase)
         result.text = result.text.toUpper();
         result.name = result.name.toUpper();
         result.position = result.position.toUpper();
+        result.compactPosition = result.compactPosition.toUpper();
     }
     return result;
 }

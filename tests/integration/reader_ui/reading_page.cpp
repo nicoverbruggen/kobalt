@@ -460,6 +460,7 @@ void ReaderUiTests::chapterPageSurvivesLongTitles()
                     - (slot % 3 == 1           ? 2 * ribbon
                                : slot % 3 == 2 ? ribbon
                                                : 0);
+            const int pixels = font.pixelSize();
             const auto fitted = ui::headerFooterText(content, font, room);
             const auto width = [&font](const QString &text) {
                 return ui::interfaceTextWidth(text, font, ui::TextDigits::Tabular);
@@ -472,6 +473,7 @@ void ReaderUiTests::chapterPageSurvivesLongTitles()
             QCOMPARE(ui::headerFooterText(content, font, width(ellipsisAndPage)), ellipsisAndPage);
             QCOMPARE(ui::headerFooterText(content, font, width(content.position)),
                      content.position);
+            QCOMPARE(font.pixelSize(), pixels);
             QCOMPARE(ui::headerFooterText(content, font, width(content.text)), content.text);
             page.refreshContent();
             const auto actual = page.snapshot();
@@ -519,6 +521,208 @@ void ReaderUiTests::chapterPageSurvivesLongTitles()
         QVERIFY(fitted.endsWith(content.position));
         QVERIFY(ui::interfaceTextWidth(fitted, font) <= ui::px(250));
     }
+    // When even the position is too wide, keep both numbers and the estimate marker.
+    values.title = values.chapter;
+    values.pages = values.chapterPages = 3375;
+    for (int current : { 999, 1000 }) {
+        values.page = values.chapterPage = current;
+        for (bool estimate : { true, false }) {
+            values.pagesEstimated = values.chapterPagesEstimated = estimate;
+            const auto compact = QString::number(current) + (estimate ? "/~3375" : "/3375");
+            const int room = ui::interfaceTextWidth(compact, font, ui::TextDigits::Tabular);
+            using headerfooter::Field;
+            for (auto field : { Field::TitleAndPage, Field::ChapterAndPage, Field::BookPage,
+                                Field::ChapterPage }) {
+                const auto content = headerfooter::content(field, values, true);
+                QCOMPARE(ui::headerFooterText(content, font, room), compact);
+                auto narrow = font;
+                QCOMPARE(ui::headerFooterText(content, narrow, room * 3 / 4), compact);
+                QVERIFY(ui::interfaceTextWidth(compact, narrow, ui::TextDigits::Tabular)
+                        <= room * 3 / 4);
+            }
+        }
+    }
+}
+
+void ReaderUiTests::centeredPageCounts_data()
+{
+    QTest::addColumn<bool>("footer");
+    QTest::addColumn<bool>("preview");
+    QTest::newRow("header") << false << false;
+    QTest::newRow("footer") << true << false;
+    QTest::newRow("header-preview") << false << true;
+    QTest::newRow("footer-preview") << true << true;
+}
+
+// Empty sides leave room for the center count even after clearing a margin-aligned field.
+void ReaderUiTests::centeredPageCounts()
+{
+    using namespace headerfooter;
+    QFETCH(bool, footer);
+    QFETCH(bool, preview);
+    const auto restore = qScopeGuard([ppi = ui::density()] { ui::setDensity(ppi); });
+    ui::setDensity(300);
+    ReadingPage page(nullptr, [] { });
+    page.resize(720, 1600);
+    page.setFont(ui::headerFooterFont());
+    page.stripPageMargin = 180;
+    page.bookmarked = true;
+    page.reflowLayout.margins = QMargins(180, 0, 180, 0);
+    auto &layout = page.chrome;
+    layout.headerSize = layout.footerSize = preview ? 36 : 40;
+    layout.progressBar = false;
+    layout.slotFields.fill(Field::Nothing);
+    const int center = footer ? 4 : 1, right = center + 1;
+    layout.slotFields[center] = Field::TitleAndPage;
+    Values values;
+    values.title = QStringLiteral("A very long book title ").repeated(5);
+    values.page = 1000;
+    values.pages = 3375;
+    values.pagesEstimated = true;
+    auto &count = page.slotContents[center];
+    count = content(Field::TitleAndPage, values, true);
+    reader::SlotMap map(nullptr);
+    map.resize(page.width(), map.sizeHint().height());
+    map.setBodyLayout(page.reflowLayout);
+    map.show();
+    const auto render = [&] {
+        if (preview) {
+            map.setSlots(layout, page.slotContents);
+            return map.grab().toImage();
+        }
+        page.refreshContent();
+        return page.stripSnapshot(footer);
+    };
+    const auto reference = render();
+    layout.alignToMargin[right] = true;
+    const auto aligned = render();
+    const auto captures = qEnvironmentVariable("KOBALT_CAPTURE_HEADER_FOOTER");
+    if (!captures.isEmpty()) {
+        QVERIFY(QDir().mkpath(captures));
+        QVERIFY(aligned.save(captures + "/center-" + QTest::currentDataTag() + ".png"));
+    }
+    if (preview) {
+        auto *cell = map.cell(center);
+        const auto font = ui::headerFooterFont(layout.headerSize);
+        const int room = cell->width() - 2 * ui::metrics::list::lineInset;
+        QVERIFY(room >= ui::interfaceTextWidth(count.position, font, ui::TextDigits::Tabular));
+        for (int slot = center - 1; slot <= right; ++slot) {
+            auto *target = map.cell(slot);
+            QVERIFY(target->width() >= ui::metrics::chrome::compactCellWidth);
+            QCOMPARE(map.childAt(target->geometry().center()), target);
+        }
+    }
+    QCOMPARE(aligned, reference);
+    layout.slotFields[right] = Field::Time;
+    QCOMPARE(render(), reference);
+    // Leave room for the clock and check that even its final digit is visible.
+    page.stripPageMargin = 48;
+    page.reflowLayout.margins = QMargins(48, 0, 48, 0);
+    map.setBodyLayout(page.reflowLayout);
+    values.time = "09:04";
+    page.slotContents[right] = content(Field::Time, values, false);
+    const auto populated = render();
+    values.time = "09:05";
+    page.slotContents[right] = content(Field::Time, values, false);
+    const auto changed = render();
+    const QRect side(480, 0, 240, populated.height());
+    QVERIFY(changed.copy(side) != populated.copy(side));
+    layout.alignToMargin[right] = false;
+    QVERIFY(render() != changed);
+    layout.slotFields[right] = Field::Nothing;
+    page.slotContents[right] = {};
+    layout.alignToMargin[right] = true;
+    page.stripPageMargin = 180;
+    page.reflowLayout.margins = QMargins(180, 0, 180, 0);
+    map.setBodyLayout(page.reflowLayout);
+    page.resize(1600, 720);
+    map.resize(page.width(), map.height());
+    QCOMPARE(render().width(), page.width());
+    page.resize(720, 1600);
+    map.resize(page.width(), map.height());
+    QCOMPARE(render(), reference);
+    if (preview) {
+        layout.headerEnabled = layout.footerEnabled = false;
+        render();
+        QVERIFY(map.cell(center)->isHidden());
+        layout.headerEnabled = layout.footerEnabled = true;
+    } else {
+        page.setStripTextHidden(true);
+        QVERIFY(render() != reference);
+        page.setStripTextHidden(false);
+    }
+    QCOMPARE(render(), reference);
+
+    if (footer || preview)
+        return;
+    // A live battery change refreshes just the strips. The ribbon must move with them.
+    page.stripPageMargin = 48;
+    layout.slotFields[right] = Field::BatteryWarning;
+    values.battery = 19;
+    page.slotContents[right] = content(Field::BatteryWarning, values, false);
+    render();
+    const auto warningRibbon = page.ribbonRect();
+    values.battery = 20;
+    page.slotContents[right] = content(Field::BatteryWarning, values, false);
+    page.refreshStrips();
+    QVERIFY(warningRibbon != page.ribbonRect());
+    const auto cleared = page.stripSnapshot(false);
+    const auto full = render();
+
+    // A long right-hand value is shortened to make room for the center.
+    layout.alignToMargin[right] = false;
+    layout.slotFields[right] = Field::Author;
+    values.author = QStringLiteral("A very long author name");
+    page.slotContents[right] = content(Field::Author, values, false);
+    const auto marked = render();
+    if (!captures.isEmpty()) {
+        QVERIFY(cleared.save(captures + "/battery-cleared.png"));
+        QVERIFY(marked.save(captures + "/long-author.png"));
+    }
+    const QRect middle(240, 0, 240, marked.height());
+    QCOMPARE(marked.copy(middle), page.headerImage().copy(middle));
+    QCOMPARE(cleared, full);
+
+    // Replacing a wide clock with a lock must not let the count grow under the ribbon.
+    layout.slotFields[center] = Field::Time;
+    layout.slotFields[right] = Field::TitleAndPage;
+    values.time = "10:25 PM";
+    page.slotContents[center] = content(Field::Time, values, false);
+    page.slotContents[right] = content(Field::TitleAndPage, values, true);
+    render();
+    const auto band = page.headerTextRect();
+    const auto ribbon = page.ribbonRect().intersected(band);
+    const auto awake = page.snapshot().copy(band);
+    const auto sleeping = page.snapshot(true).copy(band);
+    page.bookmarked = false;
+    render();
+    const auto plain = page.snapshot(true).copy(band);
+    if (!captures.isEmpty()) {
+        QVERIFY(sleeping.save(captures + "/sleep.png"));
+        QVERIFY(plain.save(captures + "/sleep-plain.png"));
+    }
+    QVERIFY(sleeping.copy(middle) != awake.copy(middle));
+    QVERIFY(sleeping.copy(ribbon) != plain.copy(ribbon));
+    QCOMPARE(sleeping.copy(side), awake.copy(side));
+    auto blank = plain.copy(ribbon);
+    blank.fill(plain.pixel(0, 0));
+    QCOMPARE(plain.copy(ribbon), blank);
+
+    // A custom header can use a long title on the right with no middle field.
+    layout.slotFields[center] = Field::Nothing;
+    page.slotContents[center] = {};
+    layout.slotFields[right] = Field::BookTitle;
+    values.title = QStringLiteral("The Strange Case of Dr Jekyll and Mr Hyde");
+    page.slotContents[right] = content(Field::BookTitle, values, false);
+    page.bookmarked = true;
+    render();
+    const auto reserved = page.ribbonRect().intersected(page.headerTextRect());
+    QVERIFY(!reserved.isEmpty());
+    // headerImage contains the slots before the ribbon is painted over them.
+    const auto underRibbon = page.headerImage().copy(reserved);
+    auto paper = underRibbon;
+    paper.fill(page.headerImage().pixel(0, 0));
+    QCOMPARE(underRibbon, paper);
 }
 
 void ReaderUiTests::pageCountBesideLongTitle_data()

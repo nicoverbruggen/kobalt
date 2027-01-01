@@ -294,8 +294,18 @@ int main()
                     && content(Field::ChapterPage, printed, false).text == calculating
                     && content(Field::BookPercent, printed, false).text == "42%",
             "Publisher labels must keep their case and leave layout progress alone");
+    printed.pages = 193;
+    printed.page = 6;
+    printed.percentTenths = -1;
+    require(content(Field::TitleAndPage, printed, true).compactPosition.isEmpty()
+                    && content(Field::BookPage, printed, true).compactPosition.isEmpty(),
+            "A compact layout count must not replace a printed page label");
     auto screens = values;
     screens.useScreens = true;
+    require(content(Field::TitleAndPage, screens, true).compactPosition == "SCREEN 6/193"
+                    && content(Field::ChapterPage, screens, true).compactPosition == "6/20"
+                    && content(Field::BookPage, noPages, false).compactPosition.isEmpty(),
+            "Compact counts must respect screen units and pending totals");
     require(content(Field::ChapterPage, screens, false).text == chapterPage
                     && content(Field::ChapterAndPage, screens, true).position == combined.position,
             "Chapter progress in the reading strips should omit the screen prefix");

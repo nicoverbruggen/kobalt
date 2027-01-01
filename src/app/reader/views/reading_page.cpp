@@ -124,6 +124,28 @@ int contentWidth(const QFont &font, Field field, const Content &content, bool sl
     return textWidth(textFont, field, content.text) + iconWidth(font, content);
 }
 
+int bookmarkWidth(int span)
+{
+    return qRound(span * .036);
+}
+
+// The center can take all the free space, but if the fields compete it keeps
+// up to a third of the page. The ribbon follows the space left for the right field.
+struct CentreSlot
+{
+    int edge, width, rightRoom;
+};
+
+CentreSlot centreSlot(int span, int leftEdge, int right, int rightWidth, int centreWidth,
+                      int ribbon)
+{
+    const int gap = metrics::reading::headerTextGap;
+    const int rightEdge = right + (rightWidth ? rightWidth + gap : 0) + ribbon;
+    const int width = qMax(qMin(centreWidth, span / 3), span - 2 * qMax(leftEdge, rightEdge));
+    const int edge = (span - width) / 2;
+    return { edge, width, qMax(0, edge - right - gap - ribbon) };
+}
+
 // Draws one slot within `bounds`, eliding its text when it does not fit.
 void paintContent(QPainter &painter, const QRect &bounds, int baseline, Field field,
                   const Content &content, Qt::Alignment align, const QColor &ink,
@@ -144,7 +166,7 @@ void paintContent(QPainter &painter, const QRect &bounds, int baseline, Field fi
     if (content.empty() || bounds.width() <= 0)
         return;
     const QFont font = painter.font();
-    const auto textFont = content.batteryIcon && !content.text.isEmpty()
+    auto textFont = content.batteryIcon && !content.text.isEmpty()
             ? ui::batteryTextFont(font, batteryBody(font), ui::headerFooterTextWeight())
             : font;
     const int icon = iconWidth(font, content);
@@ -227,9 +249,11 @@ ReadingPage::SlotAppearance ReadingPage::stripAppearance(bool footer) const
 
 int ReadingPage::headerRightWidth() const
 {
+    if (slotContents[2].empty())
+        return 0;
     QFont header = font();
     header.setPixelSize(headerTextPixels());
-    return qMin(contentWidth(header, chrome.slotFields[2], slotContents[2]), width() / 3);
+    return slotWidths(header, false, false).rightText;
 }
 
 // The ribbon hangs just left of the header's top-right slot and runs a
@@ -237,13 +261,11 @@ int ReadingPage::headerRightWidth() const
 // margin. Its size follows the screen, so it is the same on every density.
 QRect ReadingPage::ribbonRect() const
 {
-    const int ribbonWidth = qRound(width() * .036);
+    const int ribbonWidth = bookmarkWidth(width());
     const int strip = topHeight();
     const int ribbonHeight = strip ? qRound(strip * 1.2) : qRound(height() * .032);
     const int rightWidth = showHeader() ? headerRightWidth() : 0;
-    const int rightInset = rightWidth && chrome.alignToMargin[2]
-            ? slotInset(2)
-            : int(metrics::reading::headerSide);
+    const int rightInset = rightWidth ? slotInset(2) : int(metrics::reading::headerSide);
     const int right =
             width() - rightInset - (rightWidth ? rightWidth + metrics::reading::headerTextGap : 0);
     return QRect(right - ribbonWidth, 0, ribbonWidth, ribbonHeight);
@@ -308,8 +330,9 @@ int ReadingPage::slotSide(bool footer, int inset) const
 
 int ReadingPage::slotInset(int slot) const
 {
-    return slotSide(headerfooter::footerSlot(slot),
-                    chrome.alignToMargin[slot] ? stripPageMargin : -1);
+    // A field can be cleared or temporarily blank while its alignment is saved.
+    const bool aligned = chrome.alignToMargin[slot] && !slotContents[slot].empty();
+    return slotSide(headerfooter::footerSlot(slot), aligned ? stripPageMargin : -1);
 }
 
 void ReadingPage::cancelHold(bool cancelTurn)
@@ -839,6 +862,14 @@ QRegion ReadingPage::renderStrips(bool geometryChanged, qint64 paletteKey)
                                   weight,
                                   font().family() };
     QRegion dirty;
+    const QRect ribbon = bookmarked ? ribbonRect() : QRect();
+    if (ribbon != renderedRibbon) {
+        dirty += ribbon;
+        dirty += renderedRibbon;
+        renderedRibbon = ribbon;
+        if (parentWidget() && y() > 0)
+            parentWidget()->update(QRect(0, 0, parentWidget()->width(), y()));
+    }
     if (geometryChanged || nextHeader != headerState) {
         auto next = renderStrip(topHeight(), [this](QPainter &p) { paintHeader(p); });
         dirty += kobalt::render::imageDamage(headerPixels, next);
@@ -954,14 +985,6 @@ void ReadingPage::refreshContent(bool reading, bool now, PageTurnRefreshStrength
     renderedBody = image;
     renderedIllustration = newRegions.illustration.translated(0, topHeight());
     dirty += renderStrips(geometryChanged, colors.cacheKey());
-    const QRect ribbon = bookmarked ? ribbonRect() : QRect();
-    if (ribbon != renderedRibbon) {
-        dirty += ribbon;
-        dirty += renderedRibbon;
-        renderedRibbon = ribbon;
-        if (parentWidget() && y() > 0)
-            parentWidget()->update(QRect(0, 0, parentWidget()->width(), y()));
-    }
     renderedSize = size();
     renderedTop = topHeight();
     renderedBottom = bottomHeight();
@@ -1500,35 +1523,27 @@ QImage ReadingPage::renderStrip(int height, const std::function<void(QPainter &)
 // The centre slot is centred on the page, not in a third of it, so a long
 // centre keeps its middle while the sides keep their own width. When the
 // three do not fit, the sides give way first, down to a third each.
-void ReadingPage::paintSlots(QPainter &painter, const QRect &bounds, bool footer,
-                             bool sleeping) const
+ReadingPage::SlotWidths ReadingPage::slotWidths(const QFont &font, bool footer, bool sleeping) const
 {
-    if (hideStripText)
-        return;
     const int first = footer ? 3 : 0;
-    const QFont font = painter.font();
+    // The sleep snapshot keeps the awake ribbon, so keep the clock's header space too.
     int widths[3];
     for (int slot = 0; slot < 3; ++slot)
         widths[slot] = contentWidth(font, chrome.slotFields[first + slot],
-                                    slotContents[first + slot], sleeping);
+                                    slotContents[first + slot], sleeping && footer);
     const int left = slotInset(first), right = slotInset(first + 2);
     const int gap = metrics::reading::headerTextGap;
     // The bookmark ribbon hangs left of the top-right slot; keep text off it.
-    const int ribbon = footer ? 0 : qRound(width() * .036) + gap;
+    const int ribbon = footer ? 0 : bookmarkWidth(width()) + gap;
     int leftRoom = width() - left - right, rightRoom = leftRoom - ribbon;
-    QRect centre;
+    int centreEdge = 0, centreWidth = 0;
     if (widths[1]) {
-        int edge = qMax(left + (widths[0] ? widths[0] + gap : 0),
-                        right + (widths[2] ? widths[2] + gap : 0) + ribbon);
-        int centreWidth = width() - 2 * edge;
-        const int least = qMin(widths[1], width() / 3);
-        if (centreWidth < least) {
-            centreWidth = least;
-            edge = (width() - centreWidth) / 2;
-        }
-        centre = QRect(edge, bounds.y(), centreWidth, bounds.height());
-        leftRoom = edge - left - gap;
-        rightRoom = edge - right - gap - ribbon;
+        const int leftEdge = left + (widths[0] ? widths[0] + gap : 0);
+        const auto space = centreSlot(width(), leftEdge, right, widths[2], widths[1], ribbon);
+        centreEdge = space.edge;
+        centreWidth = space.width;
+        leftRoom = space.edge - left - gap;
+        rightRoom = space.rightRoom;
     } else if (widths[0] && widths[2] && widths[0] + widths[2] + gap > leftRoom - ribbon) {
         const int shared = leftRoom - ribbon - gap;
         // A long name can take an ellipsis. Keep the opposite page count intact.
@@ -1544,6 +1559,18 @@ void ReadingPage::paintSlots(QPainter &painter, const QRect &bounds, bool footer
             leftRoom = shared * widths[0] / (widths[0] + widths[2]);
         rightRoom = shared - leftRoom;
     }
+    rightRoom = qMax(0, rightRoom);
+    return { qMax(0, leftRoom), centreEdge, centreWidth, rightRoom, qMin(widths[2], rightRoom) };
+}
+
+void ReadingPage::paintSlots(QPainter &painter, const QRect &bounds, bool footer,
+                             bool sleeping) const
+{
+    if (hideStripText)
+        return;
+    const int first = footer ? 3 : 0;
+    const QFont font = painter.font();
+    const auto space = slotWidths(font, footer, sleeping);
     const auto ink = palette().color(QPalette::WindowText), paper = pagePaper();
     const int baseline = ui::centeredTextBaseline(bounds, font);
     const auto drawSlot = [&](int slot, const QRect &box, Qt::Alignment align) {
@@ -1554,11 +1581,13 @@ void ReadingPage::paintSlots(QPainter &painter, const QRect &bounds, bool footer
                      ink, paper, sleeping);
         painter.restore();
     };
-    drawSlot(first, QRect(left, bounds.y(), qMax(0, leftRoom), bounds.height()), Qt::AlignLeft);
-    if (!centre.isEmpty())
-        drawSlot(first + 1, centre, Qt::AlignHCenter);
+    drawSlot(first, QRect(slotInset(first), bounds.y(), space.left, bounds.height()),
+             Qt::AlignLeft);
+    if (space.centreWidth > 0)
+        drawSlot(first + 1, QRect(space.centreEdge, bounds.y(), space.centreWidth, bounds.height()),
+                 Qt::AlignHCenter);
     drawSlot(first + 2,
-             QRect(width() - right - qMax(0, rightRoom), bounds.y(), qMax(0, rightRoom),
+             QRect(width() - slotInset(first + 2) - space.right, bounds.y(), space.right,
                    bounds.height()),
              Qt::AlignRight);
 }

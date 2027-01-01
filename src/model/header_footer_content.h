@@ -8,6 +8,8 @@ struct Content
     QString text;
     // The parts of a chapter or title with its page, so fitting can keep the page count.
     QString name, position;
+    // A numeric count without the name, separator words or extra spaces.
+    QString compactPosition;
     bool batteryIcon = false;
     int battery = -1;
     bool charging = false;
@@ -17,8 +19,8 @@ struct Content
     bool operator==(const Content &other) const
     {
         return text == other.text && name == other.name && position == other.position
-                && batteryIcon == other.batteryIcon && battery == other.battery
-                && charging == other.charging;
+                && compactPosition == other.compactPosition && batteryIcon == other.batteryIcon
+                && battery == other.battery && charging == other.charging;
     }
 
     bool operator!=(const Content &other) const { return !(*this == other); }

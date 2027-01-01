@@ -258,11 +258,14 @@ void CaptionButton::paintEvent(QPaintEvent *)
                 : wrappedInterfaceTextHeight(description, descriptionFont, descriptionWidth);
         const int blockHeight =
                 titleHeight + (description.isEmpty() ? 0 : descriptionGap + descriptionHeight);
-        const int top = (height() - blockHeight) / 2
-                - opticalCenterShift(label, note.isEmpty() ? label : noteFont);
-        drawInterfaceText(painter, QRect(left, top, textWidth, labelHeight),
-                          elideInterfaceText(text(), painter.font(), textWidth),
-                          Qt::AlignVCenter | Qt::AlignLeft);
+        // Use the same line baselines for measurement and painting. A rendered
+        // glyph image can have different vertical padding for each label.
+        const auto &titleFont = note.isEmpty() ? label : noteFont;
+        const auto &lastFont = description.isEmpty() ? titleFont : descriptionFont;
+        const int top = (height() - blockHeight) / 2 - opticalCenterShift(label, lastFont);
+        drawLineCenteredText(painter, QRect(left, top, textWidth, labelHeight),
+                             elideInterfaceText(text(), painter.font(), textWidth),
+                             Qt::AlignVCenter | Qt::AlignLeft);
         if (chevron) {
             const int size = px(28);
             controlIcon(ControlIcon::Next, ink)
@@ -297,11 +300,10 @@ void CaptionButton::paintEvent(QPaintEvent *)
         if (!note.isEmpty()) {
             painter.setFont(noteFont);
             painter.setPen(isEnabled() ? noteColor(this) : ink);
-            drawInterfaceText(painter,
-                              QRect(left, top + labelHeight / 2 + pitch - noteHeight / 2, textWidth,
-                                    noteHeight),
-                              elideInterfaceText(note, painter.font(), textWidth),
-                              Qt::AlignLeft | Qt::AlignVCenter);
+            const int noteTop = top + labelHeight / 2 + pitch - noteHeight / 2;
+            drawLineCenteredText(painter, QRect(left, noteTop, textWidth, noteHeight),
+                                 elideInterfaceText(note, painter.font(), textWidth),
+                                 Qt::AlignLeft | Qt::AlignVCenter);
         }
         return;
     }

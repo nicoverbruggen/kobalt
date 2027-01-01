@@ -357,12 +357,6 @@ void TextPresetGallery::setPreviews(const QHash<QString, QImage> &images)
     grid->update();
 }
 
-void TextPresetGallery::clearPreviews()
-{
-    previews.clear();
-    grid->update();
-}
-
 QSize TextPresetGallery::previewSize() const
 {
     return grid->previewSize();

@@ -336,7 +336,7 @@ void DesktopTests::hardwarePageButtons()
         for (int i = 0; i < 40; ++i)
             batch.hits.append(
                     { QString::number(i), QString::number(i + 1), "Before", "match", "after", i });
-        search->append(batch, 100);
+        search->append(batch);
         counterName = "searchPage";
     } else {
         QVERIFY(!reader->findChild<QWidget *>("acknowledgments"));

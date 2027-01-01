@@ -196,12 +196,6 @@ void StyleSampleCache::insert(bool landscape, const QByteArray &key, const Style
         list.removeLast();
 }
 
-void StyleSampleCache::clear()
-{
-    entries[0].clear();
-    entries[1].clear();
-}
-
 qint64 StyleSampleCache::bytes(bool landscape) const
 {
     qint64 total = 0;

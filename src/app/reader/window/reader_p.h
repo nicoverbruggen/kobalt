@@ -36,7 +36,6 @@
 #include "ui/controls/buttons/dropdown_button.h"
 #include "app/reader/settings/controls/font_button.h"
 #include "ui/controls/buttons/cell_button.h"
-#include "ui/controls/sliders/setting_slider.h"
 #include "ui/controls/page_scrubber.h"
 #include "ui/controls/panel.h"
 #include "app/reader/light/light_swipe_notice.h"
@@ -297,7 +296,6 @@ struct ReaderBookState
     // statusLayout names, or -1 until it shows.
     quint64 statusLayout = 0;
     qint64 statusWholeBookMilliseconds = -1;
-    kobalt::ui::SettingSlider *bookSlider = nullptr;
     QStringList pickerNativeFamilies;
     bool resizePending = false;
     // The settled size still needs a layout. An exit or the background held it up.

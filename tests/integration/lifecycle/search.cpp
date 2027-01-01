@@ -260,7 +260,7 @@ void ReaderLifecycleTests::searchScopesAndPagination()
     // A batch delivered while the picker is open must stay behind it.
     SearchBatch batch;
     batch.hits.append({ "1", "2", "Before", "match", "after", 1 });
-    panel->append(batch, 100);
+    panel->append(batch);
     auto *picker = panel->findChild<QWidget *>("searchScopes");
     auto *firstRow = panel->findChild<QWidget *>("searchResult0");
     QVERIFY(picker && picker->isVisible() && firstRow);
@@ -428,7 +428,7 @@ void ReaderLifecycleTests::searchScopesAndPagination()
     SearchBatch progress;
     progress.reset = true;
     progress.hits.append({ "first", "end", "Before", "match", "after", 0 });
-    panel->append(progress, 100);
+    panel->append(progress);
     auto *counter = panel->findChild<QLabel *>("searchPage");
     QVERIFY(counter);
     const auto firstCounter = counter->text();
@@ -436,7 +436,7 @@ void ReaderLifecycleTests::searchScopesAndPagination()
     progress.hits.clear();
     for (int i = 0; i < 40; ++i)
         progress.hits.append({ QString::number(i), "end", "Before", "match", "after", i });
-    panel->append(progress, 100);
+    panel->append(progress);
     QVERIFY(counter->text() != firstCounter);
     const auto fullCounter = counter->text();
     const auto fullStatus = scopeStatus->text();
@@ -444,7 +444,7 @@ void ReaderLifecycleTests::searchScopesAndPagination()
     progressTime.start();
     for (auto &hit : progress.hits)
         hit.start += QStringLiteral("-next");
-    panel->append(progress, 100);
+    panel->append(progress);
     panel->resize(panel->width() - 1, panel->height());
     QCOMPARE(counter->text(), fullCounter);
     QCOMPARE(scopeStatus->text(), fullStatus);
@@ -453,7 +453,7 @@ void ReaderLifecycleTests::searchScopesAndPagination()
     QVERIFY(counter->text() != fullCounter);
     progress.hits.clear();
     progress.done = true;
-    panel->append(progress, 100);
+    panel->append(progress);
     QCOMPARE(status->text(), strings::get("search_panel.search_complete"));
     QVERIFY(!status->isVisible());
     int rowsPerPage = 0;
@@ -489,7 +489,7 @@ void ReaderLifecycleTests::searchScopesAndPagination()
             sample.reset = sample.done = true;
             for (int i = 0; i < count; ++i)
                 sample.hits.append({ QString::number(i), "end", "Before", "match", "after", i });
-            panel->append(sample, 100);
+            panel->append(sample);
             const auto matches =
                     strings::get(count == 1 ? "search_panel.match" : "search_panel.matches")
                             .arg(strings::count(count));
@@ -509,7 +509,7 @@ void ReaderLifecycleTests::searchScopesAndPagination()
     SearchBatch partial;
     partial.reset = true;
     partial.hits.append({ "first", "end", "Before", "match", "after", 0 });
-    panel->append(partial, 100);
+    panel->append(partial);
     QCOMPARE(counter->text(), strings::get("search_panel.result_pages_so_far").arg(1).arg(1));
     QVERIFY(!status->isVisible());
     const auto partialStatus = strings::get("search_panel.matches_so_far_in_scope")

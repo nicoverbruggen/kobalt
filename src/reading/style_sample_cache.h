@@ -30,7 +30,6 @@ public:
     bool find(bool landscape, const QByteArray &key, StyleSample *sample);
     // Ignores an invalid sample and one that is larger than the limit.
     void insert(bool landscape, const QByteArray &key, const StyleSample &sample);
-    void clear();
 
     int count(bool landscape) const { return entries[landscape].size(); }
 

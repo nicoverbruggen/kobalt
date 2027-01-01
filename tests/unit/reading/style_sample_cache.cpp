@@ -198,7 +198,5 @@ int main(int argc, char **argv)
     StyleSampleCache small(10);
     small.insert(false, key, grey);
     require(small.count(false) == 0, "A sample larger than the limit was kept");
-    cache.clear();
-    require(cache.count(false) == 0 && cache.count(true) == 0, "Clearing kept a sample");
     std::puts("PASS: style sample cache keys, orientations, limit and grey storage");
 }

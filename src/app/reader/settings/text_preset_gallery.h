@@ -32,7 +32,6 @@ public:
     // The reader renders a page's previews in the background and hands them
     // over together, so the grid repaints once.
     void setPreviews(const QHash<QString, QImage> &images);
-    void clearPreviews();
     QSize previewSize() const;
     // Previews the reader should render for the page on show.
     QStringList visibleIds() const;

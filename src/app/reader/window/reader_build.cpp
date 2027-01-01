@@ -8,7 +8,6 @@
 #include "ui/controls/buttons/button.h"
 #include "ui/controls/buttons/cell_button.h"
 #include "ui/controls/icons.h"
-#include "ui/controls/sliders/setting_slider.h"
 #include "ui/controls/panel.h"
 #include "app/reader/light/light_swipe_notice.h"
 #include "ui/controls/indicators/battery_indicator.h"
@@ -59,7 +58,6 @@ using kobalt::ChoiceScreen;
 using kobalt::platform::textRefresh;
 using kobalt::ui::ControlIcon;
 using kobalt::ui::makeButton;
-using kobalt::ui::SettingSlider;
 
 template <class T, class... Args>
 static T *takeControl(T *&prepared, QWidget *reader, Args &&...args);
@@ -616,7 +614,6 @@ void Reader::tearDownOverlay(PreparedControls *keep)
     appearancePanel.reset();
     appearanceLayout = {};
     appearancePreview = nullptr;
-    bookSlider = nullptr;
     headerFooterView = nullptr;
     fieldChooser = nullptr;
     fieldChooserEdit = {};
@@ -1357,7 +1354,6 @@ void Reader::buildScrubber()
 {
     pageScrubber = takeControl(services.display.preparedControls->scrubber, this);
     pageScrubber->setPreviewDismissible(false);
-    bookSlider = pageScrubber->slider();
     pageScrubber->linksRequested = [this] { showRevealedLinks(); };
     pageScrubber->imageRequested = [this] {
         const auto target = pageSingleImage(page->image);

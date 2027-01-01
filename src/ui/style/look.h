@@ -195,12 +195,6 @@ struct Look
         return *this;
     }
 
-    Look &maximumWidth(int value)
-    {
-        maxWidth = value;
-        return *this;
-    }
-
     // Secondary text: plain ink in light, the secondary ink in dark.
     Look &captionInk() { return inked(Tone::Caption); }
 

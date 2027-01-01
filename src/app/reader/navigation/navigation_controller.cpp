@@ -310,7 +310,7 @@ void NavigationController::attachSearch(SearchPanel &panel,
                 query,
                 [guard, epoch, view = QPointer<SearchPanel>(&panel)](SearchBatch batch) {
                     if (guard && view && guard->currentSearch(epoch))
-                        view->append(batch, guard->session.pages());
+                        view->append(batch);
                 },
                 panel.scope(), searchOrigin.position, false, panel.options());
     };

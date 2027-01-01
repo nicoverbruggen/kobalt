@@ -62,7 +62,6 @@ void NormalizationPage::build(QWidget *page, QWidget *viewport,
             choose(next);
         });
     }
-    presets->buttons().last()->setProperty("segment_last", true);
     auto *note = new ui::InterfaceLabel(strings::get("settings.beautifier_description"), presetRow);
     note->setObjectName("settingsNormalizationNote");
     note->setWordWrap(true);

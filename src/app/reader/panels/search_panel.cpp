@@ -614,7 +614,7 @@ void SearchPanel::run(bool restorePage)
         requested(text, changed);
 }
 
-void SearchPanel::append(const SearchBatch &batch, int totalPages)
+void SearchPanel::append(const SearchBatch &batch)
 {
     if (batch.reset) {
         closePopup();
@@ -653,7 +653,6 @@ void SearchPanel::append(const SearchBatch &batch, int totalPages)
     pendingStatus = strings::get(batch.done ? (hits.isEmpty() ? "search_panel.no_matches_found"
                                                               : "search_panel.search_complete")
                                             : "search_panel.searching");
-    Q_UNUSED(totalPages);
     const bool firstPageFilled = shownCount < pageSize && hits.size() >= pageSize;
     if (batch.reset || firstResults || firstPageFilled || restored || batch.done) {
         flush();

@@ -26,9 +26,8 @@ inline constexpr Px row{ 16 }, section{ 24 }, gutter{ 48 };
 }
 
 namespace text {
-inline constexpr TextPx small{ 32 }, secondary{ 30 }, explanation{ 32 }, body{ 36 };
-inline constexpr TextPx choice{ 36 }, heading{ 36 }, opening{ 40 }, typography{ 44 },
-        pageHeading{ 48 };
+inline constexpr TextPx small{ 32 }, secondary{ 30 }, body{ 36 };
+inline constexpr TextPx choice{ 36 }, heading{ 36 }, pageHeading{ 48 };
 } // namespace text
 
 namespace control {
@@ -50,7 +49,6 @@ inline constexpr Px iconCanvas{ 64 }, actionInkSize{ 52 }, closeInkSize{ 44 }, i
         chapterIconSize{ 44 };
 inline constexpr Px iconButtonWidth{ 72 }, buttonRadius{ 0 };
 inline constexpr Px toolbarButtonSize{ 68 };
-inline constexpr Px elidingIconGap{ 16 };
 inline constexpr Px outlinedHeight{ 54 }, outlinedVerticalPadding{ 8 },
         outlinedHorizontalPadding{ 24 };
 } // namespace control
@@ -76,11 +74,6 @@ inline constexpr Px bluetoothGap{ 12 };
 inline constexpr IconPx batteryTextInset{ 68 };
 inline constexpr Px batteryBodyWidth{ 46 }, batteryBodyHeight{ 24 };
 inline constexpr qreal batteryStroke = 1.5;
-
-inline QRect toolbar(const QSize &size)
-{
-    return { 0, 0, size.width(), toolbarHeight };
-}
 } // namespace panel
 
 namespace light {
@@ -115,12 +108,10 @@ inline constexpr int minimumZoomSpan = 60;
 namespace loading {
 inline constexpr Px dot{ 40 }, dotGap{ 24 }, square{ 34 }, squareGap{ 14 }, logoWidth{ 144 },
         logoHeight{ 155 };
-inline constexpr int delayMilliseconds = 1000, dotMilliseconds = 300, segmentMilliseconds = 180;
+inline constexpr int dotMilliseconds = 300, segmentMilliseconds = 180;
 } // namespace loading
 
 namespace settings {
-inline constexpr PxMargins displayMargins{ 16, 24, 16, 24 };
-inline constexpr Px rowGap{ 16 };
 inline constexpr int tabBorder = 1;
 inline constexpr Px tabHeight{ 56 }, tabVerticalPadding{ 8 }, tabHorizontalPadding{ 24 };
 inline constexpr Px optionHeight{ 116 };
@@ -155,13 +146,10 @@ inline constexpr Px providersGap{ 14 };
 } // namespace about
 
 namespace navigation {
-inline constexpr Px headingTop{ 20 }, headingSide{ 224 }, height{ control::stepSize };
-inline constexpr Px backLeft{ 16 }, backWidth{ 192 };
+inline constexpr Px headingTop{ 20 }, height{ control::stepSize };
+inline constexpr Px backLeft{ 16 };
 inline constexpr Px arrowLeft{ 8 }, arrowSize{ 48 };
 inline constexpr Px labelLeft{ 64 }, labelRight{ 8 };
-inline constexpr Px margin{ spacing::gutter }, compactMargin{ control::border },
-        buttonWidth{ control::stepSize }, compactButtonWidth{ control::stepSize };
-inline constexpr Px bottom{ 88 }, compactBottom{ 80 };
 } // namespace navigation
 
 namespace choices {
@@ -346,10 +334,6 @@ inline constexpr Px namePadding{ control::segmentHorizontalPadding };
 inline constexpr Px fieldRowHeight{ list::oneLine };
 // Dashes stand for slot text inside a miniature; they are drawing sizes.
 inline constexpr Px dashHeight{ 6 }, shortDash{ 22 }, longDash{ 46 };
-// A sheet that would stop this close below the toolbar meets it instead, so
-// the two heavy rules do not read as one thick line.
-inline constexpr Px toolbarSnap{ spacing::section };
-
 } // namespace headerFooter
 
 namespace opening {
@@ -364,11 +348,8 @@ inline const QRectF label{ 60, 412, 282, 24 };
 inline const QRectF progress{ 102, 451, 198, 4.5 };
 inline const QRectF hint{ 60, 468, 282, 18 };
 inline constexpr qreal failureText = 23, handoffGap = 6, handoffIconDrop = 2;
-inline const QRectF failureBrandIcon{ 172, 58, 58.5, 63 };
 inline const QRectF failureBrand{ 100, 139, 202, 58 };
-inline const QRectF failureIcon{ 183, 255, 36, 36 };
 inline const QRectF failureLabel{ 28, 301, 346, 32 };
-inline const QRectF backButton{ 28, 459, 346, 44 };
 } // namespace opening
 
 namespace actionMenu {
@@ -380,19 +361,13 @@ namespace notice {
 // Card frames keep a two-pixel rule at every device density.
 inline constexpr int cardBorder = 2;
 inline constexpr Px backdropPitch{ 18 };
-inline constexpr Px cardWidth{ 760 }, height{ 144 }, sideClearance{ 32 };
+inline constexpr Px cardWidth{ 760 }, sideClearance{ 32 };
 inline constexpr PxMargins cardMargins{ 32, 28, 32, 28 };
 inline constexpr Px cardGap{ 20 }, headingGap{ 12 };
 inline constexpr Px progressHeight{ 32 };
 // Modal titles and descriptions are larger than Settings rows, so a dialog
 // reads as its own text rather than as a row.
 inline constexpr TextPx titleText{ 34 }, descriptionText{ 28 };
-
-inline QRect centered(const QSize &size)
-{
-    const int w = qMin<int>(cardWidth, qMax(1, size.width() - 2 * sideClearance));
-    return { (size.width() - w) / 2, (size.height() - height) / 2, w, height };
-}
 } // namespace notice
 
 namespace syncChoice {

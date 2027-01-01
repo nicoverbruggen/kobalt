@@ -42,7 +42,7 @@ public:
     void setExcerptFont(const QString &family);
     void setChapters(const QVector<ChapterLink> &links);
     void refreshPagination(const QVector<ChapterLink> &links);
-    void append(const SearchBatch &batch, int totalPages);
+    void append(const SearchBatch &batch);
     void stop();
     void detach();
     // Discard the query, excerpts and editor before returning the panel to the host.

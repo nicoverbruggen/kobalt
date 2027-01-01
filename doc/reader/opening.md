@@ -2,6 +2,7 @@
 
 On Kobo, [installation validation](kobo-ota.md#first-boot-and-recovery) must finish before the Library or a book can open. Kobalt requests a full-screen refresh for the first reading page, including a saved page. If the loading screen is visible, Kobalt paints the page behind it before dismissing it. This lets the page use the refresh without leaving a second refresh pending for a footer update.
 
+- My Books follows **Open books in Kobalt** for local documents as well as EPUBs. Kobalt matches FictionBook, plain text and Markdown by the file extension and the type Nickel supplies. On firmware that lists a converted `.txt.epub`, Kobalt opens the original `.txt` if available. If the original is missing, Nickel handles the conversion. Opening a document this way works with the Kobalt tab hidden. Use Kobalt Library for books Nickel skips, including `.fb2.zip`.
 - The default build opens unencrypted local EPUBs selected through Nickel, regardless of their folder.
   - This includes onboard and SD storage, hidden folders, Kobo's built-in Dropbox and Google Drive downloads, and folders used by third-party sync services.
   - Local files can have any filename or use a symlink; Nickel's EPUB MIME type and Kobalt's archive inspection determine whether they are supported. DRM-free Kobo purchases and downloaded Kobo Cloud EPUBs also open, including extensionless books stored by Nickel.

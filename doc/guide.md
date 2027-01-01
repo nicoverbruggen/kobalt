@@ -4,7 +4,7 @@ This guide explains how Kobalt works, what it does with your reading data, how i
 
 ## How Kobalt works on a Kobo
 
-- On a Kobo, Kobalt runs inside Kobo's own software, Nickel. You can read EPUBs from My Books and browse EPUB, FB2, FB2.ZIP, TXT and Markdown files in Kobalt Library. Nickel still manages Home, the store, sync, Wi-Fi, sleep and dictionaries.
+- On a Kobo, Kobalt runs inside Kobo's own software, Nickel. Kobalt opens supported books from My Books, including EPUB, FB2 and TXT. Use Kobalt Library for FB2.ZIP, Markdown and books missing from My Books. Nickel still manages Home, the store, sync, Wi-Fi, sleep and dictionaries.
 
 - You can make Kobalt your default reader, or open a book with it from the book's long-press menu. When you close the book, you return to Kobo's own screens.
 

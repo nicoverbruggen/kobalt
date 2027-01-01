@@ -312,6 +312,15 @@ void checkFixedLibrary(const QTemporaryDir &root)
         store.setProgress(outside, 38, false);
         store.setMark(outside, Book::Mark::Finished);
 
+        store.save();
+        {
+            Store reopened(profile, source);
+            reopened.setFixedFolder({ device, "Kobo" }, preferred);
+            require(reopened.index().books.isEmpty() && reopened.localBookFinished(outside)
+                            && !reopened.localBookFinished(device + "/unknown.txt"),
+                    "A direct opening must honor a manual finish before the first scan");
+        }
+
         // The native shelf is rebuilt from the host, including on a cached
         // scan. An exact match shares one tile without replacing local state.
         const auto providerKey = device + "/protected.epub";
@@ -493,6 +502,11 @@ void checkFixedLibrary(const QTemporaryDir &root)
         require(!checkedOutside.load() && reopened.index().visibleCount() == 1
                         && reopened.index().books.contains(direct),
                 "The global cache hid a new dedicated Library");
+        require(reopened.localBookFinished(outside), "The private shelf preserves public marks");
+        reopened.setOpened(outside);
+        reopened.setProgress(outside, 12, false);
+        require(!reopened.localBookFinished(outside) && !reopened.index().books.contains(outside),
+                "Resuming a public book must clear its mark without exposing it on a private shelf");
         require(QDir().rename(device, device + "-offline"), "Could not detach the test Library");
         scan(reopened);
         require(reopened.index().books.contains(direct)

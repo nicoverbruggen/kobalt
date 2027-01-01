@@ -10,6 +10,7 @@
 #  include "hosts/kobo/common/library_session.h"
 #  include "hosts/kobo/common/nickel_page.h"
 #  include "hosts/kobo/common/reader_host_services.h"
+#  include "hosts/shared/canvas.h"
 #  include "hosts/shared/start_screen.h"
 #endif
 #include <QAbstractButton>
@@ -626,6 +627,31 @@ void checkLibrary(const QString &fixtures, bool usb, DisableLibrary disable = Di
     require(start->dismissModal(), "dismiss the unavailable recent book notice");
     session.openNativeBook = {};
 
+    // A My Books entry can reach the document reader before the scan sees it.
+    const auto textPath = root + "/new #1.txt";
+    QFile text(textPath);
+    require(text.open(QIODevice::WriteOnly)
+                    && text.write(QByteArray("New plain text book.\n\n").repeated(150)) > 0,
+            "Create an unindexed local document");
+    text.close();
+    session.documentFallback = [] { require(false, "Do not reopen a cancelled book"); };
+    session.openDocument(textPath);
+    auto *cancel = start->openingCanvas()->content->findChild<QPushButton *>("openingCancel");
+    require(cancel && cancel->isVisible(), "Cancel is available during a My Books opening");
+    cancel->click();
+    waitFor([&] { return session.idle(); }, "cancel a My Books opening");
+    require(exited && !page.content() && !start->libraryShown()
+                    && MainWindowController::sharedInstance()->currentView() == panel,
+            "Cancel returns directly to the previous Nickel view with the Library enabled");
+    require(!session.documentFallback, "A later shelf failure cannot open the cancelled book");
+    exited = false;
+    require(page.open({}) && page.showLibrary(&session), "open the My Books document again");
+    session.documentFallback = [] { require(false, "Do not reopen a successfully read book"); };
+    session.openDocument(textPath);
+    waitFor([&] { return reading(textPath); }, "open the original text with its local identity");
+    session.reader()->close();
+    waitFor([&] { return session.idle() && start->isVisible(); }, "return from My Books text");
+
     auto *view = start->library();
     auto *more = view->findChild<QAbstractButton *>("libraryMore");
     require(more && more->isVisible(), "Library More button");
@@ -638,6 +664,16 @@ void checkLibrary(const QString &fixtures, bool usb, DisableLibrary disable = Di
                   && MainWindowController::sharedInstance()->currentView() == panel
                   && panel->isVisible(),
           "Exit Kobalt returns to the tab panel");
+
+    require(text.open(QIODevice::WriteOnly) && text.write("\xff", 1) == 1,
+            "Replace the test document with invalid UTF-8");
+    text.close();
+    bool fallback = false;
+    exited = false;
+    require(page.open({}) && page.showLibrary(&session), "reopen with the Library tab enabled");
+    session.documentFallback = [&] { fallback = exited && !page.content(); };
+    session.openDocument(textPath);
+    waitFor([&] { return fallback; }, "return unreadable My Books text to Nickel after exit");
 }
 
 MainNavButton *button(QWidget *parent, QHBoxLayout *row, const char *name)

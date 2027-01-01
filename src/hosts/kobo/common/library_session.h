@@ -64,6 +64,11 @@ public:
     // A Nickel book reset saved data but no reader could show it.
     void showRecoveryNotice(ReaderNotice notice);
 
+    std::function<void()> documentFallback;
+    // A local document selected in My Books can arrive before the first scan.
+    void openDocument(const QString &path, const QString &position = {},
+                      const QString &fingerprint = {});
+
     // Between Nickel's sleep and wake.
     bool sleeping() const { return asleep; }
 

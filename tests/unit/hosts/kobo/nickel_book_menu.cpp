@@ -384,6 +384,55 @@ int main(int argc, char **argv)
             "Nickel database");
     checkRecentVolumes(database, directory.path());
     {
+        const auto checkDocument = [&](const QString &name, const QString &mime,
+                                       const QByteArray &format) {
+            const auto source = directory.filePath(name);
+            QFile file(source);
+            require(file.open(QIODevice::WriteOnly), "Create local document");
+            file.close();
+            identity = "file://" + source;
+            fields["MimeType"] = mime;
+            const kobalt::BookProvider *provider = nullptr;
+            QString resolved;
+            using Route = kobalt::ReaderBookRoute;
+            require(kobalt::readerBookFormatSupported(&fields)
+                            && kobalt::readerBookCandidateRoute(&fields, nullptr, &resolved)
+                                    == Route::Direct
+                            && resolved == source
+                            && kobalt::readerBookRoute(&fields, nullptr, &resolved, &provider)
+                                    == Route::Direct
+                            && provider && provider->id == format && resolved == source,
+                    "My Books chooses the same document as the Library");
+            fields["AdobeLocation"] = "protected";
+            require(kobalt::readerBookRoute(&fields) == Route::Protected,
+                    "Protected documents stay in Nickel");
+            fields.remove("AdobeLocation");
+            fields["MimeType"] = "application/pdf";
+            require(!kobalt::readerBookFormatSupported(&fields), "Do not override unrelated types");
+        };
+        checkDocument("book.Fb2", "application/x-kobo-fb2", "fb2");
+        checkDocument("book.fb2.zip", "application/x-kobo-fb2", "fb2");
+        checkDocument("book.md", "text/markdown", "markdown");
+        checkDocument("book.Txt", "text/plain", "txt");
+        const auto original = directory.filePath("book.Txt");
+        const auto converted = original + ".epub";
+        require(QFile::copy(path, converted), "Copy converted book");
+        identity = "file://" + converted;
+        fields["MimeType"] = "application/epub+zip";
+        QString resolved, catalogue;
+        const kobalt::BookProvider *provider = nullptr;
+        require(kobalt::readerBookRoute(&fields, &catalogue, &resolved, &provider)
+                                == kobalt::ReaderBookRoute::Direct
+                        && catalogue == identity && resolved == original && provider
+                        && provider->id == "txt",
+                "Authorize the catalogue entry but open the original TXT");
+        require(QFile::remove(original)
+                        && kobalt::readerBookCandidateRoute(&fields)
+                                == kobalt::ReaderBookRoute::Unsupported,
+                "A missing original must leave the converted EPUB with Nickel");
+        identity = "file://" + path;
+    }
+    {
         const auto note = directory.filePath("sample.note");
         QFile text(note);
         require(text.open(QIODevice::WriteOnly) && text.write("Title") == 5, "Plain document");

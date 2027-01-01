@@ -183,6 +183,33 @@ void rememberNativeBook(const QString &identity, const QString &path, bool prote
               protectedBook ? ReaderBookRoute::Protected : ReaderBookRoute::Remembered });
 }
 
+// Nickel indexes local documents by MIME type. Keep a mismatched suffix or
+// a remote identity out of the extension-only document providers.
+static QString localDocument(const QString &id, const QString &mime)
+{
+    if (mime == "application/epub+zip" && !id.endsWith(".txt.epub", Qt::CaseInsensitive))
+        return {};
+    auto path = localReaderBookPath(id);
+    if (path.isEmpty())
+        return {};
+    if (mime == "application/epub+zip") {
+        path.chop(5);
+        return path;
+    }
+    const auto *provider = BookProviders::builtIn().resolve({ path });
+    if (!provider || provider->input != BookProvider::Input::Document)
+        return {};
+    if (provider->id == "fb2"
+        && (mime == "application/x-kobo-fb2" || mime == "application/x-fictionbook+xml"))
+        return path;
+    if (provider->id == "txt" && mime == "text/plain")
+        return path;
+    if (provider->id == "markdown"
+        && (mime == "text/plain" || mime == "text/markdown" || mime == "text/x-markdown"))
+        return path;
+    return {};
+}
+
 bool readerBookFormatSupported(const void *volume)
 {
     if (!volume || previewBook(volume))
@@ -192,6 +219,8 @@ bool readerBookFormatSupported(const void *volume)
         return false;
     const auto mime = values(volume).value("MimeType").toString();
     const auto id = bookIdentity(volume);
+    if (!localDocument(id, mime).isEmpty())
+        return true;
     return !mime.isEmpty() && !id.endsWith(QLatin1String(".txt.epub"), Qt::CaseInsensitive)
             && menuCallbacks().providers->resolve({ id, id, mime });
 }
@@ -240,6 +269,27 @@ static ReaderBookRoute bookRoute(const void *volume, QString *identity, QString 
     const auto route = nickel::classifyBookAccess(id, request.access);
     if (route != Route::Direct)
         return route;
+    const auto document = localDocument(id, request.mediaType);
+    if (!document.isEmpty()) {
+        if (request.access != BookAccess::Local)
+            return Route::Protected;
+        const QFileInfo source(document);
+        if (!source.isFile() || !source.isReadable() || source.isSymLink())
+            return Route::Unsupported;
+        // A converted TXT has two identities. Check the original as well as
+        // the catalogue entry, and never open the generated EPUB as text.
+        if (document != filename) {
+            BookAccess access;
+            const auto original = nickel::classifyBookAccess("file://" + document, access);
+            if (original != Route::Direct || access != BookAccess::Local)
+                return Route::Unsupported;
+        }
+        if (path)
+            *path = document;
+        if (provider)
+            *provider = BookProviders::builtIn().resolve({ document });
+        return Route::Direct;
+    }
     const auto *selected = menuCallbacks().providers->resolve(request);
     if (!selected) {
         if (missingNative)

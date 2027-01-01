@@ -130,6 +130,7 @@ private:
     QPointer<nickel::LibrarySession> library;
     // The Library's page in Nickel's view stack.
     std::unique_ptr<nickel::NickelPage> libraryPage;
+    void showLibraryPage();
     void enableLibraryOpening();
     // Removes the Library page and deletes its session.
     void closeLibrary();

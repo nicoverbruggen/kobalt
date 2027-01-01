@@ -1523,13 +1523,19 @@ void ReaderCoordinator::releaseIdleBook()
 
 void ReaderCoordinator::openLibrary()
 {
+    if (libraryTab::requested())
+        showLibraryPage();
+}
+
+void ReaderCoordinator::showLibraryPage()
+{
     if (!bindings_.enabled())
         return;
 #ifdef KOBALT_PACKAGE_READER
     if (environment_.validation != Validation::Ready)
         return;
 #endif
-    if (updating || !libraryTab::requested() || lifecycle->blocked())
+    if (updating || lifecycle->blocked())
         return;
     if (!idle() || NativeLifecycle::suspended())
         return;

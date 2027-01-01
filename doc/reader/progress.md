@@ -10,12 +10,12 @@ Kobo lock screens use the percentage shown in Stats.
   - After five minutes, the next page turn, jump or layout change queues a [background save](../storage/database.md#write-batching). When the battery is at 5% or less and the device is not charging, Kobalt shortens the interval to one minute and queues pending changes before standby.
   - Sleep shows a message when its save fails, and closing offers Retry save and close.
 
-- On Kobo and Tolino, a book listed in both My Books and [Kobalt’s Library](library.md) uses the same reading position from either screen.
+- On Kobo and Tolino, an EPUB listed in both My Books and [Kobalt’s Library](library.md) uses the same reading position from either screen.
   - Kobalt asks Nickel to open the exact catalogue entry. Nickel checks access before Kobalt reads the book. A saved word opens its passage only when the book’s fingerprint still matches.
   - Use My Books to mark these books as unread or finished, or to remove them. Closing a book opened from Kobalt’s Library returns you there.
-  - Files that only Kobalt knows, including FictionBook, plain text and Markdown files, keep their position and reading history in Kobalt. Kobalt does not add them to My Books or send their progress to Nickel.
+- FictionBook, plain text and Markdown use the same local position and reading history in Kobalt whether opened from My Books or Kobalt Library. Kobalt does not add them to My Books or send their progress to Nickel. My Books can still show them as unread.
 
-- When a book opens through Nickel, Kobalt attempts to mark it as being read once, before the reader takes input.
+- When an EPUB opens through Nickel, Kobalt attempts to mark it as being read once, before the reader takes input.
   - It writes the position and progress to Nickel before sleep, before USB export, at power-off and when the book closes. A busy database or an unresolved change to Nickel progress keeps the local position without overwriting Nickel. See [When Kobalt writes](../sync-data.md#when-kobalt-writes).
 
 - The first opening imports Nickel's saved position.

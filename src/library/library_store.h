@@ -33,6 +33,13 @@ public:
 
     const Index &index() const { return fixed ? *fixed : data; }
 
+    // My Books can open a local document before the visible shelf is populated.
+    bool localBookFinished(const QString &key) const
+    {
+        const auto book = data.books.constFind(key);
+        return book != data.books.cend() && book->status() == Status::Finished;
+    }
+
     quint64 indexRevision() const { return revision; }
 
     QString coverPath(const QString &name) const;

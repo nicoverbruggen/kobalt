@@ -3,6 +3,7 @@
 #include "book_menu.h"
 #include "engine_positions.h"
 #include "home_sleep_screen.h"
+#include "library_session.h"
 #include "native_authorization.h"
 #include "native_fallback.h"
 #include "native_font_scale.h"
@@ -461,6 +462,31 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
                || path != run.filePath) {
         fail(strings::get(
                 "reader_controller.native_publication_does_not_match_the_opening_request"));
+    } else if (provider->input == BookProvider::Input::Document
+               && provider == BookProviders::builtIn().resolve({ path })) {
+        // Use the same identity, parser and local progress as the Library.
+        // Nickel's chapter paths and EPUB position writer do not apply here.
+        if (!authorization->checkNow()) {
+            if (!lifecycle->draining)
+                fail(strings::get("reader_controller.native_authorization_is_unavailable"));
+            return;
+        }
+        std::shared_ptr<NativeOpening> request = std::move(run.opening);
+        release();
+        run.openingDiagnostics.reset();
+        const auto fallback = [this, request, epoch = generation] {
+            if (generation == epoch && idle() && !lifecycle->blocked()
+                && !NativeLifecycle::suspended())
+                request->openStock();
+        };
+        showLibraryPage();
+        if (!library) {
+            fallback();
+            return;
+        }
+        // Return an unsupported file (e.g. non-UTF-8 TXT) to its original reader.
+        library->documentFallback = fallback;
+        library->openDocument(path);
     } else {
         run.openingStep("route");
         run.orientation = std::make_unique<kobalt::ReaderOrientation>(

@@ -139,13 +139,11 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
     connect(&controller, &ReaderLifecycleController::opened, this, [this] {
         // A book chosen while the last one drained opens without a close in
         // between. The last book's progress is saved by now.
+        documentFallback = {};
         shell::recordLibraryProgress(controller, store, openedKey);
         returnedEarly = false;
-        const auto &path = controller.path();
-        if (store.index().books.contains(path)) {
-            openedKey = path;
-            store.setOpened(openedKey);
-        }
+        openedKey = controller.path();
+        store.setOpened(openedKey);
         controller.enableRecentBooks(store, canOpenLockedBook);
         auto *window = controller.window();
         start->releaseOpening();
@@ -175,7 +173,7 @@ LibrarySession::LibrarySession(storage::Paths paths, EngineFontInputs fonts, QSt
         shell::recordLibraryProgress(controller, store, openedKey);
         returnedEarly = false;
         failed = true;
-        if (libraryEnabled && !libraryEnabled())
+        if (documentFallback || (libraryEnabled && !libraryEnabled()))
             return;
         start->showLibraryError(error);
         stack->setCurrentWidget(start);
@@ -305,7 +303,14 @@ bool LibrarySession::openBook(const QString &path, const QString &position,
         }
         return false;
     }
-    const bool restart = found->status() == library::Status::Finished;
+    openDocument(absolute, position, fingerprint);
+    return true;
+}
+
+void LibrarySession::openDocument(const QString &absolute, const QString &position,
+                                  const QString &fingerprint)
+{
+    const bool restart = store.localBookFinished(absolute);
     cpus.acquire();
     failed = false;
     returnedEarly = false;
@@ -317,7 +322,6 @@ bool LibrarySession::openBook(const QString &path, const QString &position,
     // Keep literal #, ? and % in the file name when saving a word's source.
     controller.open(absolute, stack->size(), absolute, restart, position, start->openingThumbnail(),
                     fingerprint);
-    return true;
 }
 
 void LibrarySession::closed()
@@ -359,8 +363,17 @@ void LibrarySession::closed()
         done();
         return;
     }
-    if (libraryEnabled && !libraryEnabled()) {
-        finish([this] { emit exited(); });
+    // A pending My Books request belongs to Nickel until the document opens.
+    // Cancel uncovers the original view. Only a failure retries the book there.
+    auto fallback = std::exchange(documentFallback, {});
+    if (fallback || (libraryEnabled && !libraryEnabled())) {
+        if (!failed)
+            fallback = {};
+        finish([this, fallback] {
+            emit exited();
+            if (fallback)
+                fallback();
+        });
         return;
     }
     if (!std::exchange(returnedEarly, false)) {

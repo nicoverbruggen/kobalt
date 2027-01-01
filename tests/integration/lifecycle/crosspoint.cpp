@@ -1,6 +1,7 @@
 #include "suite.h"
 #include "fixture.h"
 #include "reader_access.h"
+#include "hosts/shared/reader_lifecycle_controller.h"
 #include "app/reader/settings/pages/kosync_page.h"
 #include "reading/crosspoint.h"
 #include "reading/highlight_session.h"
@@ -48,6 +49,33 @@ void serve(QTcpServer &server, HandleRequest handle)
             socket->disconnectFromHost();
         });
     });
+}
+
+void serveHighlight(QTcpServer &server, int &pulls)
+{
+    serve(server,
+          [&pulls](const QByteArray &header, const QByteArray &, QTcpSocket *,
+                   QJsonObject &answer) {
+              QJsonArray rows;
+              if (header.contains("/clippings/"))
+                  rows.append(QJsonObject{ { "id", "layout" },
+                                           { "spine", 0 },
+                                           { "text", "world" },
+                                           { "created_at", 1700000000 },
+                                           { "color", "green" },
+                                           { "note", QJsonValue::Null },
+                                           { "deleted", 0 },
+                                           { "revision", 1 },
+                                           { "start_offset", 7 },
+                                           { "end_offset", 12 } });
+              const auto doc = header.split(' ').at(1).split('?').first().split('/').last();
+              answer = { { "sync_version", 2 },
+                         { "document", QString::fromLatin1(doc) },
+                         { "cursor", int(rows.size()) },
+                         { "more", false },
+                         { "items", rows } };
+              ++pulls;
+          });
 }
 } // namespace
 
@@ -117,6 +145,82 @@ void ReaderLifecycleTests::kosyncCrosspointUpgrade()
         QVERIFY(!saved.needsAnnotationOffer());
         QVERIFY(!saved.syncAnnotations());
     }
+}
+
+void ReaderLifecycleTests::kosyncCrosspointMatching_data()
+{
+    QTest::addColumn<QString>("sourceName");
+    QTest::newRow("named EPUB") << QStringLiteral("Café.epub");
+    QTest::newRow("MIME only") << QStringLiteral("");
+}
+
+// Switching to Binary must restore annotation sync even when Android supplied no name.
+void ReaderLifecycleTests::kosyncCrosspointMatching()
+{
+    QFETCH(QString, sourceName);
+    const auto paths = testPaths();
+    int pulls = 0;
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QVERIFY(storage::writeJson(
+            paths.syncAccount(),
+            { { "schema", 1 },
+              { "server", QString("http://127.0.0.1:%1").arg(server.serverPort()) },
+              { "username", "reader" },
+              { "key", QString(32, 'a') },
+              { "device_id", "reader" },
+              { "server_system", "crosspoint" },
+              { "crosspoint_sync_v2", true },
+              { "match_method", "filename" },
+              { "automatic", false } }));
+    QVERIFY(test::writeBook(profile, "import.epub", test::lookupBook()));
+    auto http = std::make_shared<KosyncHttpState>();
+    ReaderLifecycleController host(
+            paths, testFonts, testPlaceholder,
+            [http] {
+                auto services = desktop::readerHostServices();
+                services.integrations.kosyncHttp = [http] {
+                    return std::make_unique<KosyncHttp>(http);
+                };
+                return services;
+            },
+            [](Qt::ScreenOrientation) {});
+    const auto drain = qScopeGuard([&] {
+        host.closeForShutdown();
+        if (!QTest::qWaitFor([&] { return host.idle(); }, 10000))
+            QTest::qFail("Reader did not drain", __FILE__, __LINE__);
+    });
+    host.setOpeningResources(
+            [sourceName](OpenRequest &request) { request.syncFilename = sourceName; });
+    host.open(profile + "/import.epub", nativeSize);
+    QTRY_VERIFY_WITH_TIMEOUT(host.reading(), 30000);
+    auto *reader = host.window();
+    reader->show();
+    QVERIFY(QTest::qWaitForWindowExposed(reader));
+    reader::ReaderTestAccess access(reader);
+    QTRY_VERIFY(!reader->automation().busy());
+    QVERIFY(access.sync().syncClient()->filenameMatching());
+    QVERIFY(access.sync().syncClient()->syncAnnotations());
+    serveHighlight(server, pulls);
+    const auto press = [reader](const char *name) {
+        auto *button = reader->findChild<QAbstractButton *>(name);
+        if (!button || !button->isVisible() || !button->isEnabled())
+            return false;
+        button->click();
+        return true;
+    };
+    QTest::mouseClick(reader->findChild<QWidget *>("readingPage"), Qt::LeftButton);
+    QVERIFY(press("readingMenuSettings"));
+    QVERIFY(press("settingsKosync"));
+    QVERIFY(press("kosyncDeviceOptions"));
+    QVERIFY(press("kosyncMatching"));
+    QVERIFY(press("kosyncBinary"));
+    QVERIFY(!access.sync().syncClient()->filenameMatching());
+    QVERIFY(press("kosyncBack"));
+    QVERIFY(press("kosyncNow"));
+    QTRY_VERIFY(http->requests && !access.sync().busy());
+    QCOMPARE(pulls, 2);
+    QCOMPARE(access.marks()->highlights().size(), 1);
 }
 
 // A manual override can point at a server that only speaks standard KOSync.
@@ -1711,28 +1815,7 @@ void ReaderLifecycleTests::kosyncCrosspointLayoutChange()
               { "crosspoint_sync_v2", true },
               { "automatic", false } }));
     int pulls = 0;
-    serve(server,
-          [&](const QByteArray &header, const QByteArray &, QTcpSocket *, QJsonObject &answer) {
-              QJsonArray rows;
-              if (header.contains("/clippings/"))
-                  rows.append(QJsonObject{ { "id", "layout" },
-                                           { "spine", 0 },
-                                           { "text", "world" },
-                                           { "created_at", 1700000000 },
-                                           { "color", "green" },
-                                           { "note", QJsonValue::Null },
-                                           { "deleted", 0 },
-                                           { "revision", 1 },
-                                           { "start_offset", 7 },
-                                           { "end_offset", 12 } });
-              const auto doc = header.split(' ').at(1).split('?').first().split('/').last();
-              answer = { { "sync_version", 2 },
-                         { "document", QString::fromLatin1(doc) },
-                         { "cursor", int(rows.size()) },
-                         { "more", false },
-                         { "items", rows } };
-              ++pulls;
-          });
+    serveHighlight(server, pulls);
     ReaderFixture host(paths, testFonts, testPlaceholder);
     CloseHost close{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);

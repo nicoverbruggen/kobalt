@@ -110,6 +110,8 @@ endforeach()
 target_sources(kobalt-reader-lifecycle-tests PRIVATE "${lifecycle}/crosspoint.cpp")
 kobalt_add_regression(lifecycle.kosyncCrosspointUpgrade "$<TARGET_FILE:kobalt-reader-lifecycle-tests>"
     "kosyncCrosspointUpgrade" 60 "lifecycle;integration;kosync")
+kobalt_add_regression(lifecycle.kosyncCrosspointMatching "$<TARGET_FILE:kobalt-reader-lifecycle-tests>"
+    "kosyncCrosspointMatching" 60 "lifecycle;integration;kosync")
 kobalt_add_regression(lifecycle.kosyncCrosspointFallback "$<TARGET_FILE:kobalt-reader-lifecycle-tests>"
     "kosyncCrosspointFallback" 60 "lifecycle;integration;kosync")
 kobalt_add_regression(lifecycle.kosyncCrosspointClippings "$<TARGET_FILE:kobalt-reader-lifecycle-tests>"

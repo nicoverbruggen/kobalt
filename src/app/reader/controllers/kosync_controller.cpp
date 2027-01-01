@@ -738,6 +738,7 @@ void KosyncController::attachPage(KosyncPage &panel)
             setReviews({});
             cancel();
             coordinator->resetProgress();
+            configureAnnotations();
             positionFailed = false;
             promptDeferred = false;
             restart();

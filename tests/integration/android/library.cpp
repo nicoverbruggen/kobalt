@@ -18,7 +18,8 @@ private slots:
         book.key = "content://provider/42";
         const auto legacy = android::libraryCachePath(root.path(), book);
         QVERIFY(legacy.endsWith(".epub"));
-        for (const auto *suffix : { ".Md", ".MARKDOWN", ".EPUB3", ".epub" }) {
+        for (const auto *suffix :
+             { ".Md", ".MARKDOWN", ".FB2", ".Fb2.Zip", ".txt", ".EPUB3", ".epub" }) {
             book.name = QStringLiteral("Morning") + suffix;
             QCOMPARE(android::libraryCachePath(root.path(), book),
                      legacy.chopped(5) + QString::fromLatin1(suffix).toLower());

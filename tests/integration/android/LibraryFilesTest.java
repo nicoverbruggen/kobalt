@@ -58,10 +58,18 @@ public final class LibraryFilesTest {
         check(LibraryFiles.importExtension(null, null, "text/x-markdown").equals(".md"), "Open With MIME fallback");
         check(LibraryFiles.importExtension(null, "text/markdown", "application/epub+zip").equals(".md"),
                 "A supported provider type takes precedence");
-        try {
-            LibraryFiles.importExtension("notes.txt", "text/plain");
-            throw new AssertionError("Plain TXT is not Markdown");
-        } catch (IOException expected) { }
+        check(LibraryFiles.importExtension("notes.txt", "text/plain").equals(".txt"), "Plain text");
+        for (String suffix : new String[]{".TXT", ".Fb2", ".Fb2.ZIP"}) {
+            LibraryFiles.Import documentCopy = LibraryFiles.importBook(books, "a.b" + suffix, null, null,
+                    () -> new ByteArrayInputStream(bytes), () -> true);
+            check(documentCopy.file.getName().endsWith(suffix.toLowerCase(java.util.Locale.ROOT)), "Document suffix");
+        }
+        for (String suffix : new String[]{".txt", ".fb2", ".fb2.zip"}) {
+            check(LibraryFiles.copyLimit(suffix, true) == LibraryFiles.copyLimit(".epub", true),
+                    "The document reader checks memory after import");
+            check(LibraryFiles.copyLimit(suffix, false) == 0, "Folder book has an import limit");
+        }
+        check(LibraryFiles.extension("other.zip").isEmpty(), "Generic archive");
         int imports = books.list().length;
         try {
             LibraryFiles.importBook(books, "long.markdown", null, null,
@@ -73,7 +81,7 @@ public final class LibraryFilesTest {
         Path cache = Files.createDirectory(root.resolve("library-cache"));
         Path previous = Files.write(cache.resolve("previous.epub"), bytes);
         Path note = Files.write(cache.resolve("older.markdown"), bytes);
-        Path other = Files.write(cache.resolve("keep.txt"), bytes);
+        Path other = Files.write(cache.resolve("keep.bin"), bytes);
         File target = cache.resolve("book.epub").toFile();
         long date = 1700000000000L;
         try {

@@ -27,9 +27,9 @@ struct ReaderSource
     QMap<QString, qint64> sizes;
     LVContainerRef container;
 
-    bool markdown() const
+    bool singleDocument() const
     {
-        return resources && resources->format() == ResourceCache::Format::Markdown;
+        return resources && resources->format() != ResourceCache::Format::Epub;
     }
 
     // True when `container` already cleans the content that it reads.

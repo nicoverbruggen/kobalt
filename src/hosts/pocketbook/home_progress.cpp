@@ -23,7 +23,7 @@ QImage recentCover(const library::Book &book, const QString &cache)
     if (!cover.isNull())
         return cover;
 
-    // Match the Library's file checks so a cache hit never needs to open the EPUB.
+    // Match the Library's file checks so a cache hit never needs to open the book.
     const auto key = QByteArray::number(book.size) + ':' + QByteArray::number(book.modified) + ':'
             + book.key.toUtf8();
     cover = storage::readPreview(cache, key);
@@ -32,7 +32,7 @@ QImage recentCover(const library::Book &book, const QString &cache)
 
     QFile file(book.key);
     if (file.open(QIODevice::ReadOnly)) {
-        cover = library::readBookMetadata(file).cover;
+        cover = library::readBookMetadata(file, book.key).cover;
         if (!cover.isNull())
             storage::writePreview(cache, key, cover, storage::PreviewStore::storageLimit);
     }

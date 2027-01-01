@@ -3363,7 +3363,9 @@ void LVDocView::Render(int dx, int dy, LVRendPageList * pages) {
 		updateSelections();
 		CRLog::debug("Render is finished");
 
-		if (!m_swapDone) {
+        // Blaze: Kobalt renders outside the cache scope. Trying to create a
+        // map here without a cache marks the document permanently uncacheable.
+        if (!m_swapDone && ldomDocCache::enabled()) {
 			int fs = m_doc_props->getIntDef(DOC_PROP_FILE_SIZE, 0);
 			int mfs = m_props->getIntDef(PROP_MIN_FILE_SIZE_TO_CACHE,
 					DOCUMENT_CACHING_SIZE_THRESHOLD);
@@ -4674,6 +4676,11 @@ bool LVDocView::LoadDocument(LVStreamRef stream, bool metadataOnly, LVContainerR
 		m_filesize = stream->GetSize();
 		m_stream = stream;
 
+        // Blaze: a provider already validated this standalone UTF-8 document.
+        // Never reinterpret literal text as markup or probe it as an archive.
+        if (format == doc_format_fb2 || format == doc_format_txt)
+            return ParseDocument(format);
+
 #if (USE_MD4C == 1)
         // Blaze: a provider already validated this named stream. Even very
         // short Markdown notes should use MD4C, never the text fallback.
@@ -5244,12 +5251,12 @@ void LVDocView::insertBookmarkPercentInfo(int start_page, int end_y, int percent
 #endif
 }
 
-bool LVDocView::ParseDocument() {
+bool LVDocView::ParseDocument(doc_format_t format) {
 
 	createEmptyDocument();
 	setRenderProps(0, 0); // to allow apply styles and rend method while loading
 
-	if (m_stream->GetSize() > DOCUMENT_CACHING_MIN_SIZE) {
+	if (format != doc_format_none || m_stream->GetSize() > DOCUMENT_CACHING_MIN_SIZE) {
 		// try loading from cache
 
 		//lString32 fn( m_stream->GetName() );
@@ -5299,7 +5306,14 @@ bool LVDocView::ParseDocument() {
         // We might want to refactor this section to avoid any issue.
 
         LVFileFormatParser * parser = NULL;
-        if (m_stream->GetSize() >= 5) {
+        if (format == doc_format_fb2 || format == doc_format_txt) {
+            setDocFormat(format);
+            if (format == doc_format_fb2)
+                parser = new LVXMLParser(m_stream, &writer, false, true);
+            else
+                parser = new LVTextRobustParser(m_stream, &writer, false);
+            parser->SetCharset(U"utf-8");
+        } else if (m_stream->GetSize() >= 5) {
             // Only check the following formats when the document is
             // at least 5 bytes: if not, go directly with plain text.
 

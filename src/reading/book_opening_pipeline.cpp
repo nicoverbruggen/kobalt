@@ -1,4 +1,5 @@
 #include "reader_session.h"
+#include "support/document_title.h"
 #include "background_diagnostic.h"
 #include "opening_job.h"
 #include "publication/book_provider.h"
@@ -182,13 +183,7 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
             QFileInfo(request.syncFilename.isNull() ? request.path : request.syncFilename)
                     .fileName();
     session.syncFilenameDigest_ = kosync::filenameDigest(session.syncFilename_);
-    // Markdown has no title metadata. A private copy has a hash for a name.
     session.sourceTitle_.clear();
-    if (!request.syncFilename.isEmpty()) {
-        const auto *provider = BookProviders::builtIn().resolve({ request.path });
-        if (provider && provider->input == BookProvider::Input::Document)
-            session.sourceTitle_ = QFileInfo(session.syncFilename_).completeBaseName();
-    }
     session.scheduler.beginOpening(request.lease);
     session.waitingForFirstPaint = request.waitForFirstPaint;
     session.positions_ = request.positions;
@@ -314,6 +309,15 @@ void ReaderSession::BookOpeningPipeline::open(OpenRequest request,
                                             ? OpeningFailureKind::Revoked
                                             : OpeningFailureKind::Cancelled,
                                     strings::key("error.opening_interrupted"));
+                        }
+                        // Android private copies have hashed names. Prefer the original
+                        // filename for standalone documents without embedded titles.
+                        if (outcome.ready()) {
+                            const auto *provider =
+                                    BookProviders::builtIn().resolve({ guard->syncPath_ });
+                            if (provider && provider->input == BookProvider::Input::Document
+                                && (provider->id != "fb2" || result.title.isEmpty()))
+                                guard->sourceTitle_ = documentTitle(guard->syncFilename_);
                         }
                         guard->documentAuthor = result.author;
                         guard->documentCover = result.cover;

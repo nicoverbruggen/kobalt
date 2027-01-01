@@ -11,7 +11,7 @@ inline QString libraryCachePath(const QString &appData, const library::Book &boo
     const auto hash = QCryptographicHash::hash(book.key.toUtf8(), QCryptographicHash::Sha1).toHex();
     // A provider URI can be opaque. Preserve the suffix from the folder listing.
     const auto suffix = BookProviders::builtIn().resolve({ book.name })
-            ? QFileInfo(book.name).suffix().toLower()
+            ? bookSuffix(book.name).toLower()
             : QStringLiteral("epub");
     return appData + "/library-cache/" + QString::fromLatin1(hash) + '.' + suffix;
 }

@@ -19,7 +19,7 @@ Caches hold no reading data. Kobalt can always rebuild them, and rebuilding neve
 
 Two keys decide whether a cache is reused.
 
-The parsed book and [saved page counts](book-state.md#page-estimate) use the same parser format for a given input. `src/engine/blaze/adapter/document_cache.h` defines `epubCacheFormat` and `markdownCacheFormat` separately. A change to one importer leaves the other importer's entries valid.
+The parsed book and [saved page counts](book-state.md#page-estimate) use the same parser format for a given input. `src/engine/blaze/adapter/document_cache.h` defines separate formats for EPUB, Markdown, FictionBook and plain text. A change to one importer leaves the others valid.
 
 - The checksum also holds the beta 7 policy token from `cmake/cache-policy.cmake` and the requested DOM version.
 - Dependency revisions, build recipes and patch checksums do not change it.
@@ -71,6 +71,8 @@ EPUB parser format changes:
 Formats 26 and 27 can omit whole elements or store incorrect text. Their index does not identify which books contain these inputs. Kobalt reparses those EPUBs and rebuilds page counts on the next open. The publication fingerprint and saved reading data stay the same.
 
 On opening an older parsed cache, Kobalt updates the optional Gutenberg page-note markers to version 2. Lists and block quotes can continue a labeled note. Source text, IDs and positions do not change.
+
+FictionBook and compressed FictionBook share format 4. Format 2 lacked the marks that hide empty annotations and titles, so those books need a fresh parse and page count. Plain text uses format 3. Their fingerprints include the document name and the UTF-8 bytes sent to Blaze.
 
 Markdown starts at format 1. It stores a named document fragment for headings and saved source positions. Only the current Markdown format is accepted.
 

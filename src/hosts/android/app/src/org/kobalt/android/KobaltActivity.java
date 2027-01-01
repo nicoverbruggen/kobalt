@@ -492,7 +492,8 @@ public class KobaltActivity extends QtActivity {
         intent.setType("*/*");
         // Some document providers label Markdown as plain text. Check the suffix on import.
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
-                "application/epub+zip", "text/markdown", "text/x-markdown", "text/plain" });
+                "application/epub+zip", "application/x-fictionbook+xml", "application/zip",
+                "text/markdown", "text/x-markdown", "text/plain" });
         try { startActivityForResult(intent, PICK_BOOK); }
         catch (android.content.ActivityNotFoundException error) { toast("No document picker is installed."); }
     }

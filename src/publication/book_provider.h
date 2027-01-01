@@ -23,10 +23,13 @@ struct BookRequest
     const void *openingContext = nullptr;
 };
 
+// Preserve the compound suffix when a host renames a private copy.
+QString bookSuffix(const QString &path);
+
 // A scan reads only the metadata needed to display the book on the shelf.
 struct BookPreview
 {
-    enum class Result { Ok, Protected, Unreadable };
+    enum class Result { Ok, Protected, Unreadable, Deferred };
     Result result = Result::Unreadable;
     QString title, author, series;
     double seriesIndex = 0;
@@ -45,7 +48,7 @@ struct BookProvider
     std::function<std::unique_ptr<native::PublicationEndpoint>(const BookRequest &,
                                                                BookInspection *, QString *)>
             open;
-    // Lowercase suffixes without dots. The optional preview reads the file on
+    // Lowercase suffixes without a leading dot. The optional preview reads the file on
     // the scan worker. Leave it empty to use Kobalt's package and cover reader.
     QStringList extensions{};
     std::function<BookPreview(QIODevice &, const QString &, QSize)> preview{};
@@ -70,6 +73,7 @@ struct BookProvider
     bool isLocalEpub() const { return access == BookAccess::Local && input == Input::Epub; }
 };
 
+// Markdown conversion also holds generated HTML in memory.
 inline constexpr int maxTextDocumentBytes = 10 * 1024 * 1024;
 using DocumentConverter = std::function<QByteArray(const QByteArray &)>;
 std::unique_ptr<native::PublicationEndpoint> openTextDocument(const BookRequest &request,

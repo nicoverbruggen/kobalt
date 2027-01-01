@@ -4,6 +4,10 @@
 // Keep publisher styles above these defaults in the cascade.
 constexpr auto readerHtmlCss = R"rrcss(@READER_HTML_CSS@)rrcss";
 
+constexpr auto readerFb2Css = R"rrcss(@READER_FB2_CSS@
+[data-kobalt-empty-fb2="1"] { display: none !important; }
+)rrcss";
+
 // TENG's user-agent overrides, expressed without browser viewport or layer
 // syntax. Pagination owns the viewport and the adjustable outer margins.
 constexpr auto readerOverridesCss = R"rrcss(

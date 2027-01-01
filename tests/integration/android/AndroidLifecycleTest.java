@@ -209,7 +209,7 @@ public class AndroidLifecycleTest {
 
     @Test public void folderListingRecognizesBookSuffixesEvenWithGenericMimeTypes() {
         String[] names = {"Note.mD", "Text.txt", "Book.EPUB3", "Draft.MARKDOWN", ".hidden.md"};
-        assertArrayEquals(new String[]{"0", "Note.mD", "0", "0", "2", "Book.EPUB3", "0", "0",
+        assertArrayEquals(new String[]{"0", "Note.mD", "0", "0", "1", "Text.txt", "0", "0", "2", "Book.EPUB3", "0", "0",
                 "3", "Draft.MARKDOWN", "0", "0"}, KobaltActivity.listLibraryFolder(
                 "tree", id -> bookCursor(new String[]{"0", "1", "2", "3", "4"}, names),
                 id -> id, (c, key) -> null));

@@ -171,7 +171,32 @@ bool ZipResource::open(QIODevice &source, const QString &name, ZipResourceIndex 
     if (!index.prepare(source)) {
         return false;
     }
-    const auto wanted = name.toUtf8();
+    return openMember(source, name.toUtf8(), index, limit);
+}
+
+bool ZipResource::openUnique(QIODevice &source, const QByteArray &suffix, qint64 limit)
+{
+    clear();
+    ZipResourceIndex index;
+    if (!index.prepare(source))
+        return false;
+    QByteArray wanted;
+    for (int offset : index.data_->offsets) {
+        const auto name = memberName(index.data_->directory, offset);
+        if (name.startsWith("__MACOSX/") && name.mid(name.lastIndexOf('/') + 1).startsWith("._"))
+            continue;
+        if (name.right(suffix.size()).toLower() != suffix)
+            continue;
+        if (!wanted.isEmpty())
+            return false;
+        wanted = name;
+    }
+    return !wanted.isEmpty() && openMember(source, wanted, index, limit);
+}
+
+bool ZipResource::openMember(QIODevice &source, const QByteArray &wanted,
+                             const ZipResourceIndex &index, qint64 limit)
+{
     const auto &directory = index.data_->directory;
     const auto &offsets = index.data_->offsets;
     const auto found = std::lower_bound(

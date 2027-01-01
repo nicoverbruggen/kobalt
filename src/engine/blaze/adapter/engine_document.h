@@ -1,6 +1,7 @@
 #pragma once
 #include "settings/typography.h"
 #include "publication/location.h"
+#include "publication/whole_book_memory.h"
 #include "publication/opening_result.h"
 #include "model/chapter.h"
 #include "assets/font_catalog.h"
@@ -1057,32 +1058,6 @@ private:
 // The factor for CREngine's limits on unpacked document records, from the
 // memory of the device. A negative amount means that it is not known.
 float unpackedStorageFactor(qint64 totalKib);
-// MemTotal from the text of /proc/meminfo, or -1.
-qint64 totalMemoryKib(const QByteArray &meminfo);
-// MemAvailable (or MemFree plus Inactive(file) on older kernels) from /proc/meminfo, or -1.
-qint64 availableMemoryKib(const QByteArray &meminfo);
-// VmRSS from /proc/self/status, or -1.
-qint64 processRssKib(const QByteArray &status);
-
-// Live memory snapshot used to decide whether a whole-book layout fits.
-struct MemorySample
-{
-    qint64 totalKib = -1;
-    qint64 availableKib = -1;
-    qint64 rssKib = -1;
-};
-
-// Memory limits for a whole-book build on the current device. Negative values
-// mean no limit is enforced.
-struct WholeBookMemoryBudget
-{
-    qint64 maxSpineBytes = -1;
-    qint64 maxGrowthKib = -1;
-    qint64 minAvailableKib = -1;
-};
-
-WholeBookMemoryBudget wholeBookMemoryBudget(qint64 totalKib, qint64 availableKib);
-bool wholeBookFitsBudget(qint64 spineBytes, const WholeBookMemoryBudget &budget);
 // wholeBookFitsBudget() with the device's memory now, where the decoded
 // images of `resources` count as free. Purges as many of them as the book
 // needs when it fits only that way.
@@ -1093,9 +1068,6 @@ QString imageSpineItem(ldomNode *node);
 bool wholeBookMemoryExceeded(const WholeBookMemoryBudget &budget, const MemorySample &sample,
                              qint64 startRssKib);
 qint64 uncompressedMarkupBytes(const QMap<QString, qint64> &sizes);
-MemorySample currentMemorySample();
-bool hasCustomMemorySampleProvider();
-void setMemorySampleProvider(std::function<MemorySample()> provider);
 // Sets the limits for the next document that is created.
 void setUnpackedStorageLimit();
 } // namespace kobalt

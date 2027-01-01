@@ -44,6 +44,7 @@
 #include "library/scanner.h"
 #include "support/reading_density.h"
 #include "support/diagnostics.h"
+#include "support/document_title.h"
 #include "support/main_thread.h"
 #include "support/strings.h"
 #include "storage/record_writer.h"
@@ -367,7 +368,7 @@ public:
             markCurrentBook(opened, true);
             // A firmware launch can also have a tile in Kobalt Library.
             store.setOpened(opened);
-            const auto title = QFileInfo(opened).completeBaseName().toUtf8();
+            const auto title = documentTitle(opened).toUtf8();
             SetSubtaskInfo(GetCurrentTask(), 0, title.constData(),
                            QFile::encodeName(opened).constData());
             if (menuComparison)

@@ -281,6 +281,9 @@ void Scanner::start(const Index &index, QVector<Folder> folders, QStringList sin
                     return;
                 metadata = readBookMetadata(*device, entry.name);
             }
+            // Transient memory pressure must not hide a book until its file changes.
+            if (metadata.result == BookMetadata::Result::Deferred)
+                return;
             book.hidden = metadata.result != BookMetadata::Result::Ok;
             if (book.hidden
                 && (entry.folder.isEmpty() || !reader.available(entry.folder)

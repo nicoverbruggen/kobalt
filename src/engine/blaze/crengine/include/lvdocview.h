@@ -385,7 +385,7 @@ private:
     /// updates page layout
     void updateLayout();
     /// parse document from m_stream
-    bool ParseDocument( );
+    bool ParseDocument(doc_format_t format = doc_format_none);
     /// format of document from cache is known
     virtual void OnCacheFileFormatDetected( doc_format_t fmt );
     void insertBookmarkPercentInfo(int start_page, int end_y, int percent);

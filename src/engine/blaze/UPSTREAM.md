@@ -2011,6 +2011,22 @@ When the build is done, the reader switches to the whole book on a page turn, at
 
 ## Changes for Kobalt's reader
 
+### Rendering outside the cache scope
+
+**Summary:** The automatic swap after rendering runs only while the document cache is enabled. Otherwise the failed map creation prevents a later explicit save inside Kobalt's cache scope.
+
+**Code:** [lvdocview.cpp](crengine/src/lvdocview.cpp).
+
+**Upstream:** not upstream.
+
+### Named FictionBook and plain text documents
+
+**Summary:** A provider can select the FB2 or text parser for a validated UTF-8 stream. This skips archive and markup detection so short notes and literal HTML remain text.
+
+**Code:** [lvdocview.h](crengine/include/lvdocview.h) and [lvdocview.cpp](crengine/src/lvdocview.cpp).
+
+**Upstream:** not upstream.
+
 ### A named Markdown document
 
 **Summary:** A provider can select the Markdown importer explicitly for a validated UTF-8 stream. A short note can then have a heading even when the text detector would reject it.

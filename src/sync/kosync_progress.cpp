@@ -1,5 +1,6 @@
 #include "kosync_progress.h"
 #include "kosync_position.h"
+#include "support/document_title.h"
 #include "support/qt_compat.h"
 #include <QCryptographicHash>
 #include <QFileInfo>
@@ -161,7 +162,7 @@ QJsonObject encodeProgress(const QByteArray &document, const Progress &progress,
         // KOReader sends its display title: the book's title, or the file
         // name without its extension when the book has none.
         const auto title = metadata->title.isEmpty() && !metadata->filename.isEmpty()
-                ? QFileInfo(metadata->filename).completeBaseName()
+                ? documentTitle(metadata->filename)
                 : metadata->title;
         if (!title.isEmpty())
             fields["title"] = title;

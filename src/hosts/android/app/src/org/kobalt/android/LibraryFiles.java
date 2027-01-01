@@ -7,7 +7,7 @@ import java.util.function.BooleanSupplier;
 
 // The importer owns both kinds of copy. Only a folder book can evict the cache.
 final class LibraryFiles {
-    private static final long MAX_EPUB_BYTES = 1024L * 1024 * 1024;
+    private static final long MAX_IMPORT_BYTES = 1024L * 1024 * 1024;
     private static final long MAX_MARKDOWN_BYTES = 10L * 1024 * 1024;
     interface Source { InputStream open() throws IOException; }
 
@@ -15,9 +15,11 @@ final class LibraryFiles {
         if (name == null) return "";
         int dot = name.lastIndexOf('.');
         if (dot <= 0) return "";
-        String suffix = name.substring(dot).toLowerCase(java.util.Locale.ROOT);
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        if (lower.length() > 8 && lower.endsWith(".fb2.zip")) return ".fb2.zip";
+        String suffix = lower.substring(lower.lastIndexOf('.'));
         switch (suffix) {
-            case ".md": case ".markdown": case ".epub": case ".epub3": return suffix;
+            case ".txt": case ".fb2": case ".md": case ".markdown": case ".epub": case ".epub3": return suffix;
             default: return "";
         }
     }
@@ -27,9 +29,13 @@ final class LibraryFiles {
         if (!suffix.isEmpty()) return suffix;
         for (String type : types) {
             if ("text/markdown".equals(type) || "text/x-markdown".equals(type)) return ".md";
+            if ("application/x-fictionbook+xml".equals(type)) return ".fb2";
             if ("application/epub+zip".equals(type)) return ".epub";
         }
-        throw new IOException("Choose an EPUB or Markdown file.");
+        if (name == null || name.isEmpty())
+            for (String type : types)
+                if ("text/plain".equals(type)) return ".txt";
+        throw new IOException("Choose an EPUB, Markdown, FB2, FB2.ZIP or TXT file.");
     }
 
     static boolean cache(File target, long size, long modified, Source source, BooleanSupplier current)
@@ -90,7 +96,7 @@ final class LibraryFiles {
             // Progress and annotations follow the private path. Beta 12 always used .epub.
             String alternate = markdown(suffix)
                     ? (suffix.equals(".md") ? ".markdown" : ".md")
-                    : (suffix.equals(".epub") ? ".epub3" : ".epub");
+                    : suffix.equals(".epub") ? ".epub3" : suffix.equals(".epub3") ? ".epub" : suffix;
             File alias = new File(books, key + alternate);
             if (alias.isFile()) return new Import(alias, false);
             if (!temporary.renameTo(destination)) throw new IOException("Cannot save this document");
@@ -105,8 +111,9 @@ final class LibraryFiles {
     }
 
     static long copyLimit(String suffix, boolean importing) {
-        if (markdown(suffix)) return MAX_MARKDOWN_BYTES;
-        return importing ? MAX_EPUB_BYTES : 0;
+        if (markdown(suffix))
+            return MAX_MARKDOWN_BYTES;
+        return importing ? MAX_IMPORT_BYTES : 0;
     }
 
     // A folder document can grow between the scan and the provider read.
@@ -121,7 +128,7 @@ final class LibraryFiles {
                 if (!current.getAsBoolean()) return false;
                 total += count;
                 if (limit > 0 && total > limit) throw new IOException(limit == MAX_MARKDOWN_BYTES
-                        ? "Markdown files must be 10 MiB or smaller." : "EPUB files must be 1 GiB or smaller.");
+                        ? "Markdown files must be 10 MiB or smaller." : "Imported files must be 1 GiB or smaller.");
                 if (hash != null) hash.update(buffer, 0, count);
                 output.write(buffer, 0, count);
             }

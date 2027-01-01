@@ -22,7 +22,7 @@ namespace kobalt {
 class ResourceCache
 {
 public:
-    enum class Format { Epub, Markdown };
+    enum class Format { Epub, Markdown, FictionBook, PlainText };
 
     Format format() const { return format_; }
 
@@ -82,6 +82,8 @@ public:
         Statistics statistics;
         ImageProbe imageProbe;
         Format format = Format::Epub;
+        // Already inspected and budgeted. Share these bytes with the provider.
+        QByteArray document{};
     };
 
     ~ResourceCache();
@@ -229,6 +231,8 @@ private:
     };
 
     Format format_;
+    QByteArray document_;
+    Entry documentEntry_;
     QByteArray providerCacheKey_;
     bool diskCacheAllowed_ = true;
     QStringList names_;
@@ -288,8 +292,8 @@ private:
     qint64 loadNs_ = 0;
     qint64 allocated_ = 0, peak_ = 0, transferred_ = 0, loads_ = 0, evictions_ = 0;
     bool fetchImage(const QString &name, const Current &current = {});
-    Entry *ensure(const QString &name, qint64 limit = budgetBytes, QImage *raster = nullptr,
-                  const Transfer *request = nullptr);
+    Entry *ensure(const QString &name, qint64 limit = std::numeric_limits<qint64>::max(),
+                  QImage *raster = nullptr, const Transfer *request = nullptr);
     void evict();
 };
 } // namespace kobalt

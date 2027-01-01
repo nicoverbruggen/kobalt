@@ -13,7 +13,7 @@ Kobo lock screens use the percentage shown in Stats.
 - On Kobo and Tolino, a book listed in both My Books and [Kobalt’s Library](library.md) uses the same reading position from either screen.
   - Kobalt asks Nickel to open the exact catalogue entry. Nickel checks access before Kobalt reads the book. A saved word opens its passage only when the book’s fingerprint still matches.
   - Use My Books to mark these books as unread or finished, or to remove them. Closing a book opened from Kobalt’s Library returns you there.
-  - Files that only Kobalt knows, including Markdown files, keep their position and reading history in Kobalt. Kobalt does not add them to My Books or send their progress to Nickel.
+  - Files that only Kobalt knows, including FictionBook, plain text and Markdown files, keep their position and reading history in Kobalt. Kobalt does not add them to My Books or send their progress to Nickel.
 
 - When a book opens through Nickel, Kobalt attempts to mark it as being read once, before the reader takes input.
   - It writes the position and progress to Nickel before sleep, before USB export, at power-off and when the book closes. A busy database or an unresolved change to Nickel progress keeps the local position without overwriting Nickel. See [When Kobalt writes](../sync-data.md#when-kobalt-writes).

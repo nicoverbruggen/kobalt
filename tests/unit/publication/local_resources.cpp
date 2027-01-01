@@ -4,6 +4,7 @@
 #include "publication/book_provider.h"
 #include "publication/local_resources.h"
 #include "publication/publication.h"
+#include "publication/whole_book_memory.h"
 #include "support/strings.h"
 
 #include <QBuffer>
@@ -52,12 +53,109 @@ int main(int argc, char **argv)
                     && registry.resolve({ "no-extension", "id", "application/x-kobo-epub+zip" })
                             == epub,
             "resolve EPUB by extension or media type");
-    require(!registry.resolve({ "title.txt" }) && !registry.resolve({ "title.mdown" })
+    require(!registry.resolve({ "title.zip" }) && !registry.resolve({ "title.mdown" })
                     && !registry.resolve({ "title.mkd" })
                     && !registry.resolve({ path, {}, "application/pdf" })
                     && !registry.resolve({ path, {}, {}, BookAccess::Native }),
             "unknown, different media type and native-only requests stay unsupported");
     require(!epub->open(request, nullptr, nullptr), "recognized but missing file fails to open");
+    const BookRequest fiction{ directory.filePath("Книга.Fb2.ZIP") };
+    const auto *fb2 = registry.resolve(fiction);
+    require(fb2 && fb2 == registry.resolve({ "plain.FB2" }) && !registry.resolve({ "other.zip" })
+                    && !registry.resolve({ fiction.path, {}, {}, BookAccess::Native }),
+            "FB2 must match local books and compound suffixes only");
+    const QByteArray xml =
+            "<FictionBook><description><title-info><author><nickname>Автор</nickname>"
+            "</author><book-title>Книга</book-title><sequence name=' ' number='42'/><sequence name='  Цикл  ' number='3'/>"
+            "</title-info></description><body><section><p>Текст</p></section></body></FictionBook>";
+    auto inspect = [&](const QByteArray &data, const QString &name) {
+        QBuffer source;
+        source.setData(data);
+        require(source.open(QIODevice::ReadOnly), "Open FB2 buffer");
+        return fb2->preview(source, name, QSize(120, 160));
+    };
+    const auto zipped = test::zipFixture::zip(
+            { { "книги/текст.FB2", xml }, { "__MACOSX/книги/._текст.FB2", "metadata" } }, {}, true);
+    const auto preview = inspect(zipped, fiction.path);
+    require(preview.result == BookPreview::Result::Ok && preview.title == "Книга"
+                    && preview.author == "Автор" && preview.series == "Цикл"
+                    && preview.seriesIndex == 3,
+            "FB2.ZIP metadata");
+    {
+        auto large = xml;
+        large.insert(large.indexOf("<body>"), "<!--" + QByteArray(10 * 1024 * 1024, 'x') + "-->");
+        const auto compressed = test::zipFixture::zip({ { "large.fb2", large } }, {}, true);
+        constexpr qint64 total = 512 * 1024;
+        setMemorySampleProvider([] { return MemorySample{ total, total / 5 + 64 * 1024 }; });
+        require(inspect(large, "large.fb2").result == BookPreview::Result::Ok
+                        && inspect(compressed, fiction.path).result == BookPreview::Result::Ok,
+                "A book above 10 MiB fits the whole-book budget");
+        setMemorySampleProvider([] { return MemorySample{ total, total / 5 + 512 }; });
+        require(compressed.size() < documentByteBudget()
+                        && inspect(large, "large.fb2").result == BookPreview::Result::Deferred
+                        && inspect(compressed, fiction.path).result
+                                == BookPreview::Result::Deferred,
+                "Check the uncompressed book against current memory");
+        setMemorySampleProvider([] { return MemorySample{ total, total / 5 + 5 }; });
+        QBuffer note;
+        note.setData(QByteArray(1025, 'x'));
+        require(note.open(QIODevice::ReadOnly)
+                        && registry.resolve({ "note.txt" })->preview(note, "note.txt", {}).result
+                                == BookPreview::Result::Deferred
+                        && note.pos() == 0,
+                "Check memory before reading TXT");
+        const auto expanded = QByteArray("<?xml version='1.0' encoding='windows-1251'?>")
+                + "<FictionBook><body><section><p>" + QByteArray(700, '\xca')
+                + "</p></section></body></FictionBook>";
+        require(inspect(expanded, "expanded.fb2").result == BookPreview::Result::Deferred,
+                "Check normalized UTF-8 bytes against the budget");
+        setMemorySampleProvider({});
+    }
+    {
+        ResourceCache::Access access;
+        access.format = ResourceCache::Format::PlainText;
+        access.document = QByteArray(ResourceCache::budgetBytes + 1, 'a');
+        access.document.back() = 'z';
+        ResourceCache large({ "large.txt" }, std::move(access));
+        char last = 0;
+        require(large.size("large.txt") == ResourceCache::budgetBytes + 1
+                        && large.read("large.txt", ResourceCache::budgetBytes, &last, 1) == 1
+                        && last == 'z' && large.readOptional("large.txt", 1024).isEmpty(),
+                "The EPUB resource cache must not cap an inspected document");
+    }
+    QFile fb2Archive(fiction.path);
+    require(fb2Archive.open(QIODevice::WriteOnly) && fb2Archive.write(zipped) == zipped.size(),
+            "Write FB2.ZIP");
+    fb2Archive.close();
+    BookInspection inspectedBook;
+    auto opened = fb2->open(fiction, &inspectedBook, nullptr);
+    require(opened && inspectedBook.publication.fingerprint() == preview.fingerprint,
+            "ZIP identity");
+    auto bookResources = opened->resources(std::make_shared<SourceLease>())({}, {}, {});
+    require(bookResources->format() == ResourceCache::Format::FictionBook
+                    && bookResources->readBounded("Книга.Fb2.ZIP", 1024) == xml,
+            "Uncompressed FB2 source");
+    for (const auto &bad : { xml, test::zipFixture::zip({ { "file.txt", xml } }),
+                             test::zipFixture::zip({ { "1.fb2", xml }, { "2.fb2", xml } }),
+                             test::zipFixture::zip({ { "1.fb2", xml } }, "1.fb2") })
+        require(inspect(bad, fiction.path).result == BookPreview::Result::Unreadable,
+                "Invalid archive");
+    for (const auto *bad :
+         { "<html/>", "<FictionBook/>", "<FictionBook><body/></FictionBook>", "<FictionBook><body>",
+           "<!DOCTYPE FictionBook><FictionBook><body/></FictionBook>" })
+        require(inspect(bad, "bad.fb2").result == BookPreview::Result::Unreadable,
+                "Invalid FictionBook");
+    require(inspect("<FictionBook><body><section><p>\xff</p></section></body></FictionBook>",
+                    "invalid.fb2")
+                            .result
+                    == BookPreview::Result::Unreadable,
+            "Reject invalid UTF-8 FictionBook");
+    const auto legacy = inspect(
+            "<?xml version='1.0' encoding='windows-1251'?><FictionBook>"
+            "<description><title-info><book-title>\xca\xed\xe8\xe3\xe0</book-title></title-info></description>"
+            "<body><section><p>1</p></section></body></FictionBook>",
+            "legacy.fb2");
+    require(legacy.title == "Книга", "Declared Windows-1251 title");
     const BookRequest note{ directory.filePath("note.MaRkDoWn") };
     const auto *markdown = registry.resolve(note);
     require(markdown && markdown->id == "markdown" && registry.resolve({ "note.MD" }) == markdown
@@ -92,9 +190,13 @@ int main(int argc, char **argv)
             "a Markdown provider supplies only its named document");
     save("# Ho");
     BookInspection changed;
-    require(markdown->open(note, &changed, nullptr)
-                    && changed.publication.fingerprint() != inspected.publication.fingerprint(),
+    auto replacement = markdown->open(note, &changed, nullptr);
+    require(replacement && changed.publication.fingerprint() != inspected.publication.fingerprint(),
             "a same-length Markdown change kept the old cache key");
+    auto changedResources = replacement->resources(access)({}, {}, {});
+    require(!noteResources->rebind(*changedResources)
+                    && noteResources->rebind(*noteResources->fresh()),
+            "Only identical standalone bytes may rebind a retained document");
     access->revoke();
     require(noteResources->fresh()->readBounded("note.MaRkDoWn", 4).isEmpty(),
             "a revoked Markdown source still returned its text");

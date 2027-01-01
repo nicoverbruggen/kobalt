@@ -1,12 +1,10 @@
 #include "book_metadata.h"
 #include "publication/metadata_direction.h"
-#include "publication/epub_raster.h"
+#include "publication/book_cover.h"
 #include "publication/publication.h"
 #include "publication/zip_resource.h"
-#include <QBuffer>
 #include <QDir>
 #include <QImageReader>
-#include <QPainter>
 #include <QUrl>
 #include <QXmlStreamReader>
 
@@ -181,44 +179,23 @@ Package readPackage(const QByteArray &bytes)
     return result;
 }
 
-QImage decodeCover(const QByteArray &bytes, QSize maxCover)
-{
-    const auto *data = reinterpret_cast<const uint8_t *>(bytes.constData());
-    if (raster::format(data, bytes.size()) != raster::Format::Other) {
-        raster::Size size;
-        if (raster::probe(data, bytes.size(), size) != raster::Status::Ready || size.width > 8192
-            || size.height > 8192)
-            return {};
-        QImage image(int(size.width), int(size.height), QImage::Format_RGBA8888);
-        if (image.isNull() || !raster::decode(data, bytes.size(), size, image.bits()))
-            return {};
-        auto target = image.size();
-        if (target.width() > maxCover.width() || target.height() > maxCover.height())
-            target.scale(maxCover, Qt::KeepAspectRatio);
-        QImage result(target, QImage::Format_RGB32);
-        if (result.isNull())
-            return {};
-        result.fill(Qt::white);
-        QPainter painter(&result);
-        painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        painter.drawImage(result.rect(), image);
-        painter.end();
-        return result;
-    }
-    QBuffer buffer;
-    buffer.setData(bytes);
-    buffer.open(QIODevice::ReadOnly);
-    QImageReader reader(&buffer);
-    const auto size = reader.size();
-    // Refuse images that would need a very large decode buffer.
-    if (!size.isValid() || size.width() > 8192 || size.height() > 8192 || size.isEmpty())
-        return {};
-    if (size.width() > maxCover.width() || size.height() > maxCover.height())
-        reader.setScaledSize(size.scaled(maxCover, Qt::KeepAspectRatio));
-    auto image = reader.read();
-    return image.isNull() ? QImage() : image.convertToFormat(QImage::Format_RGB32);
-}
 } // namespace
+
+const QStringList &localBookExtensions()
+{
+    // Match the compound KePub suffix first.
+    static const QStringList extensions{ ".kepub.epub", ".epub", ".epub3", ".fb2",
+                                         ".fb2.zip",    ".txt",  ".md",    ".markdown" };
+    return extensions;
+}
+
+int bookExtensionStart(const QString &name)
+{
+    for (const auto &suffix : localBookExtensions())
+        if (name.endsWith(suffix, Qt::CaseInsensitive))
+            return int(name.size() - suffix.size());
+    return -1;
+}
 
 BookMetadata readBookMetadata(QIODevice &source, const QString &name, QSize maxCover)
 {

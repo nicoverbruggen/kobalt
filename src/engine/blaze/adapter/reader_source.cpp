@@ -953,7 +953,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     QElapsedTimer phase;
     phase.start();
     LVStreamRef stream;
-    if (source->markdown()) {
+    if (source->singleDocument()) {
         const auto &names = source->resources->names();
         if (names.size() == 1)
             stream = source->container->OpenStream(cre(names.first()).c_str(), LVOM_READ);
@@ -1002,8 +1002,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     // book, so a window does not use it.
     int firstSpineItem = saved.value("koblaze_first_spine_item").toInt(-1);
     int lastSpineItem = saved.value("koblaze_last_spine_item").toInt(firstSpineItem);
-    const qint64 markupBytes =
-            source->markdown() ? qint64(stream->GetSize()) : uncompressedMarkupBytes(source->sizes);
+    const qint64 markupBytes = source->singleDocument() ? qint64(stream->GetSize())
+                                                        : uncompressedMarkupBytes(source->sizes);
     const auto openMemory = currentMemorySample();
     const auto openBudget = wholeBookMemoryBudget(openMemory.totalKib, openMemory.availableKib);
     // A retry of a cold opening that already declined the whole book keeps
@@ -1015,7 +1015,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     // the spine item of the saved position and its two neighbors only.
     // A book whose markup exceeds the device's whole-book memory budget also
     // opens in chapter mode so it stays responsive and avoids OOM.
-    if (source->markdown()) {
+    if (source->singleDocument()) {
         // A single stream has no independent chapters to page in on demand.
         if (!wholeBookAllowed)
             return fail(OpeningFailureKind::InvalidContent,
@@ -1048,16 +1048,17 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         properties->setString(
                 DOC_PROP_FILE_NAME,
                 Utf8ToUnicode(lString8(documentCacheName(cacheFingerprint_).toUtf8().constData())));
+        // Blaze decides whether to cache a standalone book by its document size.
+        // A large FB2 can compress below the minimum cache size.
+        const auto bytes = source->singleDocument() ? markupBytes : cacheBytes_;
         properties->setString(DOC_PROP_FILE_SIZE,
-                              lString32::itoa(int(cacheBytes_ < 0                 ? 0
-                                                          : cacheBytes_ > INT_MAX ? INT_MAX
-                                                                                  : cacheBytes_)));
+                              lString32::itoa(int(qBound(qint64(0), bytes, qint64(INT_MAX)))));
     } else
         properties->setString(DOC_PROP_FILE_NAME,
-                              source->markdown() ? lString32(stream->GetName())
-                                                 : lString32(U"publication.epub"));
+                              source->singleDocument() ? lString32(stream->GetName())
+                                                       : lString32(U"publication.epub"));
     // Once for a source: showSpineItems() opens the same source again.
-    if (!source->markdown() && !source->parent && !source->contentContainer) {
+    if (!source->singleDocument() && !source->parent && !source->contentContainer) {
         source->container =
                 LVContainerRef(new ContentContainer(source->container, std::move(skippedFonts)));
         source->contentContainer = true;
@@ -1066,6 +1067,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     if (openingFontSource_)
         source->fontIdentity = std::exchange(openingFontSource_, 0);
     source_ = std::move(source);
+    // Choose the document stylesheet before Blaze checks the cached layout.
+    applyStyleSheet();
     openingTimes_["model_prepare_ms"] = double(phase.restart());
     bool loaded;
     {
@@ -1098,9 +1101,15 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
                 && !saved.contains("koblaze_first_spine_item") && !path.empty();
         koblazeSetSpineWindow(firstSpineItem, lastSpineItem, selectChapter ? &target : nullptr);
 #endif
-        loaded = source_->markdown()
-                ? engine_->LoadDocument(stream, false, LVContainerRef(), doc_format_md)
-                : engine_->LoadDocument(LVCreateMemoryStream(), false, source_->container);
+        if (source_->singleDocument()) {
+            const auto format = source_->resources->format();
+            const auto parser = format == ResourceCache::Format::FictionBook ? doc_format_fb2
+                    : format == ResourceCache::Format::PlainText             ? doc_format_txt
+                                                                             : doc_format_md;
+            loaded = engine_->LoadDocument(stream, false, LVContainerRef(), parser);
+        } else {
+            loaded = engine_->LoadDocument(LVCreateMemoryStream(), false, source_->container);
+        }
 #if __has_include(<koblaze.h>)
         koblazeSetSpineWindow(-1, -1);
         if (target.index >= 0) {
@@ -1132,7 +1141,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         engine_.reset();
         return resourceFailure.isEmpty()
                 ? fail(OpeningFailureKind::InvalidContent,
-                       source_->markdown()
+                       source_->singleDocument()
                                ? strings::key("error.cannot_read_the_publication")
                                : strings::key("error.the_reading_engine_could_not_open_this_epub"))
                 : fail(OpeningFailureKind::Io, "opening.resource-read", resourceFailure);
@@ -1197,7 +1206,10 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
             root->initNodeStyleRecursive(nullptr);
             stylesheet->pop();
         }
-        markBodyAlignment(document);
+        markBodyAlignment(document,
+                          source_->resources
+                                  && source_->resources->format()
+                                          == ResourceCache::Format::FictionBook);
         // Only the beautifier's style rules read its marks. A part of a
         // book loads again quickly when one of those settings is turned on.
         beautifierSkipped_ = firstSpineItem >= 0
@@ -1505,7 +1517,7 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
 {
     if (!source_ || !engine_ || (current && !current()))
         return false;
-    if (source_->markdown())
+    if (source_->singleDocument())
         return applyAppearance(patch, size, std::move(progress));
     // Hybrid rendering prepared the whole book for this appearance: show
     // that document. Nothing is loaded and nothing moves on the page. The
@@ -3001,8 +3013,8 @@ bool EngineDocument::openPreview(Engine &other, QSize size, QString *error,
     if (!fields.isEmpty())
         settings.insert(fields.begin().key(), fields.begin().value());
     userStyleSheet_ = source.userStyleSheet_;
-    if (preview->markdown()) {
-        // Markdown has one stream and one fragment. Its position already
+    if (preview->singleDocument()) {
+        // A standalone document has one stream. Its position already
         // refers to that fragment and there is no EPUB spine to shorten.
         preview->container = container;
         return openSource(std::move(preview), size, settings, error);

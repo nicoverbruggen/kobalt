@@ -1,4 +1,5 @@
 #include "book_fixtures.h"
+#include "../publication/zip_fixture.h"
 #include "check.h"
 #include "page_checksum.h"
 #include "reader_inputs.h"
@@ -83,6 +84,100 @@ struct DocumentCacheProbe
 } // namespace kobalt
 
 namespace {
+void standaloneBooks()
+{
+    using namespace kobalt;
+    QTemporaryDir directory;
+    require(directory.isValid(), "Create document cache");
+    for (const QString &name : { QString("reading.fb2"), QString("reading.FB2.Zip"),
+                                 QString("reading.txt"), QString("short.txt") }) {
+        const bool fb2 = name.contains(".fb2", Qt::CaseInsensitive);
+        const bool shortText = name == "short.txt";
+        const BookRequest request{ directory.filePath(name) };
+        const auto *provider = BookProviders::builtIn().resolve(request);
+        require(provider, "Resolve standalone book");
+        QByteArray text = fb2
+                ? "<FictionBook><description><title-info><author><first-name>Іван</first-name>"
+                  "<last-name>Франко</last-name></author><book-title>Ліс</book-title><lang>uk</lang>"
+                  "<annotation><p> </p></annotation></title-info></description>"
+                  "<body><title><p/></title><section><title><p>Початок</p></title>"
+                        + QByteArray("<p>Їжак і ґанок. В лесу растёт ёлка.</p>").repeated(800)
+                        + "</section><section><title><p>Кінець</p></title><p>Край.</p></section></body></FictionBook>"
+                : QByteArray("<html><body>Literal markup</body></html>\n\n")
+                        + QByteArray("Їжак і ґанок. В лесу растёт ёлка.\n\n").repeated(800);
+        // Cross Blaze's automatic swap threshold without adding pages to render.
+        if (fb2)
+            text.insert(text.indexOf("<body>"), "<!--" + QByteArray(1100 * 1024, 'x') + "-->");
+        if (name.endsWith(".Zip"))
+            text = test::zipFixture::zip({ { "Книга.fb2", text } }, {}, true);
+        if (shortText)
+            text = "Ї";
+        QFile file(request.path);
+        require(file.open(QIODevice::WriteOnly) && file.write(text) == text.size(), "Write book");
+        file.close();
+        QString position;
+        std::unique_ptr<DocumentCacheProbe> legacy;
+        for (int pass = 0; pass < (name == "reading.fb2" ? 3 : 2); ++pass) {
+            if (pass == 2)
+                legacy->rekey(directory.path());
+            BookInspection inspection;
+            QString error;
+            auto endpoint = provider->open(request, &inspection, &error);
+            require(bool(endpoint), qPrintable(error));
+            auto factory = endpoint->resources(std::make_shared<SourceLease>());
+            const auto &publication = inspection.publication;
+            auto resources = factory(publication.sizes(), {}, {});
+            EngineDocument document(test::readerFonts());
+            document.setDocumentCache(directory.path(), publication.fingerprint(), provider->id,
+                                      inspection.size);
+            require(document.openResources(resources, publication.sizes(), QSize(600, 800),
+                                           { { "position", position } }, &error),
+                    qPrintable(error));
+            if (shortText) {
+                while (!document.prepareSearch()) { }
+                require(document.pages() == 1 && !document.searchText("Ї", {}, 5).hits.isEmpty(),
+                        "Short Cyrillic note");
+                break;
+            }
+            require(document.pages() > 1, "Standalone book did not paginate");
+            require(document.title() == (fb2 ? "Ліс" : "reading"),
+                    qPrintable("Wrong title: " + document.title()));
+            if (fb2) {
+                require(document.author().contains("Франко"), "Missing FB2 author");
+                require(document.chapters().size() == 2
+                                && document.chapters().last().title == "Кінець",
+                        "FB2 section titles did not reach Contents");
+            }
+            while (!document.prepareSearch()) { }
+            if (fb2)
+                require(!document.searchPage("Початок", 0).hits.isEmpty(),
+                        "Empty annotation or title inserted a blank first page");
+            require(!document.searchText("ґанок", {}, 5).hits.isEmpty(), "Missing Ukrainian text");
+            require(!document.searchText("ёлка", {}, 5).hits.isEmpty(), "Missing Russian text");
+            if (!fb2)
+                require(!document.searchText("<html>", {}, 5).hits.isEmpty(),
+                        "Interpreted TXT as HTML");
+            if (pass > 0) {
+                require(document.openedFromCache() == (pass == 1),
+                        qPrintable("Unexpected document cache result for " + name));
+                // Format 2 lacked the marks that suppress empty opening pages.
+                if (pass == 1 && name == "reading.fb2")
+                    legacy = std::make_unique<DocumentCacheProbe>(document, 2);
+                require(document.page() > 0, "Lost standalone position");
+            } else {
+                position = document.pageStart(document.pages() / 2);
+                require(document.goTo(position) && document.page() > 0,
+                        "Navigate in standalone book");
+                require(document.saveDocumentCache(), "Write standalone cache");
+                EngineDocument preview(test::readerFonts());
+                require(preview.openPreview(document, QSize(800, 600), &error, {}),
+                        qPrintable(error));
+                require(preview.page() > 0, "Standalone preview lost its passage");
+            }
+        }
+    }
+}
+
 void markdownDocuments()
 {
     using namespace kobalt;
@@ -852,6 +947,7 @@ int main(int argc, char **argv)
     nodeSaveYields();
     wholeBookBuild(bytes, false);
     wholeBookBuild(bytes, true);
+    standaloneBooks();
     markdownDocuments();
     {
         // A book saved to the document cache opens without parsing. It must

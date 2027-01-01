@@ -2,6 +2,7 @@
 
 #include "fixture.h"
 #include "composition.h"
+#include "support/strings.h"
 #include "app/library/book_pages.h"
 #include "ui/controls/rows/list_row.h"
 #include "ui/controls/text_field.h"
@@ -438,6 +439,10 @@ void DesktopTests::libraryRemoveBook()
     QVERIFY(library.firstBook(true));
     QVERIFY(library.press("libraryBookMenuRemove"));
     QTRY_VERIFY(library.visible("libraryRemoveCancel"));
+    // The same confirmation is shown for TXT, FB2 and other single books.
+    for (const auto &message : { strings::get("library.remove_single_book_description"),
+                                 strings::get("library.remove_copy_description") })
+        QVERIFY(!message.contains("EPUB", Qt::CaseInsensitive));
     QVERIFY(library.press("libraryRemoveCancel"));
     QTRY_VERIFY(!library.visible("libraryRemoveCancel"));
     QCOMPARE(removed.count(), 0);
@@ -620,7 +625,7 @@ void DesktopTests::libraryFolderRescan()
     }
 }
 
-// Only a single local EPUB can enter the drop target and open from the Library.
+// Only a single local book can enter the drop target and open from the Library.
 void DesktopTests::libraryDrop()
 {
     Fixture fixture;
@@ -643,8 +648,8 @@ void DesktopTests::libraryDrop()
     QVERIFY(fixture.window.acceptDrops());
     QVERIFY(!enter({ url, QUrl::fromLocalFile(book) }));
     QVERIFY(!enter({ QUrl("https://fixture.invalid/book.epub") }));
-    QVERIFY(!enter({ QUrl::fromLocalFile(path + ".txt") }));
-    for (const auto *suffix : { ".Md", ".MARKDOWN", ".epub3" })
+    QVERIFY(!enter({ QUrl::fromLocalFile(path + ".zip") }));
+    for (const auto *suffix : { ".Md", ".MARKDOWN", ".txt", ".fb2", ".FB2.Zip", ".epub3" })
         QVERIFY(enter({ QUrl::fromLocalFile(path + suffix) }));
     QCOMPARE(opened.count(), 0);
     QVERIFY(enter({ url }));

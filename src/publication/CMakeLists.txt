@@ -1,7 +1,9 @@
 include(epub_raster.cmake)
 
 add_library(kobalt_publication STATIC
+    book_cover.cpp
     book_provider.cpp
+    fiction_book.cpp
     image_policy.cpp
     local_resources.cpp
     native_resources.cpp
@@ -9,6 +11,7 @@ add_library(kobalt_publication STATIC
     publication.cpp
     resource_cache.cpp
     resource_server.cpp
+    whole_book_memory.cpp
     xhtml_scan.cpp
     zip_resource.cpp
     zip_resource_file.cpp)

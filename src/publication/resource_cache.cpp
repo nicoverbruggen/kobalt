@@ -24,6 +24,7 @@ ResourceCache::ResourceCache(QStringList names, Loader loader,
 
 ResourceCache::ResourceCache(QStringList names, Access access)
     : format_(access.format),
+      document_(std::move(access.document)),
       names_(std::move(names)),
       searchNamesByBisection_(names_.size() >= 64
                               && std::is_sorted(names_.cbegin(), names_.cend())),
@@ -46,7 +47,8 @@ bool ResourceCache::contains(const QString &name) const
 std::shared_ptr<ResourceCache> ResourceCache::fresh() const
 {
     auto result = std::make_shared<ResourceCache>(
-            names_, Access{ loader_, cancelled_, transferStatistics_, imageProbe_, format_ });
+            names_,
+            Access{ loader_, cancelled_, transferStatistics_, imageProbe_, format_, document_ });
     result->checkedLoader_ = checkedLoader_;
     result->setProviderCachePolicy(providerCacheKey_, diskCacheAllowed_);
     result->imageLoader_ = imageLoader_;
@@ -58,7 +60,8 @@ std::shared_ptr<ResourceCache> ResourceCache::fresh() const
 bool ResourceCache::rebind(const ResourceCache &fresh)
 {
     // A retained document can still own a mapped disk cache after closing.
-    if (this == &fresh || format_ != fresh.format_ || providerCacheKey_ != fresh.providerCacheKey_
+    if (this == &fresh || format_ != fresh.format_ || document_ != fresh.document_
+        || providerCacheKey_ != fresh.providerCacheKey_
         || diskCacheAllowed_ != fresh.diskCacheAllowed_ || names_ != fresh.names_
         || !fresh.error_.isEmpty() || (fresh.cancelled_ && fresh.cancelled_()))
         return false;
@@ -70,6 +73,7 @@ bool ResourceCache::rebind(const ResourceCache &fresh)
     }
     releaseBytes();
     imageSizes_.clear();
+    document_ = fresh.document_;
     loader_ = fresh.loader_;
     checkedLoader_ = fresh.checkedLoader_;
     cancelled_ = fresh.cancelled_;
@@ -467,6 +471,19 @@ ResourceCache::Entry *ResourceCache::ensure(const QString &name, qint64 limit, Q
     }
     if (failedImages_.contains(name))
         return nullptr;
+    // A standalone stream already owns the complete document. Its size
+    // follows the whole-book budget, independent of the EPUB member cache.
+    if (!document_.isNull()) {
+        if (names_.size() != 1 || names_.first() != name)
+            return nullptr;
+        if (document_.size() > limit) {
+            error_ = strings::get("error.resource_exceeds_inspection_limit");
+            failure_ = Failure::Limit;
+            return nullptr;
+        }
+        documentEntry_.size = document_.size();
+        return &documentEntry_;
+    }
     limit = qBound(qint64(0), limit, budgetBytes);
     auto found = entries_.find(name);
     if (found != entries_.end()) {
@@ -625,6 +642,8 @@ QByteArray ResourceCache::readBounded(const QString &name, qint64 limit, ReadBat
     auto *entry = ensure(name, limit, nullptr, &request);
     if (!entry)
         return {};
+    if (entry == &documentEntry_)
+        return document_;
     QByteArray bytes(entry->size, Qt::Uninitialized);
     if (read(name, 0, bytes.data(), bytes.size()) != bytes.size())
         return {};
@@ -657,6 +676,11 @@ qint64 ResourceCache::read(const QString &name, qint64 offset, void *buffer, qin
     if (!entry || offset > entry->size)
         return -1;
     const auto length = qMin(count, entry->size - offset);
+    if (entry == &documentEntry_) {
+        if (length)
+            std::memcpy(buffer, document_.constData() + offset, size_t(length));
+        return length;
+    }
     auto *output = static_cast<char *>(buffer);
     for (qint64 copied = 0; copied < length;) {
         if (cancelled_ && cancelled_())

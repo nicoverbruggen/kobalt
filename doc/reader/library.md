@@ -100,6 +100,14 @@ The reader checks the selected book again before closing. If it is unavailable o
 
 - On Android, the Qt window and activity both use edge-to-edge layout. The activity reports its surface bounds and visible system-bar and cutout insets together. The Library reserves this space on cold launch as well as after closing a book. Showing or hiding the bars updates the content area even when the screen dimensions stay the same.
 
+## FictionBook and plain text
+
+Open `.fb2`, `.fb2.zip` and UTF-8 `.txt` books from Kobalt Library. Extensions are case-insensitive. A compressed book must contain exactly one FB2 file. Kobalt reads that file in memory and leaves the archive intact. Ordinary `.zip` files are skipped.
+
+FictionBook supports UTF-8 and XML that declares Windows-1251. The Library uses the embedded title, authors, series and cover when available. Section titles appear in Contents. The Library uses the filename for plain text and for books without a title.
+
+The size that fits depends on available memory. Kobalt checks the uncompressed document, including embedded images and any conversion to UTF-8. If memory is low, free some memory and rescan the folder. Kobalt saves reading positions and annotations in its own profile. These formats use the same whole-book layout as Markdown.
+
 ## Markdown
 
 On Kobo, Tolino, PocketBook, Kindle, Android and desktop, open UTF-8 files with a `.md` or `.markdown` extension from Kobalt Library. Letter case does not matter. The Library uses the file name as the title. Blaze reads the document in memory and builds the table of contents from its headings. Android copies individual imports to private storage. Kobalt does not create an EPUB or register Markdown files with the device library.

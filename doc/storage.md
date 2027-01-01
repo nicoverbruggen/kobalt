@@ -30,7 +30,7 @@ Kobalt keeps saved reading data apart from disposable caches. Storage formats ha
 | Legacy JSON book state | `schema: 1` |
 | Legacy JSON bookmarks and highlights | `version: 1` |
 
-Cache versions change independently. See `cmake/cache-policy.cmake` for the rendering policy and [Disposable caches](storage/caches.md#compatibility-keys) for the EPUB and Markdown parser formats.
+Cache versions change independently. See `cmake/cache-policy.cmake` for the rendering policy and [Disposable caches](storage/caches.md#compatibility-keys) for the book parser formats.
 
 ### Battery history
 

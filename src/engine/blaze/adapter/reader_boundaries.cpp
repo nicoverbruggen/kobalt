@@ -628,7 +628,7 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
 bool EngineDocument::mainTextScanPending() const
 {
     return deferOpeningScans && mainTextMarks.isEmpty() && source_ && !source_->parent
-            && !source_->container.isNull() && !source_->markdown() && partOfBook()
+            && !source_->container.isNull() && !source_->singleDocument() && partOfBook()
             && source_->boundaries.status == ReaderSource::Boundaries::Unchecked;
 }
 
@@ -660,7 +660,7 @@ static int hintVersion(const EngineDocument &book)
 
 void EngineDocument::restoreMainTextHints(const QJsonObject &record)
 {
-    if (cacheFingerprint_.isEmpty() || source_->markdown()
+    if (cacheFingerprint_.isEmpty() || source_->singleDocument()
         || record.value("fingerprint").toString().toLatin1() != cacheFingerprint_
         || record.value("spine_items").toInt(-1) != spineItemCount_
         || record.value("version").toInt() != hintVersion(*this))
@@ -808,7 +808,7 @@ QPair<QString, QString> EngineDocument::mainTextHints(bool forFrame) const
         if (engineCancellationRequested())
             return {};
         if (index.status == ReaderSource::Boundaries::Complete && !cacheFingerprint_.isEmpty()
-            && !source_->markdown()) {
+            && !source_->singleDocument()) {
             // An empty pair is a complete result too. Preserve source order
             // when the main text starts and ends inside one spine item.
             const auto order = [&](const QString &position) {

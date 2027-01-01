@@ -1,5 +1,10 @@
 #include "book_provider.h"
+#include "support/document_title.h"
 #include "local_resources.h"
+#include "fiction_book.h"
+#include "whole_book_memory.h"
+#include "zip_resource.h"
+#include <limits>
 #include "support/strings.h"
 #include <QBuffer>
 #include <QFile>
@@ -7,6 +12,12 @@
 #include <utility>
 
 namespace kobalt {
+QString bookSuffix(const QString &path)
+{
+    return path.endsWith(".fb2.zip", Qt::CaseInsensitive) ? path.right(7)
+                                                          : QFileInfo(path).suffix();
+}
+
 namespace {
 bool supportsEpub(const BookRequest &request)
 {
@@ -20,18 +31,53 @@ std::unique_ptr<native::PublicationEndpoint> openEpub(const BookRequest &request
     return native::openLocalPublication(request.path, error, inspection);
 }
 
-// Blaze's Markdown importer holds the text and the generated markup in memory.
-// Enforce its input limit before allocating either buffer.
-QByteArray readMarkdown(QIODevice &file)
+using Format = ResourceCache::Format;
+
+QByteArray readDocument(QIODevice &file, const QString &name, Format format,
+                        BookPreview *preview = nullptr, QSize maxCover = {})
 {
-    constexpr int limit = maxTextDocumentBytes;
-    const auto size = file.size();
-    if (size > limit)
+    const qint64 limit = format == Format::Markdown ? maxTextDocumentBytes : documentByteBudget();
+    const auto deferred = [preview, format] {
+        if (preview && format != Format::Markdown)
+            preview->result = BookPreview::Result::Deferred;
+        return QByteArray();
+    };
+    QByteArray text;
+    if (format == Format::FictionBook && name.endsWith(".fb2.zip", Qt::CaseInsensitive)) {
+        ZipResource stream;
+        // Opening validates the directory and local header without inflating.
+        if (!stream.openUnique(file, ".fb2", std::numeric_limits<qint64>::max()))
+            return {};
+        if (stream.size() > limit)
+            return deferred();
+        while (stream.valid() && !stream.finished())
+            text += stream.next();
+        if (!stream.valid() || text.size() != stream.size())
+            return {};
+    } else {
+        const auto size = file.size();
+        if (size > limit)
+            return deferred();
+        if (file.isSequential() || size < 0) {
+            while (!file.atEnd()) {
+                const auto block =
+                        file.read(qMin(ResourceCache::blockBytes, limit + 1 - text.size()));
+                if (block.isEmpty())
+                    return {};
+                text += block;
+                if (text.size() > limit)
+                    return deferred();
+            }
+        } else {
+            text = file.read(size);
+            if (!file.atEnd() || text.size() != size)
+                return {};
+        }
+    }
+    if (text.isEmpty())
         return {};
-    auto text = file.read(file.isSequential() || size < 0 ? limit + 1 : size);
-    if (text.isEmpty() || text.size() > limit || !file.atEnd()
-        || (!file.isSequential() && size >= 0 && text.size() != size))
-        return {};
+    if (format == Format::FictionBook)
+        return inspectFictionBook(std::move(text), limit, preview, maxCover);
     if (text.startsWith("\xef\xbb\xbf"))
         text.remove(0, 3);
     for (const auto byte : text) {
@@ -44,24 +90,25 @@ QByteArray readMarkdown(QIODevice &file)
     return text;
 }
 
-BookPreview markdownPreview(QIODevice &file, const QString &name, QSize)
+BookPreview documentPreview(QIODevice &file, const QString &name, QSize maxCover,
+                            ResourceCache::Format format)
 {
     BookPreview preview;
-    const auto text = readMarkdown(file);
-    if (!text.isEmpty()) {
-        const QFileInfo info(name);
-        preview.result = BookPreview::Result::Ok;
-        preview.title = info.completeBaseName();
-        preview.fingerprint = Publication::document(info.fileName(), text).fingerprint();
-    }
+    const auto text = readDocument(file, name, format, &preview, maxCover);
+    if (text.isEmpty())
+        return preview.result == BookPreview::Result::Deferred ? preview : BookPreview{};
+    preview.result = BookPreview::Result::Ok;
+    if (preview.title.isEmpty())
+        preview.title = documentTitle(name);
+    preview.fingerprint = Publication::document(QFileInfo(name).fileName(), text).fingerprint();
     return preview;
 }
 
-class MarkdownDocument final : public native::PublicationEndpoint
+class StandaloneDocument final : public native::PublicationEndpoint
 {
 public:
-    MarkdownDocument(QString name, QByteArray bytes)
-        : name_(std::move(name)), bytes_(std::move(bytes))
+    StandaloneDocument(QString name, QByteArray bytes, ResourceCache::Format format)
+        : name_(std::move(name)), bytes_(std::move(bytes)), format_(format)
     {
     }
 
@@ -71,18 +118,15 @@ public:
 
     ResourceFactory resources(std::shared_ptr<SourceLease> lease) const override
     {
-        // Only the inspected document is visible. A Markdown link or image
+        // Only the inspected document is visible. A link or image
         // cannot ask the host to fetch a URL or open a neighbouring file.
-        return [name = name_, bytes = bytes_,
+        return [name = name_, bytes = bytes_, format = format_,
                 lease = std::move(lease)](const QMap<QString, qint64> &, const QString &,
                                           std::shared_ptr<std::atomic_bool>) {
             ResourceCache::Access access;
-            access.format = ResourceCache::Format::Markdown;
+            access.format = format;
             access.cancelled = [lease] { return !lease || lease->revoked(); };
-            access.loader = [name, bytes](const QString &key, const ResourceCache::Sink &sink,
-                                          QString *) {
-                return key == name && sink(bytes.constData(), bytes.size());
-            };
+            access.document = bytes;
             return std::make_shared<ResourceCache>(QStringList{ name }, std::move(access));
         };
     }
@@ -90,27 +134,24 @@ public:
 private:
     QString name_;
     QByteArray bytes_;
+    ResourceCache::Format format_;
 };
 
-std::unique_ptr<native::PublicationEndpoint>
-openMarkdown(const BookRequest &request, BookInspection *inspection, QString *error)
-{
-    return openTextDocument(request, inspection, error, {});
-}
-} // namespace
-
-std::unique_ptr<native::PublicationEndpoint> openTextDocument(const BookRequest &request,
-                                                              BookInspection *inspection,
-                                                              QString *error,
-                                                              const DocumentConverter &convert)
+std::unique_ptr<native::PublicationEndpoint> openDocument(const BookRequest &request,
+                                                          BookInspection *inspection,
+                                                          QString *error, Format format,
+                                                          const DocumentConverter &convert = {})
 {
     QFile file(request.path);
     const QFileInfo info(file);
-    auto text = file.open(QIODevice::ReadOnly) ? readMarkdown(file) : QByteArray();
+    QByteArray text;
+    if (file.open(QIODevice::ReadOnly))
+        text = readDocument(file, request.path, format);
     if (!text.isEmpty() && convert) {
         auto output = convert(text);
         QBuffer buffer(&output);
-        text = buffer.open(QIODevice::ReadOnly) ? readMarkdown(buffer) : QByteArray();
+        text = buffer.open(QIODevice::ReadOnly) ? readDocument(buffer, {}, Format::Markdown)
+                                                : QByteArray();
     }
     if (text.isEmpty()) {
         if (error)
@@ -124,19 +165,39 @@ std::unique_ptr<native::PublicationEndpoint> openTextDocument(const BookRequest 
         inspection->size = info.size();
         inspection->publication = Publication::document(info.fileName(), text);
     }
-    return std::make_unique<MarkdownDocument>(info.fileName(), std::move(text));
+    return std::make_unique<StandaloneDocument>(info.fileName(), std::move(text), format);
+}
+
+BookProvider documentProvider(const QByteArray &id, const QStringList &extensions, Format format)
+{
+    return { id,
+             BookAccess::Local,
+             {},
+             [format](const BookRequest &request, BookInspection *inspection, QString *error) {
+                 return openDocument(request, inspection, error, format);
+             },
+             extensions,
+             [format](QIODevice &file, const QString &name, QSize size) {
+                 return documentPreview(file, name, size, format);
+             },
+             BookProvider::Input::Document };
+}
+} // namespace
+
+std::unique_ptr<native::PublicationEndpoint> openTextDocument(const BookRequest &request,
+                                                              BookInspection *inspection,
+                                                              QString *error,
+                                                              const DocumentConverter &convert)
+{
+    return openDocument(request, inspection, error, Format::Markdown, convert);
 }
 
 BookProviders::BookProviders()
 {
     add({ "epub", BookAccess::Local, supportsEpub, openEpub, { "epub", "epub3" } });
-    add({ "markdown",
-          BookAccess::Local,
-          {},
-          openMarkdown,
-          { "md", "markdown" },
-          markdownPreview,
-          BookProvider::Input::Document });
+    add(documentProvider("markdown", { "md", "markdown" }, Format::Markdown));
+    add(documentProvider("fb2", { "fb2", "fb2.zip" }, Format::FictionBook));
+    add(documentProvider("txt", { "txt" }, Format::PlainText));
 }
 
 const BookProviders &BookProviders::builtIn()
@@ -187,11 +248,12 @@ QStringList BookProviders::extensions() const
 
 const BookProvider *BookProviders::resolve(const BookRequest &request) const
 {
+    const auto suffix = bookSuffix(request.path);
     for (const auto &provider : providers) {
         if (provider.access != request.access)
             continue;
         if (request.mediaType.isEmpty() && !provider.extensions.isEmpty()) {
-            if (provider.extensions.contains(QFileInfo(request.path).suffix(), Qt::CaseInsensitive))
+            if (provider.extensions.contains(suffix, Qt::CaseInsensitive))
                 return &provider;
         } else if (provider.supports && provider.supports(request)) {
             return &provider;

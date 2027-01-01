@@ -262,7 +262,25 @@ struct Frame
 };
 } // namespace
 
-void markBodyAlignment(ldomDocument *document)
+// Some FB2 exporters emit a title or annotation containing only empty
+// paragraphs. Its margins and forced break can consume an entire first page.
+// Keep the original nodes for positions and preserve images and intentional gaps.
+static bool emptyFictionBookBlock(ldomNode *node)
+{
+    for (int i = 0; i < node->getChildCount(); ++i) {
+        auto *child = node->getChildNode(i);
+        if (child->isText()) {
+            if (!child->getText().trim().empty())
+                return false;
+        } else if (!child->isElement() || child->getNodeId() != el_p
+                   || !emptyFictionBookBlock(child)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void markBodyAlignment(ldomDocument *document, bool fictionBook)
 {
     if (!document || !document->getRootNode())
         return;
@@ -298,6 +316,10 @@ void markBodyAlignment(ldomDocument *document)
         auto *node = frame.node;
         if (!frame.child && node->isElement()) {
             const auto tag = node->getNodeId();
+            if (fictionBook && (tag == el_title || tag == el_annotation)
+                && emptyFictionBookBlock(node))
+                node->setAttributeValue(0, document->getAttrNameIndex("data-kobalt-empty-fb2"),
+                                        U"1");
             frame.paragraph = tag == el_p;
             // A bare paragraph has no heading, scene or note attributes.
             // Its inherited style and TOC target can still affect alignment.

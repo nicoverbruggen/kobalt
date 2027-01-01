@@ -51,6 +51,8 @@ public:
     // Each stream still validates its local header, bounds and payload CRC.
     bool open(QIODevice &source, const QString &name, ZipResourceIndex &index,
               qint64 limit = 32 * 1024 * 1024);
+    // Select exactly one matching member without decoding legacy ZIP file names.
+    bool openUnique(QIODevice &source, const QByteArray &suffix, qint64 limit);
     QByteArray next();
     qint64 size() const;
     // The CRC-32 of the member in the archive directory. A stream that
@@ -60,6 +62,8 @@ public:
     bool finished() const;
 
 private:
+    bool openMember(QIODevice &source, const QByteArray &wanted, const ZipResourceIndex &index,
+                    qint64 limit);
     void clear();
     std::unique_ptr<QFile> ownedFile_;
     struct Data;

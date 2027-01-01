@@ -9,6 +9,7 @@
 #include "storage/profile_database.h"
 #include "storage/reader_storage.h"
 #include "support/diagnostics.h"
+#include "support/document_title.h"
 #include "support/main_thread.h"
 #include <QSqlQuery>
 #include <QSemaphore>
@@ -508,7 +509,8 @@ int main(int argc, char **argv)
         store.nativeRecentBooksChanged();
         require(store.indexRevision() != before, "A firmware Recent row survived a resume");
     }
-    for (const auto *suffix : { ".mD", ".Markdown", ".EPUB3", ".kepub.epub", ".epub" }) {
+    for (const auto *suffix :
+         { ".mD", ".Markdown", ".Txt", ".fb2", ".FB2.Zip", ".EPUB3", ".kepub.epub", ".epub" }) {
         Book entry;
         entry.name = QStringLiteral("Chapter.1") + suffix;
         require(entry.displayTitle() == "Chapter.1", "Strip the book suffix from fallback titles");
@@ -524,7 +526,20 @@ int main(int argc, char **argv)
         write(list, "- Apples\n- Pears");
         write(books + "/binary.md", QByteArray("x\0z", 3));
         write(books + "/.hidden.md", "ignored");
-        write(books + "/other.txt", "ignored");
+        write(books + "/other.txt", "Привіт");
+        write(books + "/book.fb2",
+              "<FictionBook><description><title-info><book-title>Ліс</book-title>"
+              "</title-info></description><body><section><p>Книга</p></section></body></FictionBook>");
+        const auto archive = books + "/nested/Book.2.FB2.zip";
+        require(kobalt::documentTitle(archive) == "Book.2"
+                        && kobalt::documentTitle(books + "/Book.2.txt") == "Book.2",
+                "The task title must omit the complete document extension");
+        const auto illustrated =
+                "<FictionBook xmlns:l='http://www.w3.org/1999/xlink'><description><title-info>"
+                "<coverpage><image l:href='#cover'/></coverpage></title-info></description>"
+                "<body><section><p>Книга</p></section></body><binary id='cover' content-type='image/png'>"
+                + png({ 32, 48 }).toBase64() + "</binary></FictionBook>";
+        write(archive, zip({ { "book.fb2", illustrated } }));
         Store store(root.filePath("profile"), std::make_shared<LocalSource>());
         require(store.addBook(note) && store.index().books.value(note).title == "A small note",
                 "Could not add a single Markdown document");
@@ -534,10 +549,14 @@ int main(int argc, char **argv)
         timer.start();
         while (store.scanning() && timer.elapsed() < 10000)
             QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
-        require(!store.scanning() && store.index().visibleCount() == 2
+        require(!store.scanning() && store.index().visibleCount() == 5
+                        && store.index().books.value(archive).title == "Book.2"
+                        && !store.index().books.value(archive).cover.isEmpty()
+                        && store.index().books.value(books + "/other.txt").title == "other"
+                        && store.index().books.value(books + "/book.fb2").title == "Ліс"
                         && store.index().books.value(list).title == "Groceries"
                         && store.index().books.value(list).cover.isEmpty(),
-                "A Library scan must list only the readable Markdown documents");
+                "A Library scan must list the readable standalone documents");
     }
 
     {
@@ -918,7 +937,7 @@ int main(int argc, char **argv)
         write(folder + "/one.epub", epub("One", "First Author", true));
         write(folder + "/sub/two.EPUB", epub("Two", "Second Author", false));
         write(folder + "/.hidden/three.epub", epub("Three", "", true));
-        write(folder + "/notes.txt", "x");
+        write(folder + "/notes.log", "x");
         write(folder + "/broken.epub", "x");
         LocalSource local;
         QVector<Entry> files;

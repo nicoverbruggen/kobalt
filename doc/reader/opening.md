@@ -157,7 +157,7 @@ On Kobo, [installation validation](kobo-ota.md#first-boot-and-recovery) must fin
   - The cache holds at most 128 MiB and removes the oldest books first. With less than 256 MiB free on user storage, books open and close without it.
   - A failed write to the cache leaves that entry unused and does not interrupt reading.
 
-- Kobalt uses the built-in EPUB provider for ordinary EPUB and KEPUB files. The Library also opens [Markdown files](library.md#markdown) directly. On PocketBook, Home and Open with still use only the EPUB and EPUB3 associations.
+- Kobalt uses the built-in EPUB provider for ordinary EPUB and KEPUB files. The Library also opens [FictionBook, plain text](library.md#fictionbook-and-plain-text) and [Markdown files](library.md#markdown) directly. On PocketBook, Home and Open with still use only the EPUB and EPUB3 associations.
 - Kobalt checks which providers are eligible before it asks them to match the path, book ID and media type. The first match wins. If the selected provider fails to open a book, Kobalt reports the opening failure without trying another provider. If no provider matches, Nickel handles books opened from My Books. The file reader reports an unsupported format.
 
 - Protected-book routing checks Adobe and LCP flags, Kobo key-record presence, and Tolino protection metadata on both firmware brands.

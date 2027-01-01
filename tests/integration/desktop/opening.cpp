@@ -285,27 +285,46 @@ void DesktopTests::readerInspection()
     QCOMPARE(inspections.load(), attempts + 3);
     QCOMPARE(onGui.load(), 0);
     failed.clear();
-    for (bool shortNote : { false, true }) {
+    for (const QString &suffix : { QString(".Md"), QString(".markdown"), QString(".txt"),
+                                   QString(".fb2"), QString(".FB2.Zip") }) {
+        const bool shortNote = suffix == ".markdown";
+        const bool fiction = suffix.startsWith(".fb2", Qt::CaseInsensitive);
+        const auto expectedTitle = suffix == ".fb2" ? QString("Книга") : QString("Morning");
         controller.close();
         QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
         opened.clear();
         // Android stores imports and folder copies under hashed names.
         controller.setOpeningResources(
-                [](OpenRequest &request) { request.syncFilename = QStringLiteral("Morning.md"); });
-        QFile note(directory.filePath(shortNote ? "short.markdown" : "c0ffee.Md"));
-        QVERIFY(note.open(QIODevice::WriteOnly));
-        const auto text = shortNote
+                [suffix](OpenRequest &request) { request.syncFilename = "Morning" + suffix; });
+        QFile note(directory.filePath("c0ffee" + suffix));
+        QByteArray text = shortNote
                 ? QByteArray("# Hi\n\nA note.")
                 : "# Hello\n\n" + QByteArray("One **short** paragraph.\n\n").repeated(100);
-        QCOMPARE(note.write(text), text.size());
-        note.close();
+        if (fiction) {
+            const QByteArray title = suffix == ".fb2" ? "<book-title>Книга</book-title>" : "";
+            text = "<FictionBook><description><title-info>" + title
+                    + "</title-info></description><body><section>"
+                    + QByteArray("<p>Їжак і ґанок. В лесу растёт ёлка.</p>").repeated(100)
+                    + "</section></body></FictionBook>";
+        }
+        if (suffix == ".FB2.Zip") {
+            QFile member(directory.filePath("book.fb2"));
+            QVERIFY(member.open(QIODevice::WriteOnly));
+            QCOMPARE(member.write(text), text.size());
+            member.close();
+            QVERIFY(test::runZip(directory.path(), { "-q", note.fileName(), "book.fb2" }));
+        } else {
+            QVERIFY(note.open(QIODevice::WriteOnly));
+            QCOMPARE(note.write(text), text.size());
+            note.close();
+        }
         controller.open(note.fileName(), size);
         QTRY_VERIFY_WITH_TIMEOUT(opened.count() == 1 || !failed.isEmpty(), 5000);
         if (!failed.isEmpty())
             QFAIL(qPrintable(failed.first().first().toString()));
         QTRY_VERIFY(controller.window()->canReload());
         QTRY_COMPARE(controller.lastBook().value("path").toString(), note.fileName());
-        QCOMPARE(controller.lastBook().value("title").toString(), "Morning");
+        QCOMPARE(controller.lastBook().value("title").toString(), expectedTitle);
         QVERIFY(controller.reload(size));
         if (shortNote) {
             // A one-page note is on its last page. Answer the usual finish
@@ -321,8 +340,8 @@ void DesktopTests::readerInspection()
             QFAIL(qPrintable(failed.first().first().toString()));
         QTRY_VERIFY(controller.window()->canReload());
         QVERIFY(!controller.window()->findChild<QWidget *>("finishBook"));
-        QCOMPARE(controller.lastBook().value("title").toString(), "Morning");
-        QCOMPARE(inspections.load(), attempts + 3); // No ZIP inspection on either opening.
+        QCOMPARE(controller.lastBook().value("title").toString(), expectedTitle);
+        QCOMPARE(inspections.load(), attempts + 3); // No EPUB inspection on either opening.
     }
 }
 

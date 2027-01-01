@@ -1,4 +1,5 @@
 #include "library_store.h"
+#include "support/document_title.h"
 #include "support/qt_compat.h"
 #include "book_metadata.h"
 #include "support/diagnostics.h"
@@ -433,9 +434,8 @@ bool Store::addBook(const QString &path, const QString &sourceName)
         return false;
     // A private copy can have a hashed name. Keep the source title without
     // changing which provider opens the copy.
-    const QFileInfo original(sourceName);
-    const auto title = original.completeBaseName();
-    const auto name = title.isEmpty() ? info.fileName() : title + '.' + info.suffix();
+    const auto title = documentTitle(sourceName);
+    const auto name = title.isEmpty() ? info.fileName() : title + '.' + bookSuffix(path);
     const auto metadata = readBookMetadata(file, name);
     if (metadata.result != BookMetadata::Result::Ok)
         return false;

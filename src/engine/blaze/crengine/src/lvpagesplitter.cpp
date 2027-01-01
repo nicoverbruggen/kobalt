@@ -125,6 +125,8 @@ void LVRendPageContext::addLink( lString32 id, int pos )
     if ( lines.empty() )
         return;
     LVFootNoteRef note = getOrCreateFootNote( id, false, false ); // not yet actual
+    if (!note->referenceMode)
+        note->referenceMode = lines.last()->writing_mode;
     lines.last()->addLink(note.get(), pos);
 }
 

@@ -117,6 +117,11 @@ int mainWritingMode(ldomNode *enode)
 // only when the DOM has no local answer.
 int resolveEffectiveDrawWritingMode(ldomNode *enode, LVDrawBuf &drawbuf)
 {
+    if (enode && enode->isElement()) {
+        RenderRectAccessor fmt(enode);
+        if (int note_mode = fmt.getNoteWritingMode())
+            return note_mode;
+    }
     int writing_mode = resolveEffectiveWritingMode(enode);
     if (writing_mode != css_wm_inherit)
         return writing_mode;

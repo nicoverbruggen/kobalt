@@ -4778,7 +4778,9 @@ void renderFinalBlock( ldomNode * enode, LFormattedText * txform, RenderRectAcce
             // Even if an inset is present on a single side, emit both pads so
             // BiDi treats them as balanced parentheses and cannot separate
             // either one from its inline content.
-            CSSLogical L((css_writing_mode_t)blaze::resolveEffectiveWritingMode(enode));
+            const int pad_mode = fmt && fmt->getNoteWritingMode() != css_wm_inherit
+                ? fmt->getNoteWritingMode() : blaze::resolveEffectiveWritingMode(enode);
+            CSSLogical L((css_writing_mode_t)pad_mode);
             int margin_start = lengthToPx( enode, style->margin[L.marIS()], width );
             int border_start = measureBorder(enode, L.brdIS());
             int padding_start = lengthToPx( enode, style->padding[L.padIS()], width );
@@ -8705,7 +8707,10 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
         return;
     }
 
-    if ( renderOrthogonalBox(flow, enode, x, container_width, flags) )
+    // Blaze: a paragraph inheriting the surrounding chapter's mode must not
+    // become a separate crossing box inside a note moved to its reference.
+    if ( !flow->getPageContext()->insideFootnote()
+            && renderOrthogonalBox(flow, enode, x, container_width, flags) )
         return;
 
     css_style_ref_t style = enode->getStyle();
@@ -8868,7 +8873,11 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
     // Most EPUB child blocks inherit writing-mode from <body>.  Use the
     // cascaded mode so their physical box properties are mapped to the same
     // logical axes as their text and decorations.
-    const int logical_mode = blaze::resolveEffectiveWritingMode(enode);
+    // Blaze: lay out an in-page note on the axes of its first reference,
+    // including its own block margins, borders and padding.
+    const int note_mode = flow->getPageContext()->insideFootnote() ? flow->getWritingMode()
+            : isFootNoteBody ? flow->getPageContext()->footnoteMode(footnoteIds) : 0;
+    const int logical_mode = note_mode ? note_mode : blaze::resolveEffectiveWritingMode(enode);
     CSSLogical L((css_writing_mode_t)(logical_mode == css_wm_inherit ? flow->getWritingMode() : logical_mode));
     int border_left = measureBorder(enode, L.brdIS());
     int border_right = measureBorder(enode, L.brdIE());
@@ -9753,7 +9762,8 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
     // crengine stores css_wm_inherit (0) for inheriting elements, so this only
     // fires on the few elements that explicitly set writing-mode.
     // A chapter without a declaration is horizontal, also in a vertical book.
-    const int block_writing_mode = enode->getNodeId() == el_DocFragment
+    // Blaze: lay out an in-page note on the axes of its first reference.
+    const int block_writing_mode = note_mode ? note_mode : enode->getNodeId() == el_DocFragment
             ? enode->getDocument()->koblazeChapterWritingMode(enode) : style->writing_mode;
     if ( (m == erm_block || m == erm_final || m == erm_table)
             && block_writing_mode != css_wm_inherit
@@ -9761,8 +9771,11 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
             && (css_wm_is_vertical(block_writing_mode) != flow->isVertical()
                 || (flow->isVertical() && block_writing_mode != flow->getWritingMode())) ) {
         flow->switchWritingMode( block_writing_mode );
-        break_before = RN_SPLIT_ALWAYS;
-        break_after = RN_SPLIT_ALWAYS;
+        // A note changes axes outside the surrounding text's page sequence.
+        if (!isFootNoteBody) {
+            break_before = RN_SPLIT_ALWAYS;
+            break_after = RN_SPLIT_ALWAYS;
+        }
     }
     // If we have a carried initial-letter still active, and we meet a block
     // with HasFirstLetter (which may or may not be an initial-letter), clear
@@ -9791,10 +9804,10 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
     // Store lang node index if it's an erm_final node (it's only needed for these,
     // as the starting lang for renderFinalBlock())
     if ( m == erm_final ) {
-        if ( has_lang_attribute )
-            fmt.setLangNodeIndex( enode->getDataIndex() );
-        else
-            fmt.setLangNodeIndex( flow->getLangNodeIndex() );
+        fmt.setLangNodeIndex( has_lang_attribute ? enode->getDataIndex() : flow->getLangNodeIndex(),
+                              note_mode );
+    } else if ( note_mode || fmt.getNoteWritingMode() ) {
+        fmt.setLangNodeIndex( fmt.getLangNodeIndex(), note_mode );
     }
     fmt.setX( x );
     fmt.setY( flow->getCurrentRelativeY() );
@@ -11288,7 +11301,7 @@ void DrawDocument( LVDrawBuf & drawbuf, ldomNode * enode, int x0, int y0, int dx
                     }
                     int list_marker_width;
                     renderListItemMarker( enode, list_marker_width, NULL, txform.get(), txt_flags);
-                    int marker_writing_mode = blaze::resolveEffectiveWritingMode(enode);
+                    int marker_writing_mode = blaze::resolveEffectiveDrawWritingMode(enode, drawbuf);
                     lvrend_record_list_marker_diag(
                         css_wm_is_vertical(marker_writing_mode));
                     /*
@@ -11511,7 +11524,7 @@ void DrawDocument( LVDrawBuf & drawbuf, ldomNode * enode, int x0, int y0, int dx
                     }
                     int list_marker_width;
                     renderListItemMarker( enode, list_marker_width, NULL, txform.get(), txt_flags);
-                    int marker_writing_mode = blaze::resolveEffectiveWritingMode(enode);
+                    int marker_writing_mode = blaze::resolveEffectiveDrawWritingMode(enode, drawbuf);
                     lvrend_record_list_marker_diag(
                         css_wm_is_vertical(marker_writing_mode));
                     /*

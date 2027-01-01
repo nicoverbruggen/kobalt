@@ -1182,21 +1182,94 @@ static void checkMixedBoxes()
                                "A page break inside a crossing block was ignored");
                    });
 
+    const auto checkNoteLink = [](EngineDocument &reader) {
+        const auto image = reader.image(0);
+        for (const auto &link : reader.pageLinks()) {
+            if (reader.linkDetails(link.source).label != QString::fromUtf8("返"))
+                continue;
+            require(!link.rectangles.isEmpty(), "Missing crossing note backlink geometry");
+            const auto rect = link.rectangles.first();
+            require(!ink(image.copy(rect)).isEmpty()
+                            && reader.annotationTokenAt(rect.center()).text
+                                    == QString::fromUtf8("返"),
+                    "Crossing note backlink missed its displayed character");
+            return;
+        }
+        require(false, "Missing crossing note backlink");
+    };
     // A footnote inside a crossing block goes to the page of its reference.
     render(
-            "<p>甲<a href='#n'>注</a></p><div class='v'><p>一二</p>"
-            "<aside id='n' style='-cr-hint:footnote-inpage'><p>三</p></aside><p>四</p></div><p>乙</p>",
+            "<p id='r'>甲<a href='#n'>注</a></p><div class='v'><p>一二</p>"
+            "<aside id='n' style='-cr-hint:footnote-inpage'><p>三山五嶽天地玄黃宇宙洪荒日月盈昃辰宿列張天地玄黃宇宙洪荒<a href='#r'>返</a></p></aside><p>四</p></div><p>乙</p>",
             "",
             [&](EngineDocument &reader) {
                 auto *pages = ReaderFootnoteProbe::view(reader).getPageList();
                 require((*pages)[0]->footnotes.length() == 1,
                         "A footnote in a crossing block became part of the text");
+                const auto page = reader.image(0);
+                const auto note =
+                        ink(page.copy(0, page.height() / 2, page.width(), page.height() / 2));
+                require(note.height() > 5 && note.width() > page.width() / 2,
+                        "Crossing footnote has no visible glyph");
+                checkNoteLink(reader);
+                require(pageOf(reader, "一") == pageOf(reader, "四"),
+                        "A note split the two surrounding paragraphs");
                 require(pageOf(reader, "一") >= 0 && pageOf(reader, "四") >= 0
                                 && pageOf(reader, "乙") >= 0,
                         "A crossing block with a footnote lost text");
             },
             "off", true);
 
+    for (const QByteArray mode : { "vertical-rl", "vertical-lr" }) {
+        const auto withNote = [&](const QByteArray &glyph) {
+            QImage page;
+            render(
+                    "<p id='r'>甲<a href='#n'>注</a></p><div class='h'><p>一二</p>"
+                    "<aside id='n' style='-cr-hint:footnote-inpage'><p>"
+                            + glyph + "<a href='#r'>返</a></p></aside><p>四</p></div><p>乙</p>",
+                    "body{writing-mode:" + mode + "}",
+                    [&](EngineDocument &reader) {
+                        page = reader.image(0);
+                        checkNoteLink(reader);
+                    },
+                    "off", true);
+            return page;
+        };
+        const QByteArray text = QByteArray("三山五嶽").repeated(8);
+        require(withNote(text + "甲") != withNote(text + "乙"),
+                "A crossing note failed to wrap on the vertical page of its reference");
+    }
+    // A styled crossing note must lay out and draw its border, padding and inline spans
+    // on the referencing page's axes.
+    render(
+            "<p id='r'>甲<a href='#n'>注</a></p><div class='v'><p>一二</p>"
+            "<aside id='n' style='-cr-hint:footnote-inpage;border:2px solid black;"
+            "padding:6px 12px'><p><span style='border:1px solid black;padding:2px 4px'>三</span>"
+            "山五嶽<a href='#r'>返</a></p></aside><p>四</p></div><p>乙</p>",
+            "",
+            [&](EngineDocument &reader) {
+                const auto page = reader.image(0);
+                const auto note =
+                        ink(page.copy(0, page.height() / 2, page.width(), page.height() / 2));
+                require(note.width() > page.width() * 3 / 4 && note.height() < page.height() / 4,
+                        "Styled crossing note border painted on the wrong axes");
+                checkNoteLink(reader);
+            },
+            "off", true);
+    render(
+            "<p id='r'>甲<a href='#n'>注</a></p><div class='h'><p>一二</p>"
+            "<aside id='n' style='-cr-hint:footnote-inpage;border:2px solid black;"
+            "padding:12px 6px'><p><span style='border:1px solid black;padding:4px 2px'>三</span>"
+            "山五嶽<a href='#r'>返</a></p></aside><p>四</p></div><p>乙</p>",
+            "body{writing-mode:vertical-rl}",
+            [&](EngineDocument &reader) {
+                const auto page = reader.image(0);
+                const auto note = ink(page.copy(0, 0, page.width() / 2, page.height()));
+                require(note.height() > page.height() * 3 / 4 && note.width() < page.width() / 3,
+                        "Styled vertical crossing note border painted on the wrong axes");
+                checkNoteLink(reader);
+            },
+            "off", true);
     render("<div id='lr' style='padding-block-start:48px;writing-mode:vertical-lr'><p>甲乙丙</p></div>",
            "body{writing-mode:vertical-rl}", [&](EngineDocument &reader) {
                auto *doc = ReaderFootnoteProbe::view(reader).getDocument();

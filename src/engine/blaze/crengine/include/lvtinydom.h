@@ -904,7 +904,8 @@ public:
     int  getListPropNodeIndex();
     void setListPropNodeIndex( int idx );
     int  getLangNodeIndex();
-    void setLangNodeIndex( int idx );
+    void setLangNodeIndex( int idx, int note_mode=css_wm_inherit );
+    int getNoteWritingMode() { if (_dirty) getLangNodeIndex(); return _note_mode; }
 
     unsigned short getFlags();
     void setFlags( unsigned short flags );

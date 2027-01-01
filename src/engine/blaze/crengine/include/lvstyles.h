@@ -507,8 +507,10 @@ protected:
 
     int _percent_height_base; // For erm_final nodes: height:NN% base (-1 if unavailable)
 
-    int _lang_node_idx;     // dataIndex of the upper node this erm_final block
+    int _lang_node_idx : 30;     // dataIndex of the upper node this erm_final block
                             // should get its lang= langage from
+    // Blaze: node indices use 28 bits. Keep note axes without enlarging every rectangle.
+    unsigned _note_mode : 2;
     int _listprop_node_idx; // dataIndex of the UL/OL node this erm_final block
                             // should get its marker from
 
@@ -536,7 +538,7 @@ public:
     , _usable_left_overflow(0), _usable_right_overflow(0)
     , _top_overflow(0), _bottom_overflow(0)
     , _percent_height_base(-1)
-    , _lang_node_idx(0)
+    , _lang_node_idx(0), _note_mode(0)
     , _listprop_node_idx(0)
     , _flags(0), _extra0(0)
     , _extra1(0), _extra2(0), _extra3(0), _extra4(0), _extra5(0)
@@ -553,6 +555,7 @@ public:
         _top_overflow = _bottom_overflow = 0;
         _percent_height_base = -1;
         _lang_node_idx = _listprop_node_idx = 0;
+        _note_mode = 0;
         _flags = _extra0 = 0;
         _extra1 = _extra2 = _extra3 = _extra4 = _extra5 = 0;
     }
@@ -564,7 +567,7 @@ public:
                 _usable_left_overflow==v._usable_left_overflow && _usable_right_overflow==v._usable_right_overflow &&
                 _top_overflow==v._top_overflow && _bottom_overflow==v._bottom_overflow &&
                 _percent_height_base==v._percent_height_base &&
-                _lang_node_idx==v._lang_node_idx && _listprop_node_idx==v._listprop_node_idx &&
+                _lang_node_idx==v._lang_node_idx && _note_mode==v._note_mode && _listprop_node_idx==v._listprop_node_idx &&
                 _flags==v._flags && _extra0==v._extra0 &&
                 _extra1==v._extra1 && _extra2==v._extra2 && _extra3==v._extra3 &&
                 _extra4==v._extra4 && _extra5==v._extra5
@@ -578,7 +581,7 @@ public:
                 _usable_left_overflow!=v._usable_left_overflow || _usable_right_overflow!=v._usable_right_overflow ||
                 _top_overflow!=v._top_overflow || _bottom_overflow!=v._bottom_overflow ||
                 _percent_height_base!=v._percent_height_base ||
-                _lang_node_idx!=v._lang_node_idx || _listprop_node_idx!=v._listprop_node_idx ||
+                _lang_node_idx!=v._lang_node_idx || _note_mode!=v._note_mode || _listprop_node_idx!=v._listprop_node_idx ||
                 _flags!=v._flags || _extra0!=v._extra0 ||
                 _extra1!=v._extra1 || _extra2!=v._extra2 || _extra3!=v._extra3 ||
                 _extra4!=v._extra4 || _extra5!=v._extra5

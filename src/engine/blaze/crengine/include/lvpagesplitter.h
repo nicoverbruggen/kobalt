@@ -374,6 +374,7 @@ class LVFootNote : public LVRefCounter {
     LVFootNote * actual_footnote; // when set, this LVFootNote is a proxy to this actual_footnote
     CompactArray<LVRendLineInfo*, 2, 4> lines;
 public:
+    int referenceMode = 0; // Blaze: first page that links to this note
     LVFootNote( lString32 noteId )
         : id(noteId), is_actual(false), actual_footnote(NULL)
     {
@@ -643,6 +644,15 @@ public:
 
     /// mark start of foot note
     void setSliceContinues(bool value) { sliceContinues = value; }
+    int footnoteMode(lString32Collection &ids) {
+        for (int i=0; i<ids.length(); ++i) {
+            LVFootNoteRef note = footNotes.get(ids.at(i));
+            if (!note.isNull() && note->referenceMode)
+                return note->referenceMode;
+        }
+        return 0;
+    }
+    bool insideFootnote() const { return curr_note != NULL; }
     void enterFootNote( lString32 id );
     void enterFootNote( lString32Collection & ids, bool appending );
 

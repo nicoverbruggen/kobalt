@@ -590,6 +590,7 @@ class LVRendPageContext
 
     void split();
     void collectJustificationLines();
+    bool sliceContinues = false;
     void balanceColumns(int available);
 public:
 
@@ -641,6 +642,7 @@ public:
     lString32Collection * getLinkIds() { return &link_ids; }
 
     /// mark start of foot note
+    void setSliceContinues(bool value) { sliceContinues = value; }
     void enterFootNote( lString32 id );
     void enterFootNote( lString32Collection & ids, bool appending );
 

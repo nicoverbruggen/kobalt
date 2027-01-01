@@ -6276,6 +6276,8 @@ bool ldomDocument::render( LVRendPageList * pages, LVDocViewCallback * callback,
         #endif
             gc();
             CRLog::trace("finalizing... fonts.length=%d", _fonts.length());
+            context.setSliceContinues(_koblazeSliceLast > 0 && !_koblazeSliceKeepAfter
+                                      && _koblazeSpineItemChars > _koblazeSliceLast);
             context.Finalize();
             _koblazeSliceHadStartMargin = context.koblazeHadSliceStartMargin();
             // Blaze: two forced page breaks with nothing between them give a

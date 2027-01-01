@@ -8868,7 +8868,8 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
     // Most EPUB child blocks inherit writing-mode from <body>.  Use the
     // cascaded mode so their physical box properties are mapped to the same
     // logical axes as their text and decorations.
-    CSSLogical L((css_writing_mode_t)blaze::resolveEffectiveWritingMode(enode));
+    const int logical_mode = blaze::resolveEffectiveWritingMode(enode);
+    CSSLogical L((css_writing_mode_t)(logical_mode == css_wm_inherit ? flow->getWritingMode() : logical_mode));
     int border_left = measureBorder(enode, L.brdIS());
     int border_right = measureBorder(enode, L.brdIE());
     int padding_left   = lengthToPx( enode, style->padding[L.padIS()], container_width ) + border_left + DEBUG_TREE_DRAW;
@@ -9196,7 +9197,7 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
         }
         // (We could do the same fot height if in %, but it looks like Firefox
         // just ignore floats height in %, so let's ignore them too.)
-        CSSLogical child_axes((css_writing_mode_t)blaze::resolveEffectiveWritingMode(child));
+        CSSLogical child_axes((css_writing_mode_t)flow->getWritingMode());
         if ( ! BLOCK_RENDERING(flags, ALLOW_HORIZONTAL_BLOCK_OVERFLOW) ) {
             // Simplest way to avoid a float overflowing its floatBox is to
             // ensure no negative margins
@@ -10174,19 +10175,6 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
                                 flex_alignment >= 0 && child_style->display == css_d_block ? flex_alignment : -1 );
                         if ( flow->getWritingMode() != fork_wm_before )
                             flow->switchWritingMode( fork_wm_before );
-                        if ( flow->isVertical() ) {
-                            RenderRectAccessor child_fmt(child);
-                            int child_inline_size = blaze::OrthogonalBox::is(child_fmt)
-                                    ? child_fmt.getHeight() : child_fmt.getWidth();
-                            if ( RENDER_RECT_HAS_FLAG(child_fmt, VERTICAL_USED_INLINE_SIZE_SET) ) {
-                                int used_inline_size = child_fmt.getVerticalUsedInlineSize();
-                                if ( used_inline_size > child_inline_size )
-                                    child_inline_size = used_inline_size;
-                            }
-                            int child_inline_end = child_fmt.getX() + child_inline_size;
-                            if ( child_inline_end > vertical_children_inline_end )
-                                vertical_children_inline_end = child_inline_end;
-                        }
                         // Vertical margins collapsing is mostly ensured in flow->pushVerticalMargin()
                         //
                         // Various notes about it:
@@ -10216,6 +10204,14 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
                         //     not collapse with the bottom margin of the parent block."
                         // Not sure about this one. Is this about empty elements ("top and
                         // bottom margins are adjoining" with each other)? Or something else?
+                    }
+                    // Blaze: floated children can also determine the used column length.
+                    if ( flow->isVertical() ) {
+                        RenderRectAccessor child_fmt(child);
+                        int size = blaze::OrthogonalBox::is(child_fmt) ? child_fmt.getHeight() : child_fmt.getWidth();
+                        if ( RENDER_RECT_HAS_FLAG(child_fmt, VERTICAL_USED_INLINE_SIZE_SET) )
+                            size = std::max(size, (int)child_fmt.getVerticalUsedInlineSize());
+                        vertical_children_inline_end = std::max(vertical_children_inline_end, child_fmt.getX() + size);
                     }
                 }
 
@@ -11929,7 +11925,7 @@ static void setNodeStyleWithMode( ldomNode * enode, css_style_ref_t parent_style
     // Blaze: logical margins and padding get their side while each rule is applied, by default
     // from the parent. Apply the rules again when the element turns out to have another direction.
     if ( own_writing_mode == css_wm_inherit && pstyle->writing_mode != css_wm_inherit
-            && css_wm_is_vertical(pstyle->writing_mode) != css_wm_is_vertical(parent_style->writing_mode) ) {
+            && pstyle->writing_mode != parent_style->writing_mode ) {
         clearPseudoElementStyles( pstyle );
         setNodeStyleWithMode( enode, parent_style, parent_font, docFragmentIdx, pstyle->writing_mode );
         return;

@@ -9,16 +9,18 @@
 
 namespace blaze {
 
-// Converts between the axes inside the box and the axes of its parent. Vertical
-// text progresses from right to left, so one axis is mirrored.
+// Converts between the axes inside the box and the axes of its parent. Only
+// right-to-left columns mirror an axis.
 struct OrthogonalBox
 {
     int x, y, width, height;
     bool vertical;
+    bool leftToRight;
 
     OrthogonalBox(ldomNode *node, RenderRectAccessor &fmt)
         : x(fmt.getX()), y(fmt.getY()), width(fmt.getWidth()), height(fmt.getHeight()),
-          vertical(css_wm_is_vertical(resolveEffectiveWritingMode(node))) {}
+          vertical(css_wm_is_vertical(resolveEffectiveWritingMode(node))),
+          leftToRight(resolveEffectiveWritingMode(vertical ? node : node->getParentNode()) == css_wm_vertical_lr) {}
 
     static bool is(RenderRectAccessor &fmt) { return RENDER_RECT_HAS_FLAG(fmt, ORTHOGONAL_BOX); }
 
@@ -28,11 +30,15 @@ struct OrthogonalBox
         // ends, so keep the glyph in the box.
         if (r.left < width && r.right > width)
             r.right = width;
+        if (leftToRight)
+            return lvRect(x + r.top, y + r.left, x + r.bottom, y + r.right);
         return vertical ? lvRect(x + height - r.bottom, y + r.left, x + height - r.top, y + r.right)
                         : lvRect(x + r.top, y + width - r.right, x + r.bottom, y + width - r.left);
     }
     lvPoint fromParent(const lvPoint &p) const
     {
+        if (leftToRight)
+            return lvPoint(p.y - y, p.x - x);
         return vertical ? lvPoint(p.y - y, height - 1 - (p.x - x))
                         : lvPoint(width - 1 - (p.y - y), p.x - x);
     }

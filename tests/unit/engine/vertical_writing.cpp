@@ -1197,6 +1197,17 @@ static void checkMixedBoxes()
             },
             "off", true);
 
+    render("<div id='lr' style='padding-block-start:48px;writing-mode:vertical-lr'><p>甲乙丙</p></div>",
+           "body{writing-mode:vertical-rl}", [&](EngineDocument &reader) {
+               auto *doc = ReaderFootnoteProbe::view(reader).getDocument();
+               auto *box = doc->getNodeById(doc->findAttrValueIndex(U"_doc_fragment_0_ lr"));
+               require(box && box->getStyle()->writing_mode == css_wm_vertical_lr,
+                       "Missing LR box");
+               const auto style = box->getStyle();
+               require(style->padding[0].value > 0 && !style->padding[1].value,
+                       "Logical padding followed the parent column direction");
+           });
+
     // Vertical cells with several columns of text stay inside their own cell, also when the
     // book asks for a table that is longer than the page.
     for (const auto *size : { "auto", "400px" })
@@ -1602,16 +1613,39 @@ int main(int argc, char **argv)
             require(found, "Missing vertical note backlink");
         }
     }
+    // Both chapters fit on one page each. In chapter mode each can be page 0
+    // of its own layout, so turn the page before reading the second image.
+    const auto chapterImages = [](EngineDocument &reader) {
+        const auto first = reader.image(reader.page());
+        require(reader.turnInWindow(1), "Cannot reach the second chapter");
+        const auto second = reader.image(reader.page());
+        require(!reader.turnInWindow(1), "The two chapters have more than two pages");
+        require(reader.turnInWindow(-1) && reader.image(reader.page()) == first,
+                "Returning to the first chapter changed its layout");
+        return qMakePair(first, second);
+    };
     {
         // The W3C writing-mode book switches column direction in consecutive chapters.
         QString error;
         const auto horizontal = data["h.xhtml"];
         data["h.xhtml"] = chapter("vertical-lr").replace("writing-mode:", "-epub-writing-mode:");
         EngineDocument reader(test::readerFonts());
+        setChapterModeOverride(1);
         require(open(reader, &error), qPrintable(error));
-        require(reader.pages() == 2 && ink(reader.image(0)).left() > 300
-                        && ink(reader.image(1)).right() < 300,
+        setChapterModeOverride(-1);
+        require(reader.partOfBook(), "Expected the first chapter to open on its own");
+        const auto images = chapterImages(reader);
+        const auto second = ink(images.second);
+        require(ink(images.first).left() > 300, "The first chapter did not start on the right");
+        require(!second.isEmpty() && second.right() < 300,
                 "The next chapter kept the previous vertical column direction");
+        require(reader.prepareFullDocument({}) == Engine::FullDocument::Ready,
+                "Cannot prepare the whole book");
+        reader.prepareFullDocumentTurn();
+        require(reader.setChapterMode(false, {}, {}) && !reader.partOfBook(),
+                "Cannot switch to the prepared whole book");
+        require(reader.pages() == 2 && chapterImages(reader) == images,
+                "Switching to the whole book changed a vertical chapter");
         data["h.xhtml"] = horizontal;
     }
     const auto checkLookup = [](EngineDocument &reader, const char *glyph) {
@@ -1669,8 +1703,7 @@ int main(int argc, char **argv)
     }
     EngineDocument model(test::readerFonts());
     require(open(model, &error), qPrintable(error));
-    require(model.pages() == 2, "Separate writing modes must occupy separate pages");
-    const auto v = model.image(0), h = model.image(1);
+    const auto [v, h] = chapterImages(model);
     const auto vb = ink(v), hb = ink(h);
     std::printf("vertical %d,%d %dx%d; horizontal %d,%d %dx%d\n", vb.x(), vb.y(), vb.width(),
                 vb.height(), hb.x(), hb.y(), hb.width(), hb.height());
@@ -1682,7 +1715,6 @@ int main(int argc, char **argv)
     require(hb.width() > hb.height() * 3, "Horizontal chapter inherited vertical layout");
     require(vb.center().x() > 300, "Vertical column must start on the right");
     require(model.state().value("page_progression_rtl").toBool(), "EPUB page progression was lost");
-    require(model.go(0), "Cannot return to the vertical chapter");
     bool selected = false;
     for (int y = vb.top(); y <= vb.bottom() && !selected; y += 4)
         for (int x = vb.left(); x <= vb.right() && !selected; x += 4) {

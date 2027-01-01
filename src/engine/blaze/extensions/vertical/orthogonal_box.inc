@@ -165,7 +165,8 @@ static int mainFlowColumnRoom( FlowState * flow, ldomNode * node, int container_
 {
     int room = flow->getPageHeight() - flow->getCurrentAbsoluteX();
     for ( ldomNode * n = node->getParentNode(); n && n->isElement(); n = n->getParentNode() ) {
-        CSSLogical sides((css_writing_mode_t)blaze::resolveEffectiveWritingMode(n));
+        CSSLogical sides((css_writing_mode_t)(n->getStyle()->writing_mode == css_wm_inherit
+                ? flow->getWritingMode() : blaze::resolveEffectiveWritingMode(n)));
         room -= measureBorder(n, sides.brdIE()) + lengthToPx(n, n->getStyle()->padding[sides.padIE()], container_width);
     }
     return room;
@@ -325,7 +326,7 @@ static bool renderOrthogonalBox( FlowState * flow, ldomNode * enode, int x, int 
     ldomDocument * doc = enode->getDocument();
     const bool in_vertical = flow->isVertical();
     css_style_ref_t style = enode->getStyle();
-    CSSLogical outer(in_vertical ? css_wm_vertical_rl : css_wm_horizontal_tb);
+    CSSLogical outer((css_writing_mode_t)flow->getWritingMode());
     const int inline_start = lengthToPx(enode, style->margin[outer.marIS()], container_width);
     const int inline_end = lengthToPx(enode, style->margin[outer.marIE()], container_width);
     if ( flow->isMainFlow() && (isOutsideReadingOrder(enode) || needsMainFlow(enode)) )
@@ -448,7 +449,7 @@ static int measureOrthogonalBox( ldomNode * node, bool ignore_margin, int direct
     const bool in_vertical = css_wm_is_vertical(blaze::resolveEffectiveWritingMode(parent));
     if ( !crossesWritingMode(node, in_vertical) || isNestedTooDeep(node) )
         return -1;
-    CSSLogical outer(in_vertical ? css_wm_vertical_rl : css_wm_horizontal_tb);
+    CSSLogical outer((css_writing_mode_t)blaze::resolveEffectiveWritingMode(parent));
     const int block_room = roomBetweenMargins(node, in_vertical ? doc->getPageWidth() : doc->getPageHeight(), outer, 0);
     const int most = in_vertical ? doc->getPageHeight() : doc->getPageWidth();
     if ( !layoutOrthogonalBlockInCell(node, most, block_room, true, direction, flags, context) )

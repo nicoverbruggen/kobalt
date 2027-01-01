@@ -65,7 +65,7 @@ struct Book
 
 // A tall ornament in vertical text can fill a physical column without giving
 // the engine a bookmark on that column. The nearest text is on a neighbor.
-void verticalOrnamentTurns()
+void verticalOrnamentTurns(bool continuous = false)
 {
     QByteArray body = "<h1>一</h1>";
     for (int group = 0; group < 6; ++group) {
@@ -76,6 +76,13 @@ void verticalOrnamentTurns()
             body += "<p>" + QByteArray::number(group * 3 + p)
                     + QByteArray("吾輩は猫である。名前はまだ無い。").repeated(8 + (group + p) % 5)
                     + "</p>";
+    }
+    if (continuous) {
+        // Leave room for one column but not its leading margin. Turning back
+        // into a bounded slice should use the whole chapter’s centering.
+        body = "<style>p{margin-right:1em;line-height:1.5}</style>";
+        for (int i = 0; i < 80; ++i)
+            body += "<p>" + QByteArray::number(i) + "天地玄黃宇宙洪荒</p>";
     }
     auto chapter = test::publisherHtml(body);
     chapter.replace(
@@ -2447,8 +2454,10 @@ int main(int argc, char **argv)
         nonLinearTurns(false, 2);
         nonLinearGroupedFootnotes();
     }
-    if (selectGroup("vertical ornaments"))
+    if (selectGroup("vertical ornaments")) {
         verticalOrnamentTurns();
+        verticalOrnamentTurns(true);
+    }
     if (selectGroup("column pairs")) {
         twoColumnSwapPairs(false);
         twoColumnSwapPairs(true);

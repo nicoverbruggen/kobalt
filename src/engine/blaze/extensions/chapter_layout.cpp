@@ -5,6 +5,7 @@
 #include "lvtinydom.h"
 #include "fb2def.h"
 #include "lvpagesplitter.h"
+#include "lvrend.h"
 #include "vertical/vertical_boxes.h"
 #include <algorithm>
 
@@ -297,6 +298,14 @@ bool ldomDocument::koblazeEnterBlock( ldomNode * node, bool spineItem, bool cont
     }
     if ( inside && !_koblazeFirstBlock && _koblazeSliceFirst > 0 )
         _koblazeFirstBlock = node;
+    // An indivisible orthogonal container can cover the slice boundary.
+    // Keep it as a predecessor for margin collapse and page breaks.
+    if (!inside && !_koblazeFirstBlock && start < _koblazeSliceFirst
+            && start + length > _koblazeSliceFirst && node->getRendMethod() == erm_block) {
+        RenderRectAccessor rect(node);
+        if (RENDER_RECT_HAS_FLAG(rect, ORTHOGONAL_BOX))
+            return true;
+    }
     // The space above the first block of the slice depends on the block
     // before it: their margins collapse. That block is laid out too, so
     // that the first page is the page of the whole spine item. Its lines

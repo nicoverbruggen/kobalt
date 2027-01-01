@@ -360,7 +360,10 @@ void LVRendPageContext::balanceColumns(int available)
     for (int i=0; i<page_list->length(); ++i) {
         LVRendPageInfo *page = (*page_list)[i];
         const int left_over = available - pages[i].end;
-        const int limit = page->flags & RN_PAGE_KEEP_VERTICAL_SPACING ? pages[i].narrowest : 2 * pages[i].narrowest;
+        // A bounded slice ends before the next column, unlike a chapter ending.
+        const bool bounded = sliceContinues && i + 1 == page_list->length()
+                && !(page->flags & RN_PAGE_ENDS_AT_FORCED_BREAK);
+        const int limit = !bounded && (page->flags & RN_PAGE_KEEP_VERTICAL_SPACING) ? pages[i].narrowest : 2 * pages[i].narrowest;
         const bool full = pages[i].count > 1 && left_over > 0 && left_over < limit;
         page->columnShift = full && !page->footnotes.length() ? left_over / 2 : 0;
     }

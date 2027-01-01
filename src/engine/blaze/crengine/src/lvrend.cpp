@@ -942,13 +942,6 @@ public:
                     css_style_ref_t newstyle(new css_style_rec_t);
                     copystyle(style, newstyle);
 
-                    // We don't do adjacent-cells "border size comparisons and
-                    // take the larger one", as it's not obvious to get here
-                    // this cell's adjactent ones (possibly multiple on a side
-                    // when rowspan/colspan).
-                    // But we should at least, for cells with no border, get the
-                    // top and bottom, and the left and right for cells at
-                    // table edges, from the TR, THEAD/TBODY or TABLE.
                     bool is_at_top = cell->row->index == 0;
                     bool is_at_bottom = (cell->row->index + cell->rowspan) == rows.length();
                     bool is_at_left = cell->col->index == 0;
@@ -996,11 +989,17 @@ public:
                         if (is_at_right)
                             collapse_border(newstyle, cell_border_right, border_right_rank, border_inline_end, grp->elem, border_inline_end, 4);
                     }
-                    // Column and column-group candidates own the inline edges.
-                    // The group is the physical parent of a <col> node.
+                    // Blaze: each internal edge is drawn on the following cell.
+                    // Consider both tracks before discarding the preceding edge.
+                    if (!is_at_top)
+                        collapse_border(newstyle, cell_border_top, border_top_rank, border_block_start,
+                                        rows[cell->row->index - 1]->elem, border_block_end, 5);
+                    if (!is_at_left)
+                        collapse_border(newstyle, cell_border_left, border_left_rank, border_inline_start,
+                                        cols[cell->col->index - 1]->elem, border_inline_end, 3);
                     if (cell->col->elem) {
-                        if (is_at_left)
-                            collapse_border(newstyle, cell_border_left, border_left_rank, border_inline_start, cell->col->elem, border_inline_start, 3);
+                        collapse_border(newstyle, cell_border_left, border_left_rank, border_inline_start,
+                                        cell->col->elem, border_inline_start, 3);
                         if (is_at_right)
                             collapse_border(newstyle, cell_border_right, border_right_rank, border_inline_end, cell->col->elem, border_inline_end, 3);
                         ldomNode * colgroup = cell->col->elem->getParentNode();
@@ -2094,22 +2093,8 @@ public:
                         int padding_right = lengthToPx( cell->elem, elem_style->padding[cell_axes.padIE()], cell->width ) + border_right;
                         int padding_top = lengthToPx( cell->elem, elem_style->padding[cell_axes.padBS()], cell->width ) + measureBorder(cell->elem, cell_axes.brdBS());
                         int padding_bottom = lengthToPx( cell->elem, elem_style->padding[cell_axes.padBE()], cell->width ) + measureBorder(cell->elem, cell_axes.brdBE());
-                        // Deal with negative text-indent, as done in renderBlockElementEnhanced when erm_final
-                        if ( elem_style->text_indent.value < 0 ) {
-                            int indent = - lengthToPx(cell->elem, elem_style->text_indent, cell->width);
-                            if ( !is_rtl ) {
-                                padding_left -= indent;
-                                if ( padding_left < 0 && !BLOCK_RENDERING(rend_flags, ALLOW_HORIZONTAL_BLOCK_OVERFLOW) ) {
-                                    padding_left = 0; // be safe, drop excessive part of indent
-                                }
-                            }
-                            else {
-                                padding_right -= indent;
-                                if ( padding_right < 0 && !BLOCK_RENDERING(rend_flags, ALLOW_HORIZONTAL_BLOCK_OVERFLOW) ) {
-                                    padding_right = 0;
-                                }
-                            }
-                        }
+                        // Blaze: keep the padding intact, as for ordinary blocks.
+                        // The formatter applies the signed first-line indent.
                         RenderRectAccessor fmt( cell->elem );
                         fmt.setWidth( cell->width ); // needed before calling elem->renderFinalBlock
                         if ( is_ruby_table )
@@ -2419,13 +2404,19 @@ public:
                 }
             }
         }
+        // Blaze: the rows of a vertical table progress along the width of the page.
+        const int page_extent = table_axes.isVertical() ? elem->getDocument()->getPageWidth() : context.getPageHeight();
         // Blaze: A sole full-height table in an EPUB spine item uses the reading
         // viewport. Grow rows before positioning cells so vertical-align still
         // applies, and never shrink content that needs more than one page.
         if ( enhanced_rendering && nb_rows > 0 &&
                 elem->getAttributeValue("data-kobalt-fullpage") == U"1" ) {
-            int wanted = elem->getDocument()->getPageHeight() - elem->getSurroundingAddedHeight(true);
+            int wanted = page_extent - elem->getSurroundingAddedHeight(true);
             int used = table_h + table_border_bottom + table_padding_bottom;
+            // The final half-spacing and bottom caption are added after the rows.
+            used += borderspacing_v_top;
+            if ( caption_at_bottom )
+                used += caption_h;
             for (i=0; i<nb_rows; i++)
                 used += rows[i]->height + borderspacing_v_top + borderspacing_v_bottom;
             if ( wanted > used ) {
@@ -2604,8 +2595,6 @@ public:
                     else
                         line_flags = RN_SPLIT_BEFORE_AUTO | RN_SPLIT_AFTER_AUTO;
                 }
-                // Blaze: the rows of a vertical table progress along the width of the page.
-                const int page_extent = table_axes.isVertical() ? elem->getDocument()->getPageWidth() : context.getPageHeight();
                 // Blaze: do not break between two rows through the text of such a cell.
                 for ( j=0; j<row->cells.length(); j++ ) {
                     CCRTableCell * cell = row->cells[j];

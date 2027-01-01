@@ -116,7 +116,9 @@ A book over the limit is slow in the same way. The fix for such a book is to sto
 
 ## Cache compatibility
 
-The [EPUB parser format](../storage/caches.md#compatibility-keys) requires a fresh parse because cached chapters can lack fallback text for objects or contain incorrectly decoded UTF-16. Repagination alone cannot recover missing text. The [rendering policy](../../cmake/cache-policy.cmake) also rebuilds page starts across formats. An inherited odd-pixel indent can change the width of a table cell and move a page break even in a FictionBook or Markdown document whose parsed text is still valid. The style reader accepts earlier records without the optional paint fields. Bookmarks and annotations keep their saved positions.
+The [EPUB parser format](../storage/caches.md#compatibility-keys) requires a fresh parse because cached chapters can lack fallback text for objects or contain incorrectly decoded UTF-16. Repagination alone cannot recover missing text. The [rendering policy](../../cmake/cache-policy.cmake) also rebuilds page starts across formats. An inherited odd-pixel indent can change the width of a table cell and move a page break even in a FictionBook or Markdown document whose parsed text is still valid. Restoring padding in cells with hanging indents can change line breaks. A full-page table can leave an extra page in a cached layout. Saved page lists do not identify these tables, so the reader repaginates all books while retaining compatible parsed documents.
+
+The style reader accepts earlier records without the optional paint fields. Bookmarks and annotations keep their saved positions.
 
 EPUB, FictionBook, plain text and Markdown have [separate parser formats](../storage/caches.md#compatibility-keys). The Markdown key covers the format and normalized UTF-8 source. A source change invalidates the parsed document and its page counts.
 

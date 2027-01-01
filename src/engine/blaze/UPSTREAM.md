@@ -990,6 +990,16 @@ Reproduced in Blaze: the page showed the fallback font. The regression is `check
 
 **Upstream:** present upstream.
 
+### Alternating table rows lose their shading
+
+**Summary:** Blaze accepts spaces around the offset sign and negative offsets in `:nth-child` and related selectors. In a synthetic bilingual glossary, `odd` and `2n+1` shaded every other row, while `2n-1` and `2n + 1` left every row white.
+
+Blaze preserves the spaces until it reads the formula. For a positive step it reduces a negative offset to an equivalent nonnegative start. Old cached layouts retained the unshaded rows after the fix. Rendering policy 64 rebuilds styles and page starts while keeping the parsed book.
+
+**Code:** `parse_attr` and `parse_nth_value` in [lvstsheet.cpp](crengine/src/lvstsheet.cpp).
+
+**Upstream:** present upstream by inspection. The argument parser stops at a space and the formula parser accepts only a plus sign after `n`.
+
 ### EPUB head stylesheets can hide text on screen
 
 **Summary:** Blaze applies each linked or embedded stylesheet in source order when its media conditions match.
@@ -1278,6 +1288,14 @@ Reproduced in Blaze with both forms in two EPUBs and covered by the [image propo
 
 **Upstream:** By inspection at the recorded revision, upstream reads the first fragment’s indent and clears it for a directly floated image. It retains the indent for an inline image inside a floated paragraph.
 
+### A negative first-line indent is applied twice in a table cell
+
+Blaze keeps the authored padding when a cell contains text directly. The formatter already applies the signed indent. The [page layout check](../../../tests/unit/engine/page_layout.cpp) reproduced a wrapped contents title with a missing indent. It now matches the same title inside a block in both reading modes.
+
+**Code:** `CCRTable::renderCells` in [lvrend.cpp](crengine/src/lvrend.cpp).
+
+**Upstream:** by inspection, the recorded revision reduces padding in cells and regular blocks to match its hanging indent convention. The double adjustment was specific to Blaze after its formatter adopted signed lengths.
+
 ### Inherited indents retain odd pixel widths
 
 **Summary:** Blaze keeps the exact pixel width of an inherited indent.
@@ -1396,7 +1414,7 @@ Kobalt's regression is [tests/unit/engine/image_proportions.cpp](../../../tests/
 
 **Summary:** with `border-collapse`, a border that is set only on the right or bottom of an inner cell disappears.
 
-Upstream compares each cell edge only with the row, the row group and the table. It does not compare it with the adjacent cell. Then it removes the right and bottom borders of every cell that is not on the right or bottom edge of the table, so that each shared edge is drawn once. A border that only the left cell or the upper cell sets is lost. Upstream also ignores `border-style: hidden` and columns. Blaze also compares adjacent cells, columns and column groups, gives `hidden` priority, then the width, then the owner (cell, row, row group, column, column group, table), as in CSS 2.1. Because a cell now reads its neighbours' original styles, Blaze writes the new styles after the loop. The same code also maps borders for vertical text, which upstream does not need.
+Upstream compares each cell edge only with the row, the row group and the table. It does not compare it with the adjacent cell. Then it removes the right and bottom borders of every cell that is not on the right or bottom edge of the table, so that each shared edge is drawn once. A border that only the left cell or the upper cell sets is lost. Upstream also ignores `border-style: hidden` and columns. Blaze checks both rows or columns at each internal edge. This keeps a rule below a header row or after the first column when the next cell draws the shared edge. It also compares adjacent cells and outer column groups, gives `hidden` priority, then the width, then the owner (cell, row, row group, column, column group, table), as in CSS 2.1. Because a cell now reads its neighbours' original styles, Blaze writes the new styles after the loop. The same code also maps borders for vertical text, which upstream does not need.
 
 The comparison with adjacent cells searches only the rows that can hold a neighbour: the rows of the cell and as many rows above it as the largest row span in the table. A search of every row for every cell took 2.5 seconds for a table of 8000 rows on a Mac, with no point where a stop request could end it. It now takes about 0.1 seconds.
 
@@ -1547,6 +1565,14 @@ We checked that `GetFallbackFont` returns the main font object itself when the m
 **Code:** `LVGifImageSource::DecodeFromBuffer` in [lvimg.cpp](crengine/src/lvimg.cpp).
 
 **Upstream:** the same allocation is present by source inspection.
+
+### A full-page table overflows when it has a bottom caption or row spacing
+
+Blaze expands a standalone table with `height:100%` to fill the page. The [page layout check](../../../tests/unit/engine/page_layout.cpp) reproduced an extra page with the default border spacing alone. Blaze now reserves the final half of the border spacing and the height of a bottom caption before distributing spare space among rows. A top caption is already included. In vertical writing, rows fill the page width, just as when splitting a tall row.
+
+**Code:** `CCRTable::renderCells` in [lvrend.cpp](crengine/src/lvrend.cpp).
+
+**Upstream:** the recorded revision adds the same final spacing and caption, but has no full-page row expansion. Checked by reading.
 
 ### Expanding a full-page table drops its footnotes
 

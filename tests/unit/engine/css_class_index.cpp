@@ -32,6 +32,36 @@ void checkSiblingStyles()
             "An adjacent selector reused a sibling style");
 }
 
+void checkTableStripes()
+{
+    const auto render = [](const QByteArray &selector) {
+        auto chapter = kobalt::test::publisherHtml(
+                "<h2>At the station</h2><table><tbody>"
+                "<tr class='band'><td>le billet</td><td>ticket</td></tr>"
+                "<tr><td>le quai</td><td>platform</td></tr>"
+                "<tr class='band'><td>le trajet</td><td>journey</td></tr>"
+                "<tr><td>le retard</td><td>delay</td></tr>"
+                "<tr class='band'><td>la voie</td><td>track</td></tr>"
+                "<tr><td>la sortie</td><td>exit</td></tr></tbody></table>");
+        chapter.replace("</head>",
+                        "<style>table{width:100%}td{padding:0.25em}" + selector
+                                + "{background-color:#ccc}</style></head>");
+        const auto files = kobalt::test::epub({ { "words.xhtml", chapter } }, { "Glossary" });
+        kobalt::EngineDocument model(kobalt::test::readerFonts());
+        QString error;
+        require(model.openResources(kobalt::test::memoryResources(files),
+                                    kobalt::test::resourceSizes(files), QSize(700, 1000), {},
+                                    &error),
+                qPrintable(error));
+        return model.image(0);
+    };
+    const auto striped = render(".band");
+    require(!striped.isNull() && striped != render(".none"), "Missing glossary row shading");
+    for (const QByteArray formula : { "odd", "2n+1", "2n-1", "2n + 1", "+2n - 3", "-2n + 5" })
+        require(render("tbody tr:nth-child(" + formula + ")") == striped,
+                ("Wrong glossary row shading for " + formula).constData());
+}
+
 void checkSpanStyles()
 {
     const auto render = [](const QByteArray &rule, const QByteArray &extra) {
@@ -322,6 +352,7 @@ int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     checkSiblingStyles();
+    checkTableStripes();
     checkSpanStyles();
     checkParagraphChildren();
     checkBackgroundImageUrls();

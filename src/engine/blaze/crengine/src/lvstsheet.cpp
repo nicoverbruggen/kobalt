@@ -1116,8 +1116,8 @@ static lString32 parse_nth_value( const lString32 value )
     int i = 0;
     lChar32 c;
     c = value[i];
-    if ( c == '-' ) {
-        negative = true;
+    if ( c == '-' || c == '+' ) {
+        negative = c == '-';
         i++;
     }
     if ( i==len ) // no follow up content
@@ -1153,11 +1153,18 @@ static lString32 parse_nth_value( const lString32 value )
         ret << lChar32(0) << lChar32(first) << lChar32(0);
         return ret;
     }
-    c = value[i];
-    if ( c != '+' ) // follow up content must start with a '+'
-        return ret; // invalid
-    i++; // pass b y that '+'
-    if ( i==len ) // ends with that '+'
+    // Blaze: spaces are allowed around the offset sign, not inside numbers.
+    auto skipSpaces = [&]() {
+        while ( i < len && (value[i] == ' ' || value[i] == '\t' || value[i] == '\n'
+                         || value[i] == '\r' || value[i] == '\f') )
+            i++;
+    };
+    skipSpaces();
+    if ( i == len || (value[i] != '+' && value[i] != '-') )
+        return ret;
+    bool subtract = value[i++] == '-';
+    skipSpaces();
+    if ( i==len )
         return ret; // invalid
     // Parse second number
     c = value[i];
@@ -1172,7 +1179,13 @@ static lString32 parse_nth_value( const lString32 value )
         if ( c < '0' || c > '9') // expected a digit (invalid stuff at end of value)
             return ret; // invalid
     }
-    // Valid, and we parsed everything
+    // Blaze: keep the packed offset nonnegative. For example, 2n-3 starts
+    // matching at 1, while -2n-3 never reaches a positive sibling index.
+    if ( subtract ) {
+        if ( negative || first == 0 )
+            return ret;
+        second = (first - second % first) % first;
+    }
     ret << lChar32(negative) << lChar32(first) << lChar32(second);
     return ret;
 }
@@ -8480,10 +8493,22 @@ LVCssSelectorRule * parse_attr( const char * &str, lxmlDocBase * doc, bool usera
             return NULL;
         }
         // Generic parsing of other pseudo classes
+        bool nth = n == csspc_nth_child || n == csspc_nth_of_type
+                || n == csspc_nth_last_child || n == csspc_nth_last_of_type;
         attrvalue[0] = 0;
         if (*str=='(') { // parse () content
             str++;
-            if ( !parse_attr_value( str, attrvalue, ')') )
+            if ( nth ) {
+                // Blaze: keep whitespace in An+B until parse_nth_value.
+                size_t len = 0;
+                while ( *str && *str != ')' && len < sizeof(attrvalue)-1 )
+                    attrvalue[len++] = *str++;
+                if ( *str != ')' )
+                    return NULL;
+                attrvalue[len] = 0;
+                str++;
+            }
+            else if ( !parse_attr_value( str, attrvalue, ')') )
                 return NULL;
             // We don't parse the value here, it may have specific meaning
             // per pseudo-class type
@@ -8493,7 +8518,7 @@ LVCssSelectorRule * parse_attr( const char * &str, lxmlDocBase * doc, bool usera
         LVCssSelectorRule * rule = new LVCssSelectorRule(cssrt_pseudoclass);
         lString32 s( attrvalue );
         s.trim().lowercase();
-        if ( n == csspc_nth_child || n == csspc_nth_of_type || n == csspc_nth_last_child || n == csspc_nth_last_of_type ) {
+        if ( nth ) {
             // Parse "even", "odd", "5", "5n", "5n+2", "-n" into a few
             // numbers packed into a lString32, for quicker checking.
             s = parse_nth_value(s);

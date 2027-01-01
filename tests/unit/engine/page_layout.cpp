@@ -1335,6 +1335,54 @@ void wrapperMargins()
             "Turning on the wrapper rule did not lay out the page again");
 }
 
+void hangingCellIndent()
+{
+    for (int mode : { 0, 1 }) {
+        kobalt::setChapterModeOverride(mode);
+        const auto render = [](bool block) {
+            kobalt::EngineDocument doc(kobalt::test::readerFonts());
+            const QByteArray title = "The Education of the Young and the Duties of a Citizen in "
+                                     "Times of Peace and War";
+            const auto cell = block ? "<td><div class='title'>" + title + "</div></td>"
+                                    : "<td class='title'>" + title + "</td>";
+            open(doc, "<table><tr>" + cell + "<td>45</td></tr></table>",
+                 "table{width:100%;border-collapse:collapse}td{padding:0}"
+                 ".title{text-align:left;padding-left:2em;text-indent:-2em}");
+            return doc.image(0);
+        };
+        const auto reference = render(true);
+        require(ink(reference).height() > 40, "Contents title did not wrap");
+        require(render(false) == reference, "Hanging cell title lost its indent");
+        kobalt::setChapterModeOverride(-1);
+    }
+}
+
+void collapsedTableRules()
+{
+    const auto render = [](const QByteArray &rules) {
+        kobalt::EngineDocument doc(kobalt::test::readerFonts());
+        open(doc,
+             "<table><colgroup><col class='time'/><col/></colgroup>"
+             "<tr class='head'><td class='first'>Time</td><td>Train</td></tr>"
+             "<tr class='next'><td class='first'>Noon</td><td>Local</td></tr></table>",
+             "table{border-collapse:collapse;width:100%}td{padding:8px}" + rules);
+        return doc.image(0);
+    };
+    const auto plain = render({});
+    const auto row = render(".head td{border-bottom:1px solid black}");
+    const auto column = render("td.first{border-right:3px solid black}");
+    require(row != plain && column != plain && row != column, "Missing cell border controls");
+    require(render("tr.head{border-bottom:1px solid black}") == row
+                    && render("tr.next{border-top:1px solid black}") == row,
+            "Missing collapsed row separator");
+    require(render("col.time{border-right:3px solid black}") == column
+                    && render("col.time+col{border-left:3px solid black}") == column,
+            "Missing collapsed column separator");
+    require(render("td.first{border-right:3px solid black}col.time{border-right:1px solid red}")
+                    == column,
+            "Column separator replaced a stronger cell border");
+}
+
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
@@ -1349,6 +1397,8 @@ int main(int argc, char **argv)
     tallLinesFitOnAPage();
     noLineOfOnlyASpace();
     hyphenAlone();
+    hangingCellIndent();
+    collapsedTableRules();
     wrapperMargins();
     objectFallbackText();
     pageExcerptsKeepTheirLastLine();
@@ -1471,6 +1521,43 @@ int main(int argc, char **argv)
         open(narrow, QByteArray(svg).replace("width='100%'", "width='50%'"));
         require(ink(narrow.image(0), true).width() < 500,
                 "Partial-width SVG became a full-page image");
+        for (bool vertical : { false, true }) {
+            kobalt::EngineDocument dedication(kobalt::test::readerFonts());
+            open(dedication, "<table><tr><td>For Sylvia</td></tr></table>",
+                 QByteArray(vertical ? "body{writing-mode:vertical-rl}" : "")
+                         + "table{height:100%}td{vertical-align:middle}");
+            require(dedication.pages() == 1, "Default full-page dedication overflowed");
+            require(!ink(dedication.image(0)).isEmpty(), "Full-page dedication disappeared");
+        }
+        // A genuine second page at large type must still contain the same lines.
+        const auto longBody = "<table><tr><td>"
+                + QByteArray("For my family and friends. ").repeated(20) + "</td></tr></table>";
+        kobalt::EngineDocument large(kobalt::test::readerFonts());
+        kobalt::EngineDocument naturalLarge(kobalt::test::readerFonts());
+        open(large, longBody, "table{height:100%}", { { "font_pixels", 56 } });
+        open(naturalLarge, longBody, {}, { { "font_pixels", 56 } });
+        require(large.pages() > 1 && paintedRows(large) == paintedRows(naturalLarge),
+                "Full-page table lost lines at large type");
+        for (bool bottom : { false, true }) {
+            for (int spacing : { 0, 13 }) {
+                const QByteArray body =
+                        "<table><caption>Plate</caption><tr><td>Middle</td></tr></table>";
+                const auto css = "table,td,caption{margin:0;padding:0;border:none}"
+                                 "table{width:100%;border-collapse:separate;border-spacing:"
+                        + QByteArray::number(spacing) + "px}caption{caption-side:"
+                        + (bottom ? "bottom" : "top") + "}td{vertical-align:middle}";
+                kobalt::EngineDocument plate(kobalt::test::readerFonts());
+                kobalt::EngineDocument natural(kobalt::test::readerFonts());
+                open(plate, body, css + "table{height:100%}");
+                open(natural, body, css);
+                require(plate.pages() == 1, "The caption or spacing overflowed a full-page table");
+                require(paintedRows(plate) == paintedRows(natural)
+                                && !ink(plate.image(0).copy(0, 400, 800, 200)).isEmpty()
+                                && !ink(plate.image(0).copy(0, bottom ? 900 : 0, 800, 100))
+                                            .isEmpty(),
+                        "Full-page table lost its caption or centred text");
+            }
+        }
         kobalt::EngineDocument ordinaryTable(kobalt::test::readerFonts());
         open(ordinaryTable, "<table><tr><td>Ordinary table.</td></tr></table>", {}, {},
              QSize(800, 1000), true, true);

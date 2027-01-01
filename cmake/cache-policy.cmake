@@ -81,7 +81,8 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # FictionBook and Markdown tables can reflow even when the parsed text is unchanged.
 # Version 63: external SVGs with XML prefixes can replace a 50 by 50 placeholder.
 # Cached page geometry does not identify which images used the fallback size.
-set(rendering_version 63)
+# Version 64: rebuild layouts for nth selectors, table geometry and language-specific hyphenation.
+set(rendering_version 64)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cache_patterns})

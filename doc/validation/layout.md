@@ -19,6 +19,10 @@ Check consecutive pages for missing, repeated or reordered content. Verify that 
 
 ## Engine checks
 
+`engine.page-layout` compares a wrapped contents title in a table cell with the same hanging indent on a block inside the cell in both reading modes.
+
+`engine.page-layout` compares collapsed row and column separators with equivalent cell borders and checks that a wider cell border wins.
+
 `engine.image-decode-cache` compares the streamed scaler with the full image filter byte for byte. It checks that a retained document keeps only the current page, drops source images and discards the page after an appearance change. It also checks placeholders and low memory.
 
 Set `KOBALT_PAGE_SPLITTER_EXPECT=fixed` when running `engine.layout-interrupt` to run the continuation mode fixtures and print the geometry digest. Use `baseline` when comparing against the versions before the continuation mode fix.

@@ -7156,7 +7156,8 @@ static void reportTextLine( LVDrawBuf * buf, ldomNode * block, const formatted_t
     if ( !visibleTextExtent(pbuffer, frmline, textStart, textEnd) )
         return;
     int start = 0;
-    int end = pbuffer->width;
+    const int extent = vertical ? pbuffer->page_height : pbuffer->width;
+    int end = extent;
     // This includes the floats of other blocks that reach into this one.
     for ( int i = 0; i < pbuffer->floatcount; i++ ) {
         const embedded_float_t * flt = pbuffer->floats[i];
@@ -7167,9 +7168,19 @@ static void reportTextLine( LVDrawBuf * buf, ldomNode * block, const formatted_t
         else
             start = std::max(start, flt->x + (int)flt->width);
     }
+    const bool endAtFloat = end < extent;
+    if (vertical) {
+        // Blaze: a border can end at the longest column before the page ends.
+        // Keep this separate from float cuts so page-wide rules still span the page.
+        RenderRectAccessor rect(block);
+        if (RENDER_RECT_HAS_FLAG(rect, VERTICAL_USED_INLINE_SIZE_SET)) {
+            const int inset = rect.getWidth() - pbuffer->width;
+            end = std::min(end, (int)rect.getVerticalUsedInlineSize() - inset);
+        }
+    }
     lvTextLine line = { block, vertical, origin + start, origin + end,
                         origin + textStart, origin + textEnd,
-                        start > 0, end < (int)pbuffer->width, edge };
+                        start > 0, endAtFloat, edge, vertical && pbuffer->writing_mode == css_wm_vertical_lr };
     buf->OnTextLine(line);
 }
 
@@ -7359,32 +7370,6 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                 y += justification_offset;
                 line_y += justification_offset;
             }
-            // process background (first) and borders (which may be drawn over background)
-            bool has_inline_borders = false;
-
-            // draw background for each word
-            // (if multiple consecutive words share the same bgcolor, this will
-            // actually fill a single rect encompassing these words)
-            // todo: the way background color (not inherited in lvrend.cpp) is
-            // handled here (only looking at the style of the inline node
-            // that contains the word, and not at its other inline parents),
-            // some words may not get their proper bgcolor
-            // todo: this should better be handled as done for top/bottom border below,
-            // with a flag and looking at parent nodes (and no need to pass a bgcl
-            // to AddSourceLine()).
-            // In vertical-rl mode coordinates are swapped: line_x/frmline->height give
-            // the column screen-X extent.  wstart/wend are always computed as
-            // (x + frmline->x + word->x ...) — correct for the horizontal screen-X, but
-            // in vertical mode the word's screen-Y is (y + frmline->x + word->x), matching
-            // glyph placement.  The swapped column term x is already encoded in line_x, so
-            // it must be removed from the screen-Y here (otherwise each successive column
-            // shifts the background down, producing a descending staircase).
-            auto fillWordBgRect = [&](int wstart, int wend, lUInt32 color) {
-                if (is_vertical)
-                    buf->FillRect(line_x - (int)frmline->height, y + wstart - x, line_x, y + wend - x, color);
-                else
-                    buf->FillRect(wstart, y + frmline->y, wend, y + frmline->y + frmline->height, color);
-            };
             // Vertical-rl: map a formatter-space mark rect to its screen rect over the
             // base-text zone.  formatter-x→screen-Y (+y), formatter-y→screen-X (line_x−).
             // For ruby-inflated columns (height > strut), the annotation zone occupies
@@ -7400,268 +7385,202 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                 r.bottom = mark.right + y;
                 return r;
             };
-            lUInt32 lastWordColor = LTEXT_COLOR_CURRENT; // meaning unset, no bgcolor yet
-            int lastWordStart = -1;
-            int lastWordEnd = -1;
-            for (j=0; j<frmline->word_count; j++)
-            {
-                word = &frmline->words[j];
-                srcline = &m_pbuffer->srctext[word->src_text_index];
-                if ( (srcline->flags & LTEXT_HAS_EXTRA) && getLTextExtraProperty(srcline, LTEXT_EXTRA_CSS_HIDDEN) && !buf->WantsHiddenContent() )
-                    continue;
-                if ( srcline->flags & LTEXT_HAS_TOP_BOTTOM_BORDER ) {
-                    has_inline_borders = true;
-                }
-                if (word->flags & LTEXT_WORD_IS_IMAGE)
+            // Blaze: vertical inline boxes use the character frame of each
+            // span. Keep the upstream line-box painting for horizontal text.
+            if ( is_vertical ) {
+                drawVerticalInlineBoxes(buf, m_pbuffer, frmline, y, line_x, vertical_line_has_image);
+            }
+            else {
+                // process background (first) and borders (which may be drawn over background)
+                bool has_inline_borders = false;
+
+                // draw background for each word
+                // (if multiple consecutive words share the same bgcolor, this will
+                // actually fill a single rect encompassing these words)
+                // todo: the way background color (not inherited in lvrend.cpp) is
+                // handled here (only looking at the style of the inline node
+                // that contains the word, and not at its other inline parents),
+                // some words may not get their proper bgcolor
+                // todo: this should better be handled as done for top/bottom border below,
+                // with a flag and looking at parent nodes (and no need to pass a bgcl
+                // to AddSourceLine()).
+                lUInt32 lastWordColor = LTEXT_COLOR_CURRENT; // meaning unset, no bgcolor yet
+                int lastWordStart = -1;
+                int lastWordEnd = -1;
+                for (j=0; j<frmline->word_count; j++)
                 {
-                    // no background, TODO
-                }
-                else if (word->flags & LTEXT_WORD_IS_INLINE_BOX)
-                {
-                    // background if any will be drawn when drawing the box below
-                }
-                else if (word->flags & LTEXT_WORD_IS_PAD)
-                {
-                    // Draw background over left/right margin + border
-                    bool is_right_pad = srcline->o.objflags & LTEXT_OBJECT_IS_PAD_RIGHT;
-                    bool is_mirrored = word->flags & LTEXT_WORD_DIRECTION_IS_RTL; // will be drawn as if on the other side
-                    ldomNode * node = (ldomNode *) srcline->object;
-                    css_style_ref_t style = node->getStyle();
-                    lUInt32 bgcl = style->background_color.type == css_val_color ? // "currentcolor" if not
-                                            style->background_color.value : style->color.value;
-                    bgcl = buf->getInvertColors() ? invertNonGrayscaleColor(bgcl) : bgcl;
-                    if ( !IS_COLOR_FULLY_TRANSPARENT(bgcl) ) { // background color to start/continue/end
-                        bgcl = LTEXT_COLOR_IS_RESERVED(bgcl) ? LTEXT_COLOR_RESERVED_REPLACE : bgcl;
-                        if ( is_right_pad != is_mirrored ) { // unmirrored right pad, or mirrored left pad
-                            if ( lastWordStart!=-1 && lastWordColor!=bgcl ) {
-                                // Draw the background of a different color for previous words
-                                if ( ((lastWordColor>>24) & 0xFF) != 0xFF ) // Not reserved, not alpha=100% (not transparent)
-                                    fillWordBgRect( lastWordStart, lastWordEnd, lastWordColor );
-                                lastWordStart = -1;
-                            }
-                            // Draw the background for this pad up to its padding+border, but not its margin
-                            if ( lastWordStart < 0 ) {
-                                lastWordStart = x + frmline->x + word->x;
-                            }
-                            lastWordEnd = x + frmline->x + word->x + word->o.height; // padding+border-right
-                            lastWordColor = bgcl;
-                            if ( ((lastWordColor>>24) & 0xFF) != 0xFF ) // Not reserved, not alpha=100% (not transparent)
-                                fillWordBgRect( lastWordStart, lastWordEnd, lastWordColor );
-                            lastWordStart = -1;
-                            lastWordEnd = -1;
-                            lastWordColor = LTEXT_COLOR_CURRENT;
-                        }
-                        else { // unmirrored left pad, or mirrored right pad
-                            if ( lastWordColor!=bgcl || lastWordStart==-1 ) {
-                                // Draw the background of a different color for previous words
-                                if ( lastWordStart!=-1 )
-                                    if ( ((lastWordColor>>24) & 0xFF) != 0xFF ) // Not reserved, not alpha=100% (not transparent)
-                                        fillWordBgRect( lastWordStart, lastWordEnd, lastWordColor );
-                                // Next drawing will include this pad's padding+border-left
-                                lastWordColor=bgcl;
-                                lastWordStart = x + frmline->x + word->x + word->width - word->o.height;
-                            }
-                            lastWordEnd = x+frmline->x+word->x+word->width;
-                        }
-                    }
-                    // Vertical side borders do not contribute to the PAD's
-                    // inline-axis baseline, but still need the border draw pass.
-                    if ( word->o.baseline || (is_vertical
-                            && (measureBorder(node, 1) > 0 || measureBorder(node, 3) > 0)) ) {
+                    word = &frmline->words[j];
+                    srcline = &m_pbuffer->srctext[word->src_text_index];
+                    if ( (srcline->flags & LTEXT_HAS_EXTRA) && getLTextExtraProperty(srcline, LTEXT_EXTRA_CSS_HIDDEN) && !buf->WantsHiddenContent() )
+                        continue;
+                    if ( srcline->flags & LTEXT_HAS_TOP_BOTTOM_BORDER ) {
                         has_inline_borders = true;
                     }
-                }
-                else
-                {
-                    lUInt32 bgcl = buf->getInvertColors() ? invertNonGrayscaleColor(srcline->bgcolor) : srcline->bgcolor;
-                    if ( lastWordColor!=bgcl || lastWordStart==-1 ) {
-                        if ( lastWordStart!=-1 )
-                            if ( ((lastWordColor>>24) & 0xFF) != 0xFF ) // Not reserved, not alpha=100% (not transparent)
-                                fillWordBgRect( lastWordStart, lastWordEnd, lastWordColor );
-                        lastWordColor=bgcl;
-                        lastWordStart = x+frmline->x+word->x;
+                    if (word->flags & LTEXT_WORD_IS_IMAGE)
+                    {
+                        // no background, TODO
                     }
-                    lastWordEnd = x+frmline->x+word->x+word->width;
-                }
-            }
-            if ( lastWordStart!=-1 ) {
-                if ( ((lastWordColor>>24) & 0xFF) != 0xFF )
-                    fillWordBgRect( lastWordStart, lastWordEnd, lastWordColor );
-            }
-
-            // Draw borders if we noticed there could be some
-            // Top/bottom borders support is a bit limited and not per-specs: we don't handle any
-            // top/bottom padding, and we draw a single border (the one set by the closest parent,
-            // ignoring any other set by a further parent) at the line box edges.
-            // (So, increasing line-height to make the borders from 2 lines more noticable/disctinct
-            // won't work: the borders will go away from the text, but will continue to stick to each
-            // others... It would be quite a lot more complicated to handle this properly, and hopefully
-            // this implementation is good enough in practice.)
-            // This limitations is also quite noticable with <img> having borders: the border may be
-            // drawn over by the image, or there may be blanks between the image and some border
-            // sides (ie. if an image sits at the baseline, the border will be drawn under the strut,
-            // leaving some gap below the image)...
-            if ( has_inline_borders ) {
-                // CSS inline boxes may span several formatted vertical columns.
-                // A physical border-top belongs to the box's first fragment;
-                // drawing it again at every wrapped column creates stray
-                // horizontal rules before later text fragments.  This must be
-                // based on the formatted paragraph (not only visible lines),
-                // otherwise the rule would reappear after a page split.
-                auto isFirstVerticalInlineBorderFragment = [&](ldomNode * borderNode) {
-                    if ( !is_vertical || !borderNode )
-                        return true;
-                    for ( int previous_line = 0; previous_line < i; previous_line++ ) {
-                        formatted_line_t * previous = m_pbuffer->frmlines[previous_line];
-                        for ( int previous_word = 0; previous_word < previous->word_count; previous_word++ ) {
-                            src_text_fragment_t * previous_src =
-                                &m_pbuffer->srctext[previous->words[previous_word].src_text_index];
-                            ldomNode * previous_node = (ldomNode *)previous_src->object;
-                            if ( previous_node && previous_node->isEffectiveText() )
-                                previous_node = previous_node->getParentNode();
-                            while ( previous_node && previous_node->getRendMethod() != erm_final ) {
-                                if ( previous_node == borderNode )
-                                    return false;
-                                previous_node = previous_node->getParentNode();
-                            }
-                        }
+                    else if (word->flags & LTEXT_WORD_IS_INLINE_BOX)
+                    {
+                        // background if any will be drawn when drawing the box below
                     }
-                    return true;
-                };
-                auto logInlineBorder = [&](ldomNode * borderNode, int side, int x0, int x1, int y0, int h) {
-                    if ( !verticalTextDebugEnabled() || !borderNode )
-                        return;
-                    lString32 cls = borderNode->getAttributeValue(attr_class);
-                    if ( !isVerticalInlineBorderDebugClass(cls) )
-                        return;
-                    fprintf(stderr,
-                            "KO_DEBUG_VERT_BG inline_border path=%s class=%s side=%d "
-                            "rect=(%d,%d,%d,%d) line_x=%d frm=(%d,%d,%d,%d) vertical=%d\n",
-                            LCSTR(ldomXPointer(borderNode, 0).toString()),
-                            LCSTR(cls), side, x0, y0, x1, y0 + h, line_x,
-                            (int)frmline->x, (int)frmline->y,
-                            (int)frmline->width, (int)frmline->height,
-                            is_vertical ? 1 : 0);
-                };
-                // Draw top border, and then bottom border (we use the same kind
-                // of logic with lastWordStart/End as for background color above)
-                for (int side=0 ; side <=2; side+=2) {
-                    ldomNode * lastBorderNode = NULL;
-                    int lastBorderWordStart = -1;
-                    int lastBorderWordEnd = -1;
-                    for (j=0; j<frmline->word_count; j++) {
-                        word = &frmline->words[j];
-                        srcline = &m_pbuffer->srctext[word->src_text_index];
+                    else if (word->flags & LTEXT_WORD_IS_PAD)
+                    {
+                        // Draw background over left/right margin + border
+                        bool is_right_pad = srcline->o.objflags & LTEXT_OBJECT_IS_PAD_RIGHT;
+                        bool is_mirrored = word->flags & LTEXT_WORD_DIRECTION_IS_RTL; // will be drawn as if on the other side
                         ldomNode * node = (ldomNode *) srcline->object;
-                        ldomNode * thisBorderNode = NULL;
-                        if ( srcline->flags & LTEXT_HAS_TOP_BOTTOM_BORDER ) {
-                            // Find out the nearest parent node that carries some border
-                            ldomNode * tmp = node;
-                            if (tmp->isEffectiveText())
-                                tmp = tmp->getParentNode();
-                            while ( tmp && tmp->getRendMethod() != erm_final ) {
-                                int border = measureBorder(tmp, side);
-                                if ( border > 0 ) {
-                                    thisBorderNode = tmp;
-                                    break;
+                        css_style_ref_t style = node->getStyle();
+                        lUInt32 bgcl = style->background_color.type == css_val_color ? // "currentcolor" if not
+                                                style->background_color.value : style->color.value;
+                        bgcl = buf->getInvertColors() ? invertNonGrayscaleColor(bgcl) : bgcl;
+                        if ( !IS_COLOR_FULLY_TRANSPARENT(bgcl) ) { // background color to start/continue/end
+                            bgcl = LTEXT_COLOR_IS_RESERVED(bgcl) ? LTEXT_COLOR_RESERVED_REPLACE : bgcl;
+                            if ( is_right_pad != is_mirrored ) { // unmirrored right pad, or mirrored left pad
+                                if ( lastWordStart!=-1 && lastWordColor!=bgcl ) {
+                                    // Draw the background of a different color for previous words
+                                    if ( ((lastWordColor>>24) & 0xFF) != 0xFF ) // Not reserved, not alpha=100% (not transparent)
+                                        buf->FillRect( lastWordStart, y + frmline->y, lastWordEnd, y + frmline->y + frmline->height, lastWordColor );
+                                    lastWordStart = -1;
                                 }
-                                tmp = tmp->getParentNode();
+                                // Draw the background for this pad up to its padding+border, but not its margin
+                                if ( lastWordStart < 0 ) {
+                                    lastWordStart = x + frmline->x + word->x;
+                                }
+                                lastWordEnd = x + frmline->x + word->x + word->o.height; // padding+border-right
+                                lastWordColor = bgcl;
+                                if ( ((lastWordColor>>24) & 0xFF) != 0xFF ) // Not reserved, not alpha=100% (not transparent)
+                                    buf->FillRect( lastWordStart, y + frmline->y, lastWordEnd, y + frmline->y + frmline->height, lastWordColor );
+                                lastWordStart = -1;
+                                lastWordEnd = -1;
+                                lastWordColor = LTEXT_COLOR_CURRENT;
+                            }
+                            else { // unmirrored left pad, or mirrored right pad
+                                if ( lastWordColor!=bgcl || lastWordStart==-1 ) {
+                                    // Draw the background of a different color for previous words
+                                    if ( lastWordStart!=-1 )
+                                        if ( ((lastWordColor>>24) & 0xFF) != 0xFF ) // Not reserved, not alpha=100% (not transparent)
+                                            buf->FillRect( lastWordStart, y + frmline->y, lastWordEnd, y + frmline->y + frmline->height, lastWordColor );
+                                    // Next drawing will include this pad's padding+border-left
+                                    lastWordColor=bgcl;
+                                    lastWordStart = x + frmline->x + word->x + word->width - word->o.height;
+                                }
+                                lastWordEnd = x+frmline->x+word->x+word->width;
                             }
                         }
-                        if ( thisBorderNode != lastBorderNode && lastBorderWordStart != -1 ) {
-                            // The previous border over previous words ends: draw it
-                            if ( is_vertical ) {
-                                if ( side != 0 || isFirstVerticalInlineBorderFragment(lastBorderNode) ) {
-                                    logInlineBorder(lastBorderNode, side,
-                                                line_x - (int)frmline->height, line_x,
-                                                lastBorderWordStart,
-                                                lastBorderWordEnd - lastBorderWordStart);
-                                    drawBorder(buf, line_x - (int)frmline->height, line_x,
-                                                lastBorderWordStart,
-                                                lastBorderWordEnd - lastBorderWordStart,
-                                                lastBorderNode, side);
+                        if ( word->o.baseline ) {
+                            has_inline_borders = true;
+                        }
+                    }
+                    else
+                    {
+                        lUInt32 bgcl = buf->getInvertColors() ? invertNonGrayscaleColor(srcline->bgcolor) : srcline->bgcolor;
+                        if ( lastWordColor!=bgcl || lastWordStart==-1 ) {
+                            if ( lastWordStart!=-1 )
+                                if ( ((lastWordColor>>24) & 0xFF) != 0xFF ) // Not reserved, not alpha=100% (not transparent)
+                                    buf->FillRect( lastWordStart, y + frmline->y, lastWordEnd, y + frmline->y + frmline->height, lastWordColor );
+                            lastWordColor=bgcl;
+                            lastWordStart = x+frmline->x+word->x;
+                        }
+                        lastWordEnd = x+frmline->x+word->x+word->width;
+                    }
+                }
+                if ( lastWordStart!=-1 ) {
+                    if ( ((lastWordColor>>24) & 0xFF) != 0xFF )
+                        buf->FillRect( lastWordStart, y + frmline->y, lastWordEnd, y + frmline->y + frmline->height, lastWordColor );
+                }
+
+                // Draw borders if we noticed there could be some
+                // Top/bottom borders support is a bit limited and not per-specs: we don't handle any
+                // top/bottom padding, and we draw a single border (the one set by the closest parent,
+                // ignoring any other set by a further parent) at the line box edges.
+                // (So, increasing line-height to make the borders from 2 lines more noticable/disctinct
+                // won't work: the borders will go away from the text, but will continue to stick to each
+                // others... It would be quite a lot more complicated to handle this properly, and hopefully
+                // this implementation is good enough in practice.)
+                // This limitations is also quite noticable with <img> having borders: the border may be
+                // drawn over by the image, or there may be blanks between the image and some border
+                // sides (ie. if an image sits at the baseline, the border will be drawn under the strut,
+                // leaving some gap below the image)...
+                if ( has_inline_borders ) {
+                    // Draw top border, and then bottom border (we use the same kind
+                    // of logic with lastWordStart/End as for background color above)
+                    for (int side=0 ; side <=2; side+=2) {
+                        ldomNode * lastBorderNode = NULL;
+                        int lastBorderWordStart = -1;
+                        int lastBorderWordEnd = -1;
+                        for (j=0; j<frmline->word_count; j++) {
+                            word = &frmline->words[j];
+                            srcline = &m_pbuffer->srctext[word->src_text_index];
+                            ldomNode * node = (ldomNode *) srcline->object;
+                            ldomNode * thisBorderNode = NULL;
+                            if ( srcline->flags & LTEXT_HAS_TOP_BOTTOM_BORDER ) {
+                                // Find out the nearest parent node that carries some border
+                                ldomNode * tmp = node;
+                                if (tmp->isEffectiveText())
+                                    tmp = tmp->getParentNode();
+                                while ( tmp && tmp->getRendMethod() != erm_final ) {
+                                    int border = measureBorder(tmp, side);
+                                    if ( border > 0 ) {
+                                        thisBorderNode = tmp;
+                                        break;
+                                    }
+                                    tmp = tmp->getParentNode();
                                 }
                             }
-                            else {
-                                logInlineBorder(lastBorderNode, side,
-                                            lastBorderWordStart, lastBorderWordEnd,
-                                            y+frmline->y, frmline->height);
+                            if ( thisBorderNode != lastBorderNode && lastBorderWordStart != -1 ) {
+                                // The previous border over previous words ends: draw it
                                 drawBorder(buf, lastBorderWordStart, lastBorderWordEnd,
                                             y+frmline->y, frmline->height, lastBorderNode, side);
+                                lastBorderWordStart = -1;
                             }
-                            lastBorderWordStart = -1;
-                        }
-                        lastBorderNode = thisBorderNode;
-                        if ( thisBorderNode ) {
-                            if ( word->flags & LTEXT_WORD_IS_PAD && thisBorderNode == node) {
-                                // This is a pad that is also the one providing the border: make lastBorderWordStart/End
-                                // shorter to account for outer left/right margin
-                                bool is_right_pad = srcline->o.objflags & LTEXT_OBJECT_IS_PAD_RIGHT;
-                                bool is_mirrored = word->flags & LTEXT_WORD_DIRECTION_IS_RTL; // will be drawn as if on the other side
-                                if ( is_right_pad != is_mirrored ) { // unmirrored right pad, or mirrored left pad
+                            lastBorderNode = thisBorderNode;
+                            if ( thisBorderNode ) {
+                                if ( word->flags & LTEXT_WORD_IS_PAD && thisBorderNode == node) {
+                                    // This is a pad that is also the one providing the border: make lastBorderWordStart/End
+                                    // shorter to account for outer left/right margin
+                                    bool is_right_pad = srcline->o.objflags & LTEXT_OBJECT_IS_PAD_RIGHT;
+                                    bool is_mirrored = word->flags & LTEXT_WORD_DIRECTION_IS_RTL; // will be drawn as if on the other side
+                                    if ( is_right_pad != is_mirrored ) { // unmirrored right pad, or mirrored left pad
+                                        if ( lastBorderWordStart < 0 )
+                                            lastBorderWordStart = x + frmline->x + word->x;
+                                        lastBorderWordEnd = x + frmline->x + word->x + word->o.height;
+                                    }
+                                    else { // unmirrored left pad, or mirrored right pad
+                                        lastBorderWordStart = x + frmline->x + word->x + word->width - word->o.height;
+                                        lastBorderWordEnd = x + frmline->x + word->x + word->width;
+                                    }
+                                }
+                                else { // normal word: use its full width
                                     if ( lastBorderWordStart < 0 )
-                                        lastBorderWordStart = (is_vertical ? y : x) + frmline->x + word->x;
-                                    lastBorderWordEnd = (is_vertical ? y : x) + frmline->x + word->x + word->o.height;
-                                }
-                                else { // unmirrored left pad, or mirrored right pad
-                                    lastBorderWordStart = (is_vertical ? y : x) + frmline->x + word->x + word->width - word->o.height;
-                                    lastBorderWordEnd = (is_vertical ? y : x) + frmline->x + word->x + word->width;
+                                        lastBorderWordStart = x + frmline->x + word->x;
+                                    lastBorderWordEnd = x + frmline->x + word->x + word->width;
                                 }
                             }
-                            else { // normal word: use its full width
-                                if ( lastBorderWordStart < 0 )
-                                    lastBorderWordStart = (is_vertical ? y : x) + frmline->x + word->x;
-                                lastBorderWordEnd = (is_vertical ? y : x) + frmline->x + word->x + word->width;
+                            else { // no new border
+                                lastBorderWordStart = -1;
+                                lastBorderWordEnd = -1;
                             }
                         }
-                        else { // no new border
-                            lastBorderWordStart = -1;
-                            lastBorderWordEnd = -1;
-                        }
-                    }
-                    // Done with this line, any previous border ends: draw it
-                    if ( lastBorderNode && lastBorderWordStart != -1 ) {
-                        if ( is_vertical ) {
-                            if ( side != 0 || isFirstVerticalInlineBorderFragment(lastBorderNode) ) {
-                                logInlineBorder(lastBorderNode, side,
-                                                line_x - (int)frmline->height, line_x,
-                                                lastBorderWordStart,
-                                                lastBorderWordEnd - lastBorderWordStart);
-                                drawBorder(buf, line_x - (int)frmline->height, line_x,
-                                                lastBorderWordStart,
-                                                lastBorderWordEnd - lastBorderWordStart,
-                                                lastBorderNode, side);
-                            }
-                        }
-                        else {
-                            logInlineBorder(lastBorderNode, side,
-                                        lastBorderWordStart, lastBorderWordEnd,
-                                        y+frmline->y, frmline->height);
+                        // Done with this line, any previous border ends: draw it
+                        if ( lastBorderNode && lastBorderWordStart != -1 ) {
                             drawBorder(buf, lastBorderWordStart, lastBorderWordEnd,
                                         y+frmline->y, frmline->height, lastBorderNode, side);
                         }
                     }
-                }
 
-                // Draw left/right border on pads.
-                // We draw it after any top/bottom border, so it can be drawn over them
-                // and be noticable (otherwise, top/bottom drawn over left/right margin
-                // would reduce their visible height and make them shorted, possible
-                // not noticable if dotted/dashed of a different color).
-                for (j=0; j<frmline->word_count; j++) {
-                    word = &frmline->words[j];
-                    srcline = &m_pbuffer->srctext[word->src_text_index];
-                    if (word->flags & LTEXT_WORD_IS_PAD && (word->o.baseline
-                            || (is_vertical && (measureBorder((ldomNode *) srcline->object, 1) > 0
-                                || measureBorder((ldomNode *) srcline->object, 3) > 0)))) {
-                        bool is_right_pad = srcline->o.objflags & LTEXT_OBJECT_IS_PAD_RIGHT;
-                        bool is_mirrored = word->flags & LTEXT_WORD_DIRECTION_IS_RTL; // will be drawn as if on the other side
-                        ldomNode * node = (ldomNode *) srcline->object;
-                        if (is_vertical) {
-                            // Blaze: extracted to lvtextfm_vert.cpp.
-                            drawVerticalPadBorders(buf, m_pbuffer, frmline, srcline, word, j,
-                                y, line_x, node, is_right_pad, is_mirrored);
-                        } else {
+                    // Draw left/right border on pads.
+                    // We draw it after any top/bottom border, so it can be drawn over them
+                    // and be noticable (otherwise, top/bottom drawn over left/right margin
+                    // would reduce their visible height and make them shorted, possible
+                    // not noticable if dotted/dashed of a different color).
+                    for (j=0; j<frmline->word_count; j++) {
+                        word = &frmline->words[j];
+                        srcline = &m_pbuffer->srctext[word->src_text_index];
+                        if (word->flags & LTEXT_WORD_IS_PAD && word->o.baseline ) {
+                            bool is_right_pad = srcline->o.objflags & LTEXT_OBJECT_IS_PAD_RIGHT;
+                            bool is_mirrored = word->flags & LTEXT_WORD_DIRECTION_IS_RTL; // will be drawn as if on the other side
+                            ldomNode * node = (ldomNode *) srcline->object;
                             if ( is_right_pad != is_mirrored ) { // unmirrored right pad, or mirrored left pad
                                 int x0 = x + frmline->x + word->x + word->o.height - word->o.baseline;
                                 int x1 = x0 + word->o.baseline;
@@ -7677,9 +7596,10 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                 }
             }
 
+            int lastWordEnd = -1;
             if ( block && buf->WantsTextLines() )
                 reportTextLine( buf, block, m_pbuffer, frmline, is_vertical, is_vertical ? y : x,
-                    is_vertical ? line_x - (int)frmline->height : line_y + (int)frmline->baseline );
+                    is_vertical ? (m_pbuffer->writing_mode == css_wm_vertical_lr ? line_x : line_x - (int)frmline->height) : line_y + (int)frmline->baseline );
 
             // process marks
 #ifndef CR_USE_INVERT_FOR_SELECTION_MARKS
@@ -7768,7 +7688,7 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                 word = &frmline->words[j];
                 srcline = &m_pbuffer->srctext[word->src_text_index];
                 ldomNode * vertical_decoration_owner = NULL;
-                VerticalDecorationMetrics overline_metrics = {0, 0, 0, 0, NULL};
+                VerticalDecorationMetrics overline_metrics = {0, 0, 0, NULL};
                 bool separate_overline = false;
                 int overline_back_gap = 0;
                 if ( (srcline->flags & LTEXT_HAS_EXTRA) && getLTextExtraProperty(srcline, LTEXT_EXTRA_CSS_HIDDEN) && !buf->WantsHiddenContent() ) {
@@ -8153,7 +8073,6 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                             line_x - (int)frmline->height,
                             line_x,
                             0,
-                            0,
                             NULL
                         };
                         lUInt32 primary_decoration = (drawFlags & LTEXT_TD_UNDERLINE)
@@ -8161,12 +8080,12 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                                 ? LTEXT_TD_OVERLINE : (drawFlags & LTEXT_TD_LINE_THROUGH);
                         getVerticalDecorationMetrics(m_pbuffer, frmline,
                                 (ldomNode *)srcline->object, primary_decoration,
-                                line_x, metrics);
+                                line_x, vertical_line_has_image, metrics);
                         if ( drawFlags & LTEXT_TD_OVERLINE ) {
                             overline_metrics = metrics;
                             getVerticalDecorationMetrics(m_pbuffer, frmline,
                                     (ldomNode *)srcline->object, LTEXT_TD_OVERLINE,
-                                    line_x, overline_metrics);
+                                    line_x, vertical_line_has_image, overline_metrics);
                             if ( overline_metrics.owner == last_vertical_overline_owner
                                     && last_vertical_overline_end >= 0 )
                                 overline_back_gap = word->x - last_vertical_overline_end;
@@ -8191,13 +8110,7 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                             text_decoration_back_gap = overline_back_gap;
                         }
                         else {
-                            // A vertical underline and border-right occupy the
-                            // same logical inline-end edge. Start the underline
-                            // at the border's inner edge so the two CSS strokes
-                            // overlap instead of becoming adjacent rules.
-                            h = metrics.inline_end
-                                    - metrics.inline_end_border_width
-                                    + (script_shift > 0 ? script_shift : 0);
+                            h = metrics.inline_end + (script_shift > 0 ? script_shift : 0);
                         }
                         if (underline & css_style_rec_t::side_left)
                             h = metrics.inline_start + std::min(script_shift, 0);

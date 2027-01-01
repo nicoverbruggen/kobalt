@@ -400,6 +400,24 @@ void vertical()
                                     QRect(0, 0, page.height(), page.width())))
         require(band.width() == page.height(), "A page-wide vertical rule must reach both edges");
 
+    for (const QByteArray mode : { "vertical-lr", "vertical-rl" }) {
+        EngineDocument bordered(test::readerFonts());
+        open(bordered,
+             "<div style='writing-mode:" + mode + ";border:2px solid black;padding:8px'><p>"
+                     + QByteArray("甲乙丙").repeated(21) + "</p></div>");
+        const auto bare = bordered.image(0).transformed(turn);
+        rule(bordered, "solid");
+        const auto stripes = changes(bare, bordered.image(0).transformed(turn), bare.rect());
+        require(stripes.size() >= 2, "Expected several bordered columns");
+        for (const auto &stripe : stripes) {
+            require(stripe.width() > page.width(),
+                    "A vertical rule stopped at the screen width inside a border");
+            for (int x = stripe.left(); x <= stripe.right(); ++x)
+                require(qGray(bare.pixel(x, stripe.top())) > 128,
+                        "A vertical rule crossed the paragraph border");
+        }
+    }
+
     EngineDocument mixed(test::readerFonts());
     open(mixed,
          "<p>Before</p><div style='writing-mode:vertical-rl;height:6em'>日本語</div>"

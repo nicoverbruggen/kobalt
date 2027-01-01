@@ -418,9 +418,10 @@ public:
                 bounds = QRect(span.left(), bounds.top(), span.width(), bounds.height());
         }
         const int thickness = ruledLines.thickness;
-        // Away from the text is down, or left in vertical text.
-        const int edge = line.vertical ? line.edge - ruledLines.offset
-                                       : line.edge + ruleGap + ruledLines.offset;
+        // Move toward the next line or column.
+        const int edge = line.verticalLR ? line.edge + ruledLines.offset - thickness
+                : line.vertical          ? line.edge - ruledLines.offset
+                                         : line.edge + ruleGap + ruledLines.offset;
         const QRect rule = (line.vertical ? QRect(edge, start, thickness, end - start)
                                           : QRect(start, edge, end - start, thickness))
                                    .intersected(bounds);

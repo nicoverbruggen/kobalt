@@ -4787,6 +4787,10 @@ void renderFinalBlock( ldomNode * enode, LFormattedText * txform, RenderRectAcce
             int padding_end = lengthToPx( enode, style->padding[L.padIE()], width );
             bool has_vertical_block_border = L.isVertical()
                 && (measureBorder(enode, 3) > 0 || measureBorder(enode, 1) > 0);
+            // Blaze: a wrapped vertical span needs its side borders on columns
+            // that contain neither of its pads. Propagate the border flag there too.
+            if ( has_vertical_block_border )
+                flags |= LTEXT_HAS_TOP_BOTTOM_BORDER;
             if ( margin_start > 0 || border_start > 0 || padding_start > 0
                     || margin_end > 0 || border_end > 0 || padding_end > 0
                     || has_vertical_block_border ) {

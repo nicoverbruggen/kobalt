@@ -707,6 +707,130 @@ static void checkVerticalSpacing()
     }
 }
 
+// Line spacing moves vertical columns apart. It must leave the boxes around
+// individual characters and nested commentary markers at their own font size.
+static void checkVerticalInlineBoxes()
+{
+    constexpr int em = 40;
+    const auto fonts = test::readerFonts();
+    const auto render = [&](const QByteArray &mode, int spacing, const QByteArray &text) {
+        test::EpubPackage package("Inline boxes", "zh-CN");
+        package.version = "3.0";
+        const auto data = test::epub(
+                { { "v.xhtml",
+                    "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>body{writing-mode:"
+                            + mode
+                            + "}p{margin:0;text-indent:0}.box{color:white;background:black;"
+                              "border:1px solid black;width:0.9em;margin:2px 0}"
+                              ".inverse{color:black;background:white}"
+                              "</style></head><body><p>"
+                            + text + "</p></body></html>" } },
+                package);
+        EngineDocument reader(fonts);
+        QString error;
+        require(reader.openResources(test::memoryResources(data), test::resourceSizes(data),
+                                     QSize(480, 720),
+                                     { { "font_face", "Noto Serif CJK SC" },
+                                       { "font_pixels", em },
+                                       { "line_spacing", spacing },
+                                       { "line_spacing_version", 1 } },
+                                     &error),
+                qPrintable(error));
+        return reader.image(0);
+    };
+    for (const QByteArray mode : { "vertical-rl", "vertical-lr" }) {
+        const QByteArray markers = "口<span class='box'>庚</span>口<span class='box'>蒙"
+                                   "<span class='inverse'><span>側</span></span></span>側";
+        const auto normal = render(mode, 140, markers);
+        const auto weighted = [&](int weight) {
+            return render(mode, 140,
+                          "<span style='font-weight:" + QByteArray::number(weight) + "'>" + markers
+                                  + "</span>");
+        };
+        require(weighted(600) == normal, "Bundled CJK markers gained synthetic semibold strokes");
+        require(weighted(700) != normal, "Bundled CJK markers lost bold strokes");
+        const auto wide = render(mode, 190, markers);
+        const auto boxes = columnInk(normal);
+        const auto spaced = columnInk(wide);
+        require(boxes.size() == 5 && spaced.size() == 5, "Missing vertical inline marker");
+        for (int i : { 1, 3 }) {
+            const auto box = boxes[i];
+            require(box.width() == spaced[i].width() && box.width() > em && box.width() < em * 1.4,
+                    "Vertical inline marker grew with line spacing");
+            require(normal.copy(box) == wide.copy(spaced[i]),
+                    "Line spacing moved the glyph inside its border");
+            require(qAbs(box.center().x() - boxes[0].center().x()) <= 1,
+                    "Vertical inline marker left the text axis");
+            for (int y = box.top(); y <= box.bottom(); ++y)
+                require(qGray(normal.pixel(box.left(), y)) == 0
+                                && qGray(normal.pixel(box.right(), y)) == 0,
+                        "A nested span interrupted a vertical side border");
+            for (int x = box.left(); x <= box.right(); ++x)
+                require(qGray(normal.pixel(x, box.top())) == 0
+                                && qGray(normal.pixel(x, box.bottom())) == 0,
+                        "A vertical marker has an open end");
+        }
+        require(boxes[3].height() > boxes[1].height() * 3 / 2,
+                "The outer border lost the second character");
+        // The second cell must show the same black glyph as the plain text after it.
+        const int border = (boxes[3].width() - em) / 2;
+        const auto inner =
+                normal.copy(boxes[3].left() + border, boxes[3].bottom() - border - em + 1, em, em);
+        require(inner.copy(ink(inner)) == normal.copy(boxes[4]),
+                "The nested background obscured the character");
+
+        const auto adjacent = render(mode, 140,
+                                     "<span class='box'>庚</span><br/>"
+                                     "<span class='box'>蒙</span>");
+        const auto columns = columnInk(adjacent.transformed(QTransform().rotate(90)));
+        require(columns.size() == 2 && columns[0].height() == boxes[1].width()
+                        && columns[1].height() == boxes[1].width(),
+                "Markers in neighbouring columns touch");
+        const auto ruby =
+                render(mode, 140, "<span class='box'>庚</span>口<ruby>口<rt>一</rt></ruby>");
+        const auto withRuby = columnInk(ruby);
+        require(!withRuby.isEmpty() && ruby.copy(withRuby.first()) == normal.copy(boxes[1]),
+                "Ruby changed an inline marker in the same column");
+
+        const auto fills = render(mode, 180,
+                                  "<span style='background:black;color:white'>口</span>"
+                                  "<span style='background:black;color:white;"
+                                  "font-size:0.75em'>口</span>");
+        const auto bounds = ink(fills);
+        const auto raised = render(mode, 180,
+                                   "<span style='background:black;color:white'>"
+                                   "<sup>一</sup>文</span>");
+        require(ink(raised).left() == bounds.left(),
+                "A leading superscript moved the background of its parent");
+        require(bounds.width() == em
+                        && ink(fills.copy(0, bounds.bottom(), fills.width(), 1)).width()
+                                == em * 3 / 4,
+                "Vertical inline backgrounds ignored the font size");
+        const auto padded =
+                ink(render(mode, 190, "<span class='box' style='padding:0 0.25em'>庚</span>"));
+        require(padded.width() == boxes[1].width() + em / 2, "Vertical inline padding was lost");
+
+        const QByteArray style =
+                "<span style='border-right:0.15em solid black;padding-right:0.1em;";
+        require(render(mode, 180, style + "'>文</span>")
+                        == render(mode, 180, style + "text-decoration:underline'>文</span>"),
+                "A vertical underline drew a second rule beside the right border");
+
+        // White text leaves only the two rules visible in each column.
+        const auto wrapped = render(
+                mode, 160,
+                "<span style='color:white;border-left:1px solid black;border-right:1px solid black'>"
+                        + QByteArray("文").repeated(40) + "</span>");
+        const auto rules = columnInk(wrapped.transformed(QTransform().rotate(90)));
+        require(rules.size() >= 6 && rules.size() % 2 == 0,
+                "Side borders did not continue across columns");
+        for (int i = 0; i < rules.size(); i += 2)
+            require(rules[i].width() == rules[i + 1].width()
+                            && rules[i + 1].bottom() - rules[i].top() + 1 == boxes[1].width(),
+                    "A wrapped vertical border changed width");
+    }
+}
+
 // The default margins follow the writing mode. The space between two paragraphs
 // and the indentation of a block are the same in vertical and horizontal text.
 static void checkVerticalMargins()
@@ -1391,6 +1515,7 @@ int main(int argc, char **argv)
     checkVerticalOrigins();
     checkChinesePunctuation();
     checkVerticalSpacing();
+    checkVerticalInlineBoxes();
     checkVerticalMargins();
     checkPageBalance();
     checkMixedBoxes();

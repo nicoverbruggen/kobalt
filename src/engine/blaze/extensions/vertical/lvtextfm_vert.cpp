@@ -2565,33 +2565,47 @@ bool applyVerticalNNRubyCenterDistribution(
     return true;
 }
 
-// =============================================================================
-// drawBorderVertical
-//
-// Fork-only helper for vertical-rl mode.  CSS physical left/right borders
-// map to thin stripes at the column's right (bdidx=1) or left (bdidx=3)
-// screen-X edge, spanning y_start..y_end in screen-Y (= the element's
-// inline extent).  Delegates to drawBorder() (in lvtextfm.cpp) for the
-// actual draw so color/style/dot/interval resolution stays single-sourced
-// — any upstream change to drawBorder() is picked up automatically.
-// =============================================================================
-static void drawBorderVertical(LVDrawBuf * buf, int line_x, int col_width,
-                               int y_start, int y_end,
-                               ldomNode * borderNode, int bdidx) {
+// The glyph and its background share the same origin. A wide image centers
+// the text in the enlarged column. Ruby keeps its annotation space on the right.
+static int verticalCharacterLeft(formatted_text_fragment_t * pbuffer, formatted_line_t * line,
+        src_text_fragment_t * src, int line_x, int em, bool line_has_image)
+{
+    int left = line_x - line->height;
+    int width = line_has_image && (int)line->height > em ? (int)line->height : pbuffer->strut_height;
+    if ( (int)line->height <= width && em < width )
+        left += (width - em) / 2 + getVerticalScriptShift(src, width, em);
+    return left;
+}
+
+// The underline and the right border start at the same padding edge.
+struct VerticalPaddingEdges {
+    int left, right;
+};
+
+static VerticalPaddingEdges verticalPaddingEdges(formatted_text_fragment_t * pbuffer,
+        formatted_line_t * line, ldomNode * node, src_text_fragment_t * src,
+        int line_x, bool line_has_image)
+{
+    int em = node->getFont()->getSize();
+    int origin = verticalCharacterLeft(pbuffer, line, src, line_x, em, line_has_image);
+    css_style_ref_t style = node->getStyle();
+    return {
+        origin - std::max(0, lengthToPx(node, style->padding[0], pbuffer->width)),
+        origin + em + std::max(0, lengthToPx(node, style->padding[1], pbuffer->width))
+    };
+}
+
+// drawBorder expects the two edges of the stripe for a physical side border.
+static void drawBorderVertical(LVDrawBuf * buf, const VerticalPaddingEdges & edges,
+        int y_start, int y_end, ldomNode * borderNode, int bdidx)
+{
     int bw = measureBorder(borderNode, bdidx);
-    int x0, x1;
-    if ( bdidx == 1 ) {          // right border → right edge of column
-        x0 = line_x - bw;
-        x1 = line_x;
-    } else if ( bdidx == 3 ) {   // left border → left edge of column
-        x0 = line_x - col_width;
-        x1 = line_x - col_width + bw;
-    } else {
-        assert(0); // vertical helper only handles left/right
+    if ( bw <= 0 )
         return;
-    }
+    int x0 = bdidx == 1 ? edges.right : edges.left - bw;
+    int x1 = x0 + bw;
     drawBorder(buf, x0, x1, y_start, y_end - y_start, borderNode, bdidx);
-    if ( bdidx == 1 && bw > 0 && y_end > y_start ) {
+    if ( bdidx == 1 ) {
         css_style_ref_t style = borderNode->getStyle();
         css_length_t border_color = style->border_color[bdidx];
         lUInt32 color = border_color.type == css_val_color
@@ -2611,7 +2625,7 @@ static void drawBorderVertical(LVDrawBuf * buf, int line_x, int col_width,
 bool getVerticalDecorationMetrics(formatted_text_fragment_t * pbuffer,
                                   formatted_line_t * frmline,
                                   ldomNode * node, lUInt32 decoration_flags,
-                                  int line_x,
+                                  int line_x, bool line_has_image,
                                   VerticalDecorationMetrics & metrics)
 {
     if ( !node )
@@ -2636,8 +2650,6 @@ bool getVerticalDecorationMetrics(formatted_text_fragment_t * pbuffer,
     if ( !decoration_node || decoration_node->getFont().isNull() )
         return false;
     metrics.thickness = decoration_node->getFont()->getUnderlineThickness();
-    metrics.inline_end_border_width = (decoration_flags & LTEXT_TD_UNDERLINE)
-            ? measureBorder(decoration_node, 1) : 0;
     metrics.owner = decoration_node;
     // Resolve the largest font in the establishing inline box. A TOC link
     // commonly switches between 90% and 140% descendants: the left sideline
@@ -2670,62 +2682,112 @@ bool getVerticalDecorationMetrics(formatted_text_fragment_t * pbuffer,
     // side; its right sideline belongs at line_x - 6. Ruby bases use their
     // own tight line box, so this gives identical coordinates with or
     // without ruby instead of creating a 6px step at every ruby boundary.
-    metrics.inline_end = line_x - (column_width - reference_em) / 2;
+    if ( (decoration_flags & LTEXT_TD_UNDERLINE) && measureBorder(decoration_node, 1) > 0 ) {
+        // The caller applies the script shift after resolving the decoration.
+        metrics.inline_end = verticalPaddingEdges(pbuffer, frmline, decoration_node,
+                NULL, line_x, line_has_image).right;
+    }
+    else
+        metrics.inline_end = line_x - (column_width - reference_em) / 2;
     return true;
 }
 
-// =============================================================================
-// drawVerticalPadBorders
-//
-// Extracted from LFormattedText::Draw's PAD border branch.  In vertical-rl
-// mode, x and y are swapped: x+frmline->x+word->x is a screen-Y value
-// (inline position), not screen-X.  The border spans the element's inline
-// (screen-Y) extent; we scan frmline->words[] for the paired PAD to find
-// the other boundary.
-// =============================================================================
-void drawVerticalPadBorders(
-    LVDrawBuf * buf, formatted_text_fragment_t * pbuffer,
-    formatted_line_t * frmline, src_text_fragment_t * srcline,
-    formatted_word_t * word, int j,
-    int y, int line_x, ldomNode * node,
-    bool is_right_pad, bool is_mirrored)
+// A span can cross a column boundary. Only its first and last fragments
+// contain the pads that reserve space for the top and bottom borders.
+struct VerticalInlineFragment {
+    ldomNode * node;
+    src_text_fragment_t * src;
+    int top, bottom;
+    bool first, last;
+};
+
+void drawVerticalInlineBoxes(LVDrawBuf * buf, formatted_text_fragment_t * pbuffer,
+        formatted_line_t * line, int y, int line_x, bool line_has_image)
 {
-    if ( is_right_pad != is_mirrored ) {
-        // Right PAD marks element end; scan backward for the left PAD.
-        // Use y+frmline->x (not y+x+frmline->x): x = draw_y0 is block-direction
-        // (screen-X), adding it to a screen-Y value gives a wrong coordinate.
-        int y_end = y + (int)frmline->x + (int)word->x;
-        int y_start = y + (int)frmline->x; // fallback: frmline inline start
-        for ( int k = j - 1; k >= 0; k-- ) {
-            formatted_word_t * pw = &frmline->words[k];
-            if ( (pw->flags & LTEXT_WORD_IS_PAD)
-                  && (pbuffer->srctext[pw->src_text_index].object == srcline->object) ) {
-                y_start = y + (int)frmline->x + (int)pw->x + (int)pw->width;
-                break;
+    // Keep parent boxes before their children so a nested background covers
+    // just its own part of the parent. Plain text needs no node lookups.
+    std::vector<VerticalInlineFragment> boxes;
+    std::vector<size_t> open;
+    std::vector<ldomNode *> path;
+    for ( int i = 0; i < line->word_count; ++i ) {
+        formatted_word_t * word = &line->words[i];
+        src_text_fragment_t * src = &pbuffer->srctext[word->src_text_index];
+        bool pad = word->flags & LTEXT_WORD_IS_PAD;
+        if ( !(src->flags & (LTEXT_HAS_TOP_BOTTOM_BORDER | LTEXT_SRC_IS_OBJECT))
+                && IS_COLOR_FULLY_TRANSPARENT(src->bgcolor) ) {
+            open.clear();
+            continue;
+        }
+        if ( (src->flags & LTEXT_HAS_EXTRA) && getLTextExtraProperty(src, LTEXT_EXTRA_CSS_HIDDEN)
+                && !buf->WantsHiddenContent() )
+            continue;
+        ldomNode * node = (ldomNode *)src->object;
+        path.clear();
+        for ( ldomNode * n = node && node->isEffectiveText() ? node->getParentNode() : node;
+                n && n->getRendMethod() != erm_final; n = n->getParentNode() ) {
+            if ( n->getRendMethod() == erm_inline )
+                path.push_back(n);
+        }
+        int start = y + line->x + word->x;
+        int end = start + ((word->flags & LTEXT_WORD_IS_IMAGE)
+                ? getVerticalImageInlineAdvance(word) : (int)word->width);
+        size_t depth = 0;
+        bool script = false;
+        for ( auto it = path.rbegin(); it != path.rend(); ++it, ++depth ) {
+            // A leading superscript or subscript must not shift its parent's box.
+            if ( !script && isVerticalScript(src) ) {
+                css_length_t align = (*it)->getStyle()->vertical_align;
+                script = align.type == css_val_unspecified
+                        && (align.value == css_va_super || align.value == css_va_sub);
+            }
+            if ( depth == open.size() || boxes[open[depth]].node != *it ) {
+                open.resize(depth);
+                open.push_back(boxes.size());
+                boxes.push_back({*it, script ? src : NULL, start, end, false, false});
+            }
+            VerticalInlineFragment & box = boxes[open[depth]];
+            box.bottom = end;
+            if ( pad && node == box.node ) {
+                // A pad includes the margin, but only the border and padding
+                // (word->o.height) are inside this element's painted area.
+                bool right = src->o.objflags & LTEXT_OBJECT_IS_PAD_RIGHT;
+                bool mirrored = word->flags & LTEXT_WORD_DIRECTION_IS_RTL;
+                if ( right != mirrored ) {
+                    box.last = true;
+                    box.bottom = start + word->o.height;
+                }
+                else {
+                    box.first = true;
+                    box.top = end - word->o.height;
+                }
             }
         }
-        VerticalDecorationMetrics metrics = {
-            line_x - (int)frmline->height, line_x, 0, 0, NULL
-        };
-        getVerticalDecorationMetrics(pbuffer, frmline, node,
-                LTEXT_TD_UNDERLINE, line_x, metrics);
-        drawBorderVertical(buf, metrics.inline_end, (int)frmline->height,
-                y_start, y_end, node, 1);
+        open.resize(depth);
     }
-    else {
-        // Left PAD marks element start; scan forward for the right PAD.
-        int y_start = y + (int)frmline->x + (int)word->x + (int)word->width;
-        int y_end = -1;
-        for ( int k = j + 1; k < frmline->word_count; k++ ) {
-            formatted_word_t * pw = &frmline->words[k];
-            if ( (pw->flags & LTEXT_WORD_IS_PAD)
-                  && (pbuffer->srctext[pw->src_text_index].object == srcline->object) ) {
-                y_end = y + (int)frmline->x + (int)pw->x;
-                break;
-            }
-        }
-        if ( y_end >= y_start )
-            drawBorderVertical(buf, line_x, (int)frmline->height, y_start, y_end, node, 3);
+
+    for ( const auto & box : boxes ) {
+        ldomNode * node = box.node;
+        if ( box.bottom <= box.top || node->getFont().isNull() )
+            continue;
+        css_style_ref_t style = node->getStyle();
+        VerticalPaddingEdges edges = verticalPaddingEdges(pbuffer, line, node,
+                box.src, line_x, line_has_image);
+        int left = edges.left - measureBorder(node, 3);
+        int right = edges.right + measureBorder(node, 1);
+        lUInt32 color = style->background_color.type == css_val_color
+                ? style->background_color.value : style->color.value;
+        if ( !IS_COLOR_FULLY_TRANSPARENT(color) )
+            buf->FillRect(left, box.top, right, box.bottom,
+                    buf->getInvertColors() ? invertNonGrayscaleColor(color) : color);
+        if ( verticalTextDebugEnabled() && isVerticalInlineBorderDebugClass(node->getAttributeValue(attr_class)) )
+            fprintf(stderr, "KO_DEBUG_VERT_BG inline_border path=%s rect=(%d,%d,%d,%d)\n",
+                    LCSTR(ldomXPointer(node, 0).toString()), left, box.top, right, box.bottom);
+        if ( box.first && measureBorder(node, 0) > 0 )
+            drawBorder(buf, left, right, box.top, box.bottom - box.top, node, 0);
+        if ( box.last && measureBorder(node, 2) > 0 )
+            drawBorder(buf, left, right, box.top, box.bottom - box.top, node, 2);
+        drawBorderVertical(buf, edges, box.top, box.bottom, node, 1);
+        drawBorderVertical(buf, edges, box.top, box.bottom, node, 3);
     }
 }
 
@@ -3234,46 +3296,20 @@ void applyVerticalWordDraw(
             vert_skip_draw_out = true;
         return;
     }
-    // Plain CJK (and vertical-mark) word in vertical column.
-    //
-    // For vertical-rl: line_x is the column's RIGHT edge.  frmline->height
-    // is the column width.  Using line_x - frmline->height places the
-    // glyph's LEFT edge at the column's LEFT boundary, so full-width CJK
-    // glyphs fit exactly [line_x - col_width, line_x] with no overflow.
-    //
-    // word->y encodes horizontal-mode baseline alignment (small chars
-    // pushed downward in horizontal text).  In vertical-rl this must NOT
-    // shift the glyph leftward inside the column.  Plain-text words ignore
-    // it; only inline-box words use word->y to select sub-column position.
-    x0_out = line_x - frmline->height;
-    // Centre plain-text chars on the column axis (JLReq typesetting).  Skip when
-    // the column is inflated by a ruby inline box (frmline->height > strut)
-    // — adding (strut-em)/2 would push the glyph into the annotation zone.
-    {
-        int em    = font->getSize();
-        int strut = pbuffer->strut_height;
-        // A replaced inline can widen a mixed line beyond the text strut.
-        // Keep ordinary CJK on the same central column axis as the image,
-        // TCY and rotated Latin branches. Ruby-only inflation is different:
-        // its annotation deliberately occupies one side of the base column.
-        if ( line_has_image && (int)frmline->height > em )
-            x0_out += ((int)frmline->height - em) / 2
-                    + getVerticalScriptShift(srcline, frmline->height, em);
-        else if ( (int)frmline->height <= strut && em < strut )
-            x0_out += (strut - em) / 2 + getVerticalScriptShift(srcline, strut, em);
-
-        if ( line_has_image ) {
-            int expected_x0 = line_x - (int)frmline->height
-                    + ((int)frmline->height - em) / 2;
-            int drift = x0_out - expected_x0;
-            if ( drift < 0 )
-                drift = -drift;
-            ltext_vert_mixed_image_axis_sample_count++;
-            if ( drift > 0 ) {
-                ltext_vert_mixed_image_axis_drift_count++;
-                if ( drift > ltext_vert_mixed_image_axis_drift_max_px )
-                    ltext_vert_mixed_image_axis_drift_max_px = drift;
-            }
+    // Plain CJK ignores the horizontal baseline offset in word->y.
+    x0_out = verticalCharacterLeft(pbuffer, frmline, srcline, line_x, font->getSize(), line_has_image);
+    if ( line_has_image ) {
+        int em = font->getSize();
+        int expected_x0 = line_x - (int)frmline->height
+                + ((int)frmline->height - em) / 2;
+        int drift = x0_out - expected_x0;
+        if ( drift < 0 )
+            drift = -drift;
+        ltext_vert_mixed_image_axis_sample_count++;
+        if ( drift > 0 ) {
+            ltext_vert_mixed_image_axis_drift_count++;
+            if ( drift > ltext_vert_mixed_image_axis_drift_max_px )
+                ltext_vert_mixed_image_axis_drift_max_px = drift;
         }
     }
     JLReqVertClass curr_cjk_class = JLREQ_VERT_OTHER;

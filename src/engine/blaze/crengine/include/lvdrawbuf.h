@@ -48,7 +48,8 @@ struct lvTextLine {
     int textStart, textEnd; ///< inline extent of the visible words
     bool startAtFloat; ///< a float limits the start
     bool endAtFloat;   ///< a float limits the end
-    int edge;          ///< baseline of a horizontal line, left edge of a vertical column
+    int edge;          ///< baseline of a horizontal line, trailing edge of a vertical column
+    bool verticalLR;
 };
 
 /// Abstract drawing buffer

@@ -138,23 +138,16 @@ struct VerticalDecorationMetrics {
     int inline_start;
     int inline_end;
     int thickness;
-    int inline_end_border_width;
     ldomNode * owner;
 };
 bool getVerticalDecorationMetrics(
     formatted_text_fragment_t * pbuffer, formatted_line_t * frmline,
-    ldomNode * node, lUInt32 decoration_flags, int line_x,
+    ldomNode * node, lUInt32 decoration_flags, int line_x, bool line_has_image,
     VerticalDecorationMetrics & metrics);
 
-// Vertical-mode PAD border drawing (defined in lvtextfm_vert.cpp).  Handles
-// both right-pad and left-pad cases.  Scans frmline->words[] for the paired
-// PAD to determine the border's inline-direction extent.
-void drawVerticalPadBorders(
-    LVDrawBuf * buf, formatted_text_fragment_t * pbuffer,
-    formatted_line_t * frmline, src_text_fragment_t * srcline,
-    formatted_word_t * word, int j,
-    int y, int line_x, ldomNode * node,
-    bool is_right_pad, bool is_mirrored);
+// Paint each inline element's portion of this column before drawing its text.
+void drawVerticalInlineBoxes(LVDrawBuf * buf, formatted_text_fragment_t * pbuffer,
+        formatted_line_t * line, int y, int line_x, bool line_has_image);
 
 // Update vert state after a Latin-in-vertical word's DrawTextString call.
 // Advances vert_min_next_x by word->width (NOT _adv — see comment in

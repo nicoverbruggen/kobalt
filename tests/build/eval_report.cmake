@@ -1,0 +1,130 @@
+# Summaries distinguish movement from failure, retain missing evidence, and embed book text as data.
+cmake_minimum_required(VERSION 3.22)
+set(bundle "${CMAKE_CURRENT_BINARY_DIR}/eval-report")
+file(MAKE_DIRECTORY "${bundle}/compare" "${bundle}/reading")
+foreach(side IN ITEMS base target)
+    foreach(path IN ITEMS ${side}/tests.xml ${side}/screenshots/manifest.json
+            ${side}/perf-1.json resources/${side}/perf-1.json ${side}/device-qt5/scenarios.jsonl)
+        file(WRITE "${bundle}/${path}" "fixture")
+    endforeach()
+endforeach()
+file(WRITE "${bundle}/sanitizer.xml" "fixture")
+file(WRITE "${bundle}/reading/frame.png" "fixture")
+set(manifest [=[{
+    "base":"a","target":"b","profile":"quick","device_targets":["qt5"],"stages":[
+    {"name":"base.desktop","status":"passed"},{"name":"target.desktop","status":"passed"},
+    {"name":"reading","status":"passed"},{"name":"compare","status":"passed"},
+    {"name":"base.perf","status":"passed"},{"name":"target.perf","status":"passed"}]
+}]=])
+set(clean [=[{
+    "base":{"subject":{"sha":"a"},"runs":1},"target":{"subject":{"sha":"b"},"runs":1},
+    "tests":{"compared":true,"count":3,"added":["new"]},
+    "screenshots":{"compared":true,"unexpected":0,"changed":[{"file":"v.png","volatile":true}],"added":[],"removed":[]},
+    "perf":{"compared":true,"metrics":[{"id":"turn","verdict":"same","base_ms":3,"target_ms":4}]},
+    "gate":{"verdict":"not measured"},"failed_parts":[],"comparable_notes":[]
+}]=])
+file(WRITE "${bundle}/reading/results.json" [=[{"cases":[
+    {"book":"title","mode":"Fast","status":"passed","steps":[{"step":"open","base":"reading/frame.png","excerpt":"</script><script>1"}]}]}]=])
+function(check expected report)
+    file(WRITE "${bundle}/compare/report.json" "${report}")
+    file(WRITE "${bundle}/manifest.json" "${manifest}")
+    execute_process(COMMAND "${CMAKE_COMMAND}" "-DBUNDLE=${bundle}" -P
+        "${CMAKE_CURRENT_LIST_DIR}/../../tools/eval/report.cmake" COMMAND_ERROR_IS_FATAL ANY)
+    file(READ "${bundle}/summary.json" summary)
+    string(JSON verdict GET "${summary}" verdict)
+    if(NOT verdict STREQUAL expected)
+        message(FATAL_ERROR "Expected ${expected}, got ${summary}")
+    endif()
+    file(READ "${bundle}/index.html" html)
+    if(html MATCHES "</script><script>1" OR NOT html MATCHES "application/json")
+        message(FATAL_ERROR "Invalid embedded evidence")
+    endif()
+endfunction()
+
+check(passed "${clean}")
+file(REMOVE "${bundle}/reading/frame.png")
+check(incomplete "${clean}")
+file(WRITE "${bundle}/reading/frame.png" "fixture")
+string(JSON report SET "${clean}" screenshots unexpected 1)
+check(needs_review "${report}")
+string(JSON report SET "${clean}" perf unmatched "[\"turn\"]")
+check(needs_review "${report}")
+string(JSON report SET "${clean}" gate verdict "\"fail\"")
+check(failed "${report}")
+string(JSON report SET "${clean}" perf metrics 0 verdict "\"noisy\"")
+check(needs_review "${report}")
+file(READ "${bundle}/summary.json" summary)
+string(JSON metric GET "${summary}" review perf 0 id)
+if(NOT metric STREQUAL "turn")
+    message(FATAL_ERROR "The agent summary omitted the noisy metric")
+endif()
+string(JSON report SET "${clean}" perf metrics "[]")
+check(incomplete "${report}")
+string(JSON report SET "${clean}" tests newly_failing "[\"example\"]")
+check(failed "${report}")
+string(JSON report SET "${clean}" base subject sha "\"different\"")
+check(incomplete "${report}")
+check(incomplete "malformed")
+string(JSON manifest SET "${manifest}" profile "\"release\"")
+check(incomplete "${clean}")
+foreach(stage IN ITEMS sanitizer resource-gate base.device target.device)
+    string(JSON i LENGTH "${manifest}" stages)
+    string(JSON manifest SET "${manifest}" stages ${i} "{\"name\":\"${stage}\",\"status\":\"passed\"}")
+endforeach()
+file(MAKE_DIRECTORY "${bundle}/resources/compare")
+string(JSON resources SET "${clean}" gate verdict "\"pass\"")
+file(WRITE "${bundle}/resources/compare/report.json" "${resources}")
+string(JSON report SET "${clean}" device [=[{"compared":true,"metrics":[{"id":"device.qt5.turn","verdict":"same"}]}]=])
+check(incomplete "${report}")
+string(JSON report SET "${report}" device_scenarios [=[{
+    "base":{"device.qt5.turn":{"status":"completed"}},
+    "target":{"device.qt5.turn":{"status":"completed"}}}]=])
+check(passed "${report}")
+# A runner may return only the scenario journal, or just one manual result.
+file(READ "${bundle}/summary.json" summary)
+string(JSON actual GET "${summary}" manual_not_checked)
+string(JSON both EQUAL "${actual}" [=[["device.qt5.usb_save","device.qt5.power_off_save"]]=])
+if(NOT both)
+    message(FATAL_ERROR "Missing save results were not listed: ${actual}")
+endif()
+string(JSON partial SET "${report}" device_checks [=[{"device.qt5.usb_save":{"status":"passed"}}]=])
+check(passed "${partial}")
+file(READ "${bundle}/summary.json" summary)
+string(JSON actual GET "${summary}" manual_not_checked)
+string(JSON one EQUAL "${actual}" [=[["device.qt5.power_off_save"]]=])
+if(NOT one)
+    message(FATAL_ERROR "A completed USB check should leave only the power-off check: ${actual}")
+endif()
+# The collector writes "not checked" for saves with no later manual action.
+string(JSON collected SET "${report}" device_checks [=[{
+    "device.qt5.usb_save":{"status":"not checked"},
+    "device.qt5.power_off_save":{"status":"not checked"}}]=])
+foreach(side base target)
+    string(JSON collected SET "${collected}" device_scenarios ${side} device.qt5.panel.footnote
+        [=[{"status":"skipped","reason":"the host cannot open notes"}]=])
+    string(JSON collected SET "${collected}" device_scenarios ${side} device.qt5.memory.large.reading
+        [=[{"status":"skipped","reason":"the host cannot open war-and-peace"}]=])
+endforeach()
+check(passed "${collected}")
+file(READ "${bundle}/summary.json" summary)
+string(JSON manual LENGTH "${summary}" manual_not_checked)
+string(JSON skips LENGTH "${summary}" unsupported_books)
+if(NOT manual EQUAL 2 OR NOT skips EQUAL 2)
+    message(FATAL_ERROR "The report lost manual checks or documented Kobo skips")
+endif()
+string(JSON missed SET "${collected}" device_checks device.qt5.usb_save status "\"failed\"")
+check(failed "${missed}")
+string(JSON asymmetric SET "${collected}" device_scenarios base device.qt5.panel.footnote status "\"completed\"")
+check(incomplete "${asymmetric}")
+foreach(side base target)
+    string(JSON collected SET "${collected}" device_scenarios ${side} device.qt5.panel.footnote reason "\"other reason\"")
+endforeach()
+check(incomplete "${collected}")
+string(JSON missed SET "${report}" device_checks [=[{
+    "device.qt5.check":{"status":"completed","failed_checks":["bookmark"]}}]=])
+check(failed "${missed}")
+string(JSON report SET "${report}" device_scenarios target device.qt5.turn status "\"skipped\"")
+check(incomplete "${report}")
+string(JSON manifest SET "${manifest}" stages 0 status "\"failed\"")
+check(failed "${report}")
+file(REMOVE_RECURSE "${bundle}")

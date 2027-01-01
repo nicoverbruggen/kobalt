@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+if [[ ${1:-} == evaluate ]]; then
+    shift
+    cd "$root"
+    exec bash tools/eval/evaluate.sh "$@"
+fi
 case $(uname -s) in
     Darwin) host=mac ;;
     Linux) host=linux ;;
@@ -8,6 +13,7 @@ case $(uname -s) in
 esac
 if [[ ${1:-} == --help ]]; then
     echo 'Usage: ./start.sh [--check] [CMake configuration options]'
+    echo '       ./start.sh evaluate --help'
     echo 'Builds and opens the Qt developer launcher. Reuses the desktop Qt SDK when configured.'
     echo '--check checks dependencies and Qt without building or opening the GUI.'
     echo 'For a separate SDK: ./start.sh -DCMAKE_PREFIX_PATH=/path/to/qt'

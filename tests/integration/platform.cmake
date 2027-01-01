@@ -47,3 +47,11 @@ add_test(NAME build.eval-resource-gate COMMAND "${CMAKE_COMMAND}"
     -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
 set_tests_properties(build.eval-resource-gate PROPERTIES ENVIRONMENT "${headless_environment}"
     LABELS "build;fast" TIMEOUT 35)
+foreach(check IN ITEMS report workflow reading fixtures)
+    add_test(NAME build.eval-${check} COMMAND "${CMAKE_COMMAND}"
+        "-DTEST_EXECUTABLE=${CMAKE_COMMAND}"
+        "-DTEST_ARGUMENTS=-P;${KOBALT_ROOT}/tests/build/eval_${check}.cmake"
+        "-DTEST_TIMEOUT=30" "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/test-tmp"
+        -P "${KOBALT_ROOT}/cmake/desktop/run-test.cmake")
+    set_tests_properties(build.eval-${check} PROPERTIES LABELS "build;fast" TIMEOUT 35)
+endforeach()

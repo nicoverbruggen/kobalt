@@ -1,0 +1,16 @@
+# CMAKE_PREFIX_PATH is a search hint. Check the package that CMake
+# actually selected, including an already configured export.
+function(kobalt_check_qt build prefix)
+    file(STRINGS "${build}/CMakeCache.txt" line REGEX "^Qt6_DIR:PATH=")
+    string(REGEX REPLACE "^Qt6_DIR:PATH=" "" dir "${line}")
+    file(REAL_PATH "${dir}" actual)
+    file(GLOB candidates "${prefix}/lib/*/cmake/Qt6" "${prefix}/lib*/cmake/Qt6")
+    list(APPEND candidates "${prefix}")
+    foreach(candidate IN LISTS candidates)
+        file(REAL_PATH "${candidate}" path)
+        if(path STREQUAL actual AND EXISTS "${path}/Qt6Config.cmake")
+            return()
+        endif()
+    endforeach()
+    message(FATAL_ERROR "${build} selected Qt6_DIR=${dir} outside the requested kit ${prefix}. Reconfigure that build with the intended Qt SDK.")
+endfunction()

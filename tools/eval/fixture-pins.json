@@ -1,0 +1,6 @@
+{
+  "alice": {"bytes": 189251, "sha256": "8920c32185106b53e7a87c101b7908193ce1ad00048ee77e0aa60f2fa2dbf4ae"},
+  "maths": {"bytes": 13211209, "sha256": "bf5d0c0f0ab02da9909020ed7e0a3d9cee91c6bff372ff3e4f389f11a9239b98"},
+  "moby-dick": {"bytes": 699716, "sha256": "3ed3abe693b2a59acfbf49e01043f79b508a3c344cf2667b9586bb17e9af943c"},
+  "war-and-peace": {"bytes": 1832425, "sha256": "c856e9e16693084763aa3fd68f1b1b6dbc41123db6c1e5bb48af78302f2f921e"}
+}

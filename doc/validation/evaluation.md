@@ -6,11 +6,23 @@ These checks cover the performance-mode timing events, the release-evaluation re
 
 ## Performance and release evaluation
 
+The fast checks `build.eval-workflow`, `build.eval-reading` and `build.eval-report` exercise the [evaluation workflow](../release-evaluation.md) with local fixtures. These checks cover orchestration, reading evidence and verdicts. They do not measure performance or need a connected reader.
+
 `kobalt-desktop-tests --perf FILE` measures text layout and drawing, book opening and closing, page turns, panel openings, a text-size reflow and memory use in the production desktop window. `cmake --build --preset mac-perf` runs it from the RelWithDebInfo directory. The `panel-open` diagnostics events time each panel from its input to its first finished paint, and `reader-shown` and `book-close` time book opening and closing in stages. [Release evaluation](../release-evaluation.md) records tests, screenshots and these timings for a baseline and a candidate, and it reports the differences. The fast check `build.eval-resource-gate` gives the comparator fixed results and checks that the [resource gate](../release-evaluation.md#resource-gate) passes, fails on one profile write in one page turn, fails on a CPU time beyond its band and fails when a resource scenario is missing.
 
 Set `KOBALT_LAYOUT_TIMINGS=1` for the alternate-layout executable to run an engine micro-measurement with the EPUB path supplied as its argument. It reports loading once and then separate cold and reused layout and visible-page paint samples for each viewport. The probe uses the production model and evicts the alternate snapshot before each cold sample. The `font-size-cold` samples use distinct font sizes so that shaping caches from the original size cannot hide setup work. Reused samples report their full layouts in `formats`, so a missed reuse shows as 1. Set `KOBALT_LAYOUT_SETTINGS` to a JSON object of saved settings for every opening, for example `{"two_columns_landscape":true,"hanging_punctuation":true}`. Set `KOBALT_LAYOUT_DISK_CACHE=1` as well to prepare the existing disk document cache before sampling; its one-time save has its own timing. The probe then saves the landscape layout and reports five `landscape-cached-open` samples, with the opening time, the full layouts and whether the book came from the cache. Use the headless test launcher for isolated temporary state. This is not an end-to-end rotation scenario or a device benchmark.
 
 `KOBALT_FAST_SHAPING=0` forces normal shaping; `1` forces fast shaping. An unset value selects fast shaping for a whole book with at least 250,000 loaded text characters, and for a chapter slice whose layout reaches at least 60,000 characters. The bounded count excludes images and compressed archive size. Compare overrides with the same source revision, book, font and rendering mode. `resourceStats` reports `fast_shaping` and the capped `shaping_text_characters` count.
+
+## Paired reading sessions
+
+The [evaluation workflow](../release-evaluation.md) links the same driver to each exported revision's desktop window. The quick profile reads Trevelyan’s Type Tester in Hybrid. The other profiles exercise Accurate, Fast and Hybrid with that KEPUB, the verified Gutenberg editions of Alice and Moby-Dick, and EPUB and FictionBook editions of the Grimm tales from the gallery’s pinned German source. A missing or mismatched book leaves its cases incomplete.
+
+Each journey uses an isolated profile. In the longer books, a full journey turns twenty pages before adjusting the font size, line spacing and margins. Each adjustment must keep the previous opening passage visible. The driver saves a bookmark through the UI and highlights the first word through the reading session. The reader reopens the book, locates a word and saves a different page before exiting.
+
+Each revision resumes its own profile in a new process. The candidate also resumes a copy of the baseline profile and follows its bookmark. The checks compare the highlighted text even when revisions use different position formats. When only the candidate supports FictionBook, it runs that journey and restart independently. Losing support for a baseline format fails the candidate.
+
+`reading/results.json` lists the scenarios and links to the captures. Each case directory contains `steps.json` and `run.log` for each process. The comparison hashes the rendered page body so changing progress estimates in the footer do not affect the verdict. The full screenshots retain that context. A pixel difference between revisions needs review. The return and upgrade checks assess the saved state independently.
 
 ## Measuring
 

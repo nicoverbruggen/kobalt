@@ -63,6 +63,9 @@ string(JSON target_patch GET "${target_meta}" subject patch)
 string(JSON base_patch GET "${base_meta}" subject patch)
 get_filename_component(target_run "${target}" NAME)
 set(output "${eval}/compare/${base_label}__${target_label}-${target_run}")
+if(COMPARE_OUTPUT)
+    set(output "${COMPARE_OUTPUT}")
+endif()
 file(MAKE_DIRECTORY "${output}")
 
 # What changed between the two subjects: commits, committed files, the

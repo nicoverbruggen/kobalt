@@ -305,7 +305,13 @@ QJsonObject compareScreens(const Run &base, const Run &target, const QJsonObject
                 return true;
         return false;
     };
-    QJsonArray changed, added, removed;
+    QJsonArray changed, added, removed, missing;
+    for (const auto *run : { &base, &target }) {
+        const auto &images = run == &base ? before : after;
+        for (auto it = images.begin(); it != images.end(); ++it)
+            if (!QFileInfo::exists(run->directory + "/screenshots/" + it.key()))
+                missing.append((run == &base ? "base/" : "target/") + it.key());
+    }
     int unchanged = 0;
     QDir().mkpath(output + "/screens");
     for (auto it = after.begin(); it != after.end(); ++it) {
@@ -386,10 +392,8 @@ QJsonObject compareScreens(const Run &base, const Run &target, const QJsonObject
                          .arg(box.at(1).toInt());
     }
     lines << "";
-    return { { "compared", true },
-             { "unchanged", unchanged },
-             { "changed", changed },
-             { "added", added },
+    return { { "compared", true },   { "unchanged", unchanged }, { "unexpected", unexpected },
+             { "missing", missing }, { "changed", changed },     { "added", added },
              { "removed", removed } };
 }
 
@@ -820,7 +824,9 @@ QJsonObject compareMetrics(const Run &base, const Run &target, bool device,
                               basis == "observed" ? " (observed)" : "", shownPair);
     }
     lines << "";
-    return { { "compared", true }, { "metrics", rows } };
+    return { { "compared", true },
+             { "metrics", rows },
+             { "unmatched", QJsonArray::fromStringList(unmatched) } };
 }
 } // namespace
 

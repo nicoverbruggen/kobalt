@@ -2,7 +2,43 @@
 
 A release evaluation compares a candidate with a baseline. It records the same tests, screenshots and timings for both, and it writes a report of the differences. The person or agent who reads the report decides whether each difference is expected from the commits between the two. Use it before a release and while you make a subsystem faster.
 
-Run every command from the repository root on the development Mac, outside the agent sandbox. Configure the `mac` preset first, as described in [Building](building.md#mac). The evaluation uses the same Qt SDK as that build.
+Run commands from the repository root on macOS or Linux using the [desktop build prerequisites](building.md). Keep both revisions on the same host and Qt SDK. On a development Mac run outside the agent sandbox.
+
+## Unified evaluation
+
+Run the paired workflow from the checkout containing the evaluator. Both revisions must be available in local Git history.
+
+```sh
+./start.sh evaluate --base v1.0-RC.1 --target develop
+```
+
+The launcher resolves both commits once and evaluates isolated exports. The target defaults to `HEAD`. Local edits to reader code stay out of both builds. Use `--qt-prefix /path/to/qt` to select a native SDK. The evaluator checks the selected Qt package in each build cache against the requested kit. Reconfigure a mismatched cache before continuing. It configures its own desktop preset and reuses the exports in `build/eval/`. The standalone baseline and latest pointers stay unchanged.
+
+| Profile | Coverage |
+| --- | --- |
+| `--profile quick` | Light tests and gallery, a Hybrid reading and upgrade check, paired core measurements |
+| `--profile complete` (default) | Full native tests with all variants, gallery, reading and upgrades across the rendering modes, candidate sanitizer checks, full performance suite and separate resource gate |
+| `--profile release` | Complete desktop evaluation plus paired physical reader evidence |
+
+Use `--jobs N` to choose a positive worker count for desktop builds, CTest (including sanitizer checks) and gallery capture during preparation. Choose N from idle cores and available memory. A smaller positive `JOBS` in the environment limits all three. Smaller positive `CMAKE_BUILD_PARALLEL_LEVEL`, `CTEST_PARALLEL_LEVEL` and `KOBALT_GALLERY_JOBS` values limit their respective steps. The gallery supports up to 32 workers. The manifest records the selected counts. Omit the option for the usual presets. Dependency recipes, device builds and timed runs keep their own settings.
+
+The console prints the run directory under `build/evaluations/`. Follow `manifest.json` for progress and `logs/` for each step. Independent steps continue after a failure. The command exits zero only for `passed`. Check `summary.json` for `failed`, `incomplete` or `needs_review` and the reasons. Open `index.html` to inspect differences before making a release decision. Preserve the whole directory together, including `base/`, `target/`, `reading/`, `compare/` and, when requested, `resources/`. A failed setup before the run starts can leave only logs.
+
+Use `--prepare-only` to reserve a separate quiet measurement window. This stops after preparation, including tests and device collection. Then run `./start.sh evaluate --resume ID` with the printed ID under the same conditions. The checkpoint checks the host platform, configuration and performance binaries. After a timing interruption, the same command moves partial measurements to `interrupted/` and starts every pair again. Completed bundles cannot be resumed.
+
+If a `complete` run with full galleries stops after reading and before a sanitizer result, use `./start.sh evaluate --resume ID --prepare-only --jobs N`. This checks the desktop evidence, preserves earlier failures, archives partial sanitizer logs under `interrupted/` and restarts the sanitizer checks. It stops before measurement. Older runs without a desktop fingerprint require an interrupted sanitizer log. The evaluator checks export metadata and binary timestamps and records `legacy_resume` because the original binary hashes are unavailable. For other interruptions during preparation, start a new evaluation.
+
+The two subjects alternate order in successive performance pairs. A noisy comparison can add one batch of two pairs. The expanded comparison retains every original sample, with the first report under `initial/`. See [Machine load](#machine-load) for timing requirements. When a full gallery book is unavailable, the command records missing coverage and runs the light gallery and core timings on both sides. A `--fixture-bundle` ZIP (absolute path or HTTPS URL) requires the approved `--fixture-sha256` digest. This explicitly selects a different book snapshot for both exports. The manifest records that choice.
+
+Each process must include samples for every selected scenario. Check the process log for missing IDs. Each side’s `meta.json` records load, power and low-power mode at each launch in `measurement_hosts`. A power change during measurement requires review.
+
+### Physical reader evidence
+
+The default desktop profiles never install a package. For a release, prefer importing an already collected [Kobo pair](#compare-two-packages-on-the-same-kobo) with `--profile release --device-pair /absolute/path/to/pair`. The directory must contain the original `base/` and `target/` results. A missing pair leaves the release evaluation incomplete.
+
+The summary lists manual USB and power-off saves that were not checked. It also lists matching skips for desktop scenarios that require the notes or large-book fixture on a Kobo. Other skips or different outcomes need investigation. A failed manual save blocks the release.
+
+For an automated Kobo lab, pass `--profile release --device-runner /path/to/program --device-target qt5` (or `qt6`). The explicitly supplied runner owns device selection, backup, isolated test books and profile, installation, collection and restoration, including recovery after interruption. The workflow never selects a reader automatically. The runner receives `run --package ZIP --target KIT --output DIR`, plus `KOBALT_EVAL_PAIR_ID`, `KOBALT_EVAL_SIDE` and `KOBALT_EVAL_PAIR_CATALOG` in the environment. Before invoking the runner, the workflow compares both exported catalogs with paired scenarios enabled. The runner must install the file named by `KOBALT_EVAL_PAIR_CATALOG` verbatim on both sides. It must return the complete paired `scenarios.jsonl` in that directory with the corresponding pair ID, commit and hardware header. The evaluator verifies the baseline against the paired catalog for its exported revision before invoking the runner for the candidate. A missing row, wrong sample count, nonnumeric measurement or mismatched header stops the device run. Inspect `logs/base.verify.log` in that case. Keep reader identity, firmware, Qt, suite and book fixed. Inspect `logs/device-pair.log` if validation refuses the pair. Continue to run the platform-specific checks below for other supported readers.
 
 ## Record runs
 
@@ -21,6 +57,7 @@ The first command records a baseline. The second command records the current wor
 | `SUBJECT` | `worktree` (default) measures this checkout as it is, including uncommitted changes. A commit, tag or branch name exports that revision with `git archive` into `build/eval/<label>/src` and measures the export. No checkout or branch is created. |
 | `PROFILE` | `quick` (default) runs the light tests, the light screenshot set and three performance processes. `release` runs the full native suite, the full screenshot gallery, five performance processes and the device scenarios when a device runner is set. |
 | `PARTS` | Overrides the profile's parts: `tests`, `screenshots`, `perf`, `device`. |
+| `JOBS` | Sets desktop build, CTest and gallery workers as in [unified evaluation](#unified-evaluation). |
 | `RUNS` | The number of performance processes. `0` only exports and builds the subject and records no run. |
 | `SUITE` | Runs only the scenarios of a suite in the scenario file, such as `core`. `KOBALT_PERF_SUITE` in the environment does the same. See [Core performance suite](#core-performance-suite). |
 | `SCENARIOS` | Runs exactly these scenarios of `tools/eval/scenarios.json`, separated by semicolons or commas. |
@@ -402,7 +439,7 @@ A failed or interrupted run returns a nonzero status. If the connection drops, w
 
 ### Compare two packages on the same Kobo
 
-Run `cmake/kobo/benchmark.cmake` and `tools/eval/compare.cmake` from the primary checkout so the raw runs and report stay in its `build/eval/` directory after worktree cleanup. Configure the `mac` or `linux` preset there first. Both source revisions must be available in its Git history. Both eval packages must include `scenarios/build.json` and support paired runs. Use the same SDK, diagnostic settings and scenario catalog for both builds.
+Run `cmake/kobo/benchmark.cmake` and `tools/eval/compare.cmake` from the primary checkout so the raw runs and report stay in its `build/eval/` directory after worktree cleanup. Configure the `mac` or `linux` preset there first. Both source revisions must be available in its Git history. Both eval packages must include `scenarios/build.json` and support paired runs. Use the same SDK and diagnostic settings for both builds. Supply both ZIPs before installing the baseline. The installer checks the benchmark book and compares the complete workload, including scenario order, steps and sample counts. Differences confined to unselected opt-in scenarios are allowed. Both runs use the verified baseline catalog.
 
 Build each revision in its own checkout with `bash cmake/kobo/build.sh qt5-eval` for firmware 4 or `qt6-eval` for firmware 6. Keep the two ZIPs separate. Set `BASE_ZIP` and `TARGET_ZIP` to their absolute paths. Save any earlier results before installing. Installation replaces the Kobalt package and clears the previous scenario results and scratch profile.
 
@@ -411,7 +448,7 @@ Pick a new pair name each time. Use the same physical Kobo and storage, charge l
 ```sh
 pair=reading-01
 device=/Volumes/KOBOeReader
-cmake -DPAIR="$pair" -DSIDE=base -DACTION=install -DDEVICE="$device" -DPACKAGE="$BASE_ZIP" -P cmake/kobo/benchmark.cmake
+cmake -DPAIR="$pair" -DSIDE=base -DACTION=install -DDEVICE="$device" -DPACKAGE="$BASE_ZIP" -DTARGET_PACKAGE="$TARGET_ZIP" -P cmake/kobo/benchmark.cmake
 ```
 
 Eject the Kobo, wait for the restart, open ★ Kobalt Benchmark in Kobalt and wait for the completion notice. Reconnect over USB. Collect the baseline before installing the candidate. Keep the baseline files on the Kobo until the second install.

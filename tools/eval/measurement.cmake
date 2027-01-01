@@ -1,0 +1,63 @@
+# Core lists exact IDs. The default desktop runner adds text microbenchmarks
+# before playing the non-opt-in catalog. Its toc microbenchmarks are opt-in.
+function(expected_measurements group scope output)
+    if(group STREQUAL "perf" AND scope STREQUAL "core")
+        kobalt_eval_scenarios(core "" ids)
+    else()
+        set(ids "")
+        if(group STREQUAL "perf")
+            set(ids text.layout.dictionary-entry text.layout.footnote text.layout.licence
+                text.draw.page text.label.height text.elide)
+        endif()
+        file(READ "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/scenarios.json" catalog)
+        string(JSON count LENGTH "${catalog}" scenarios)
+        math(EXPR last "${count}-1")
+        foreach(index RANGE ${last})
+            string(JSON item GET "${catalog}" scenarios ${index})
+            string(JSON id GET "${item}" id)
+            string(JSON opt_in ERROR_VARIABLE absent GET "${item}" opt_in)
+            if((group STREQUAL "resources" AND id MATCHES "^resources[.]")
+                    OR (group STREQUAL "perf" AND NOT opt_in))
+                list(APPEND ids "${id}")
+            endif()
+        endforeach()
+    endif()
+    if(NOT ids)
+        message(FATAL_ERROR "No scenarios selected for ${group}")
+    endif()
+    set(${output} "${ids}" PARENT_SCOPE)
+endfunction()
+
+# An older player can exit successfully after running only part of a filter.
+# Require samples in every process so pooling cannot hide a missing pair.
+function(missing_measurements json expected output)
+    string(JSON type ERROR_VARIABLE error TYPE "${json}" scenarios)
+    string(JSON count ERROR_VARIABLE error LENGTH "${json}" scenarios)
+    if(type STREQUAL "ARRAY" AND count GREATER 0)
+        math(EXPR last "${count}-1")
+        foreach(index RANGE ${last})
+            string(JSON item GET "${json}" scenarios ${index})
+            string(JSON id ERROR_VARIABLE error GET "${item}" id)
+            string(JSON sample ERROR_VARIABLE error TYPE "${item}" samples_ms 0)
+            if(sample STREQUAL "NUMBER")
+                list(REMOVE_ITEM expected "${id}")
+            endif()
+        endforeach()
+    endif()
+    set(${output} "${expected}" PARENT_SCOPE)
+endfunction()
+
+# Preparation may have run hours earlier, before --resume. Record each
+# launch, including conditions that change during a sequence of pairs.
+function(measurement_host output)
+    set(desktop_platform "${host}")
+    include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/host.cmake")
+    string(TIMESTAMP now "%Y-%m-%dT%H:%M:%SZ" UTC)
+    foreach(key model cpu os load)
+        quote(${key}_json "${${key}}")
+    endforeach()
+    set(${output} "{\"hw_model\":${model_json},\"cpu\":${cpu_json},\"os\":${os_json},
+        \"cores\":\"${cores}\",\"power\":\"${power}\",\"low_power_mode\":${low_power},
+        \"perf_cpus\":\"${cpus}\",\"load_start\":${load_json},\"created_utc\":\"${now}\"}" PARENT_SCOPE)
+    set(power_mode "${power}/${low_power}" PARENT_SCOPE)
+endfunction()

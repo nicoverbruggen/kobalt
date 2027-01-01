@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kobalt · Evaluation</title>
+<style>
+:root { --ink:#163434; --muted:#48635e; --green:#166a57; --line:#cedbd5; --paper:#f4f6f1 }
+* { box-sizing:border-box }
+body { margin:auto; padding:2rem 4%; max-width:76rem; background:var(--paper); color:var(--ink); font:1rem/1.5 system-ui; overflow-wrap:anywhere }
+header,section { margin-bottom:2rem }
+h1,h2 { font:normal clamp(1.7rem,4vw,2.4rem) Georgia,serif; margin:.2em 0 }
+h1 { font-size:clamp(2rem,6vw,4rem) }
+h1::first-letter { text-transform:uppercase }
+h3 { margin:.6em 0 }
+header>strong,th { text-transform:uppercase; font-size:.8rem; letter-spacing:.09em }
+a { color:var(--green); text-underline-offset:.2em }
+nav, .tools { display:flex; flex-wrap:wrap; gap:.7em 1.4em; margin:1em 0 }
+nav { border-block:1px solid var(--line); padding-block:.7em }
+select,input,button { padding:.5em; border:1px solid var(--line); background:white; border-radius:.4em; font:inherit; max-width:100%; color:inherit }
+summary,select,button { cursor:pointer }
+button[aria-pressed=true] { color:white; background:var(--green) }
+small { color:var(--muted); display:block }
+[data-status=failed] { color:#9b2717 }
+[data-status=needs_review], [data-status=incomplete] { color:#855500 }
+[data-status=passed] { color:var(--green) }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:1rem }
+figure { margin:0 }
+img { display:block; max-width:100%; height:auto; margin:1em auto; box-shadow:0 2px 6px #16343416 }
+figcaption { font-weight:600 }
+.scroll { overflow:auto }
+table { width:100%; border-collapse:collapse; text-align:left; font-variant-numeric:tabular-nums }
+td,th { padding:.6em; vertical-align:top; border-bottom:1px solid var(--line) }
+td:nth-child(2),td:nth-child(3) { min-width:7rem }
+.bar { height:.32em; margin:.35em 0; background:#748691 }
+td:nth-child(3) .bar { background:var(--green) }
+#timeline { gap:.3em }
+#timeline button { font-size:.85em }
+details { margin-block:.6em }
+</style>
+<header>
+  <strong id="profile">Kobalt · Evaluation</strong>
+  <h1 id="verdict">Reading evidence…</h1>
+  <p id="revisions"></p>
+  <nav><a href="#checks">Checks</a><a href="#reading">Reading</a><a href="#screens">Screenshots</a>
+    <a href="#perf">Performance</a><a href="#evidence">Evidence</a></nav>
+  <noscript>Open <a href="summary.json">summary.json</a> for the verdict. The interactive report uses JavaScript.</noscript>
+  <div id="issues"></div>
+</header>
+<section id="checks">
+  <h2>Checks</h2>
+  <div class="scroll"><table><thead><tr><th>Stage</th><th>Result</th><th>Detail</th></tr></thead><tbody id="stages"></tbody></table></div>
+  <div id="tests"></div>
+</section>
+<section id="reading">
+  <h2>Reading and upgrades</h2>
+  <select id="book" aria-label="Book and rendering mode"></select>
+  <p id="reason"></p>
+  <div id="failures" class="grid"></div>
+  <details id="diagnostics"><summary>Reader logs and positions</summary><div id="logs" class="tools"></div></details>
+  <div class="tools" id="timeline"></div>
+  <p id="excerpt"></p>
+  <div class="grid" id="pages"></div>
+</section>
+<section id="screens">
+  <h2>Screenshot comparison</h2>
+  <p id="screen-count"></p>
+  <div class="tools"><select id="scene" aria-label="Screenshot"></select>
+  <label><input id="crop" type="checkbox" checked> Show changed region and pixel mask</label></div>
+  <div class="grid" id="gallery"></div>
+</section>
+<section id="perf">
+  <h2>Performance</h2>
+  <div id="warnings"></div>
+  <div class="tools"><input type="search" id="query" placeholder="Filter by metric" aria-label="Filter by metric">
+    <select id="group" aria-label="Measurement group"><option value="">All groups</option></select>
+    <label><input type="checkbox" id="changes"> Differences only</label></div>
+  <small>Bars compare absolute values within each row. Expand a metric for its spread and related source files.</small>
+  <div class="scroll"><table><thead><tr><th>Metric</th><th>Baseline</th><th>Candidate</th><th>Result</th></tr></thead>
+  <tbody id="metrics"></tbody></table></div>
+</section>
+<section id="evidence">
+  <h2>Evidence</h2>
+  <div id="links" class="tools"></div>
+  <div id="commits"></div>
+</section>
+<script type="application/json" id="data">
+{"summary":@summary@,"comparison":@report@,"resources":@resources@,"reading":@reading@}
+</script>
+<script>
+'use strict'
+const get = id => document.getElementById(id)
+const {summary, comparison, resources, reading} = JSON.parse(get('data').textContent)
+const {manifest} = summary
+const label = text => String(text ?? '').replaceAll('_', ' ')
+function append(parent, tag, text = '') {
+    const node = document.createElement(tag)
+    node.textContent = text
+    parent.append(node)
+    return node
+}
+function link(parent, path, text) {
+    // All evidence belongs to this bundle. Encode each path component separately.
+    if (!path || path.startsWith('/') || path.split('/').includes('..')) return append(parent, 'span', text)
+    const a = append(parent, 'a', text)
+    a.href = './' + path.split('/').map(encodeURIComponent).join('/')
+    return a
+}
+function list(parent, title, values) {
+    if (!values?.length) return
+    const box = append(parent, 'details')
+    append(box, 'summary', `${title} · ${values.length}`)
+    for (const value of values) append(box, 'div', value)
+}
+function image(parent, path, title) {
+    if (!path) return
+    const frame = append(parent, 'figure')
+    append(frame, 'figcaption', title)
+    const a = link(frame, path, '')
+    if (a.href) {
+        const img = append(a, 'img')
+        img.alt = title
+        img.src = a.href
+    }
+}
+get('profile').textContent = `Kobalt · ${manifest.profile} evaluation`
+get('verdict').textContent = label(summary.verdict)
+get('verdict').dataset.status = summary.verdict
+get('revisions').textContent = `${manifest.base} → ${manifest.target}`
+for (const issue of summary.issues) {
+    append(get('issues'), 'div', `${label(issue.status)} · ${issue.reason}`).dataset.status = issue.status
+}
+for (const stage of manifest.stages ?? []) {
+    const row = append(get('stages'), 'tr')
+    const name = append(row, 'td')
+    if (stage.log) link(name, stage.log, stage.name)
+    else name.textContent = stage.name
+    append(row, 'td', label(stage.status)).dataset.status = stage.status
+    append(row, 'td', stage.reason)
+}
+const tests = comparison.tests ?? {}
+if (tests.compared) append(get('tests'), 'h3', `${tests.count} candidate tests`)
+for (const key of ['newly_failing','both_failing','removed','added','newly_passing']) {
+    list(get('tests'), label(key), tests[key])
+}
+list(get('tests'), 'Failed parts', comparison.failed_parts)
+list(get('tests'), 'Unavailable books on both readers',
+    Object.entries(summary.unsupported_books).map(([id, reason]) => id + ' · ' + reason))
+list(get('tests'), 'Manual checks not performed', summary.manual_not_checked)
+for (const path of summary.evidence) {
+    if (!path.startsWith('reading/') || path === 'reading/results.json') link(get('links'), path, path)
+}
+list(get('commits'), 'Commits', comparison.changes?.commits)
+list(get('commits'), 'Changed files', comparison.changes?.files)
+
+const cases = reading.cases ?? []
+for (const item of cases) {
+    get('book').add(new Option(`${item.book} · ${item.mode} · ${label(item.status)}`))
+}
+function showCase() {
+    const item = cases[get('book').selectedIndex]
+    get('reason').textContent = item.reason
+    const logs = get('logs')
+    logs.replaceChildren()
+    get('failures').replaceChildren()
+    for (const path of summary.evidence) {
+        if (!item.directory || !path.startsWith(item.directory + '/')) continue
+        const title = path.slice(item.directory.length + 1)
+        if (path.endsWith('.png')) image(get('failures'), path, title)
+        else link(logs, path, title)
+    }
+    get('diagnostics').hidden = !logs.children.length
+    const timeline = get('timeline')
+    timeline.replaceChildren()
+    get('pages').replaceChildren()
+    get('excerpt').textContent = ''
+    for (const step of item.steps ?? []) {
+        const button = append(timeline, 'button', (step.match === false ? 'Δ ' : '') + label(step.step))
+        button.onclick = () => {
+            for (const key of timeline.children) key.setAttribute('aria-pressed', String(key === button))
+            const pages = get('pages')
+            pages.replaceChildren()
+            image(pages, step.base, 'Baseline')
+            image(pages, step.target, 'Candidate')
+            image(pages, step.upgrade, 'Candidate with baseline profile')
+            get('excerpt').textContent = step.excerpt ?? ''
+        }
+    }
+    timeline.firstChild?.click()
+}
+get('book').onchange = showCase
+if (cases.length) showCase()
+else get('reading').hidden = true
+
+const screens = comparison.screenshots ?? {}
+const differences = [...(screens.changed ?? []),
+    ...(screens.added ?? []).map(file => ({file, kind:'Added'})),
+    ...(screens.removed ?? []).map(file => ({file, kind:'Removed'}))]
+differences.sort((a,b) => Number(!!a.volatile) - Number(!!b.volatile))
+for (const screen of differences) {
+    const title = screen.kind ?? (screen.volatile ? 'Variable' : 'Changed')
+    get('scene').add(new Option(`${title} · ${screen.file}`))
+}
+get('screen-count').textContent = screens.compared
+    ? `${screens.unchanged} unchanged · ${screens.changed?.length ?? 0} changed · ${screens.added?.length ?? 0} added · ${screens.removed?.length ?? 0} removed`
+    : 'No comparison available'
+function showScreen() {
+    const screen = differences[get('scene').selectedIndex]
+    const gallery = get('gallery')
+    gallery.replaceChildren()
+    get('crop').disabled = !screen.box
+    if (screen.box && get('crop').checked) {
+        const stem = 'compare/screens/' + screen.file.split('/').pop().replace(/\.[^.]+$/, '')
+        image(gallery, stem + '-base.png', 'Baseline')
+        image(gallery, stem + '-target.png', 'Candidate')
+        image(gallery, stem + '-mask.png', `${screen.pixels} changed pixels`)
+    } else {
+        if (screen.kind !== 'Added') image(gallery, 'base/screenshots/' + screen.file, 'Baseline')
+        if (screen.kind !== 'Removed') image(gallery, 'target/screenshots/' + screen.file, 'Candidate')
+    }
+}
+get('scene').onchange = get('crop').onchange = showScreen
+if (differences.length) showScreen()
+else get('scene').parentElement.remove()
+list(get('screens'), 'Missing files', screens.missing)
+
+const all = []
+for (const [name, data] of [['Desktop',comparison.perf],['Resources',resources.perf],['Device',comparison.device]]) {
+    if (data?.comparison_error) append(get('warnings'), 'p', data.comparison_error)
+    list(get('warnings'), name + ' · measured on one side only', data?.unmatched)
+    if (!data?.metrics?.length) continue
+    get('group').add(new Option(name, name))
+    for (const metric of data.metrics) all.push({...metric, name})
+}
+for (const report of [comparison, resources]) {
+    list(get('warnings'), 'Measurement conditions', report.comparable_notes)
+    list(get('warnings'), 'Resource gate failures', report.gate?.failures)
+}
+const percent = value => (value * 100).toFixed(1) + '%'
+function showMetrics() {
+    const rows = get('metrics')
+    rows.replaceChildren()
+    const filter = get('query').value.toLowerCase()
+    const group = get('group').value
+    for (const m of all) {
+        if (!m.id.toLowerCase().includes(filter) || (group && group !== m.name)) continue
+        if (get('changes').checked && m.verdict === 'same') continue
+        const row = append(rows, 'tr')
+        const detail = append(append(row, 'td'), 'details')
+        append(detail, 'summary', m.id)
+        if (m.band != null) append(detail, 'small', `${m.name} · spread ${percent(m.spread)} · band ${percent(m.band)}`)
+        for (const path of m.touched_by ?? []) append(detail, 'small', path)
+        const max = Math.max(Math.abs(m.base_ms), Math.abs(m.target_ms))
+        for (const value of [m.base_ms, m.target_ms]) {
+            const cell = append(row, 'td', value == null ? '—' : `${Number(value.toPrecision(4))} ${m.unit}`)
+            if (max) {
+                const bar = append(cell, 'div')
+                bar.className = 'bar'
+                bar.style.width = percent(Math.abs(value) / max)
+            }
+        }
+        const result = append(row, 'td', m.verdict)
+        if (m.paired_text) append(result, 'small', m.paired_text)
+        else if (m.base_ms > 0 && m.target_ms > 0) append(result, 'small', percent(m.target_ms / m.base_ms - 1))
+    }
+    if (!rows.children.length) append(append(rows, 'tr'), 'td', 'No matching measurements').colSpan = 4
+}
+get('group').onchange = get('changes').onchange = get('query').oninput = showMetrics
+showMetrics()
+</script>
+</html>

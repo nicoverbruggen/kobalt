@@ -76,6 +76,41 @@ check(write fail "`resources.turn.forward:profile_transactions` is above 0 in 1 
 compare(base cpu cpu)
 check(cpu fail "`resources.turn.forward:cpu_ms` is slower")
 
+# Linux counts 512-byte units in ru_oublock. Exercise the block metric
+# independently so a disk_written_bytes failure cannot mask a missed gate.
+function(write_io side os blocks calls)
+    file(MAKE_DIRECTORY "${root}/${side}")
+    string(JSON metadata SET "${meta}" host os "\"${os}\"")
+    file(WRITE "${root}/${side}/meta.json" "${metadata}")
+    file(WRITE "${root}/${side}/perf-1.json" "{\"kind\":\"kobalt-perf\",\"scenarios\":[
+        {\"id\":\"resources.layout\",\"kind\":\"e2e\",\"unit\":\"ms\",\"samples_ms\":[3],
+         \"resources\":true,\"stages\":{\"block_writes\":[${blocks}],\"write_calls\":[${calls}]}}]}")
+endfunction()
+
+write_io(io-base "Linux 7.3.9" 48 4)
+write_io(io-small "Linux 7.3.9" 80 4)
+write_io(io-limit "Linux 7.3.9" 176 4)
+write_io(io-calls "Linux 7.3.9" 48 8)
+compare(io-base io-small io-blocks)
+check(io-blocks pass "`resources.layout:block_writes` | 48.00 count | 80.00 count")
+compare(io-base io-limit io-bytes)
+check(io-bytes fail "`resources.layout:block_writes` is higher")
+compare(io-base io-calls io-operations)
+check(io-operations fail "`resources.layout:write_calls` is higher")
+
+# Both runs must identify Linux, including any per-process host records.
+write_io(io-unknown "" 48 4)
+write_io(io-mac "15.5" 80 4)
+compare(io-unknown io-small io-no-os)
+check(io-no-os fail "`resources.layout:block_writes` is higher")
+compare(io-base io-mac io-mixed)
+check(io-mixed fail "`resources.layout:block_writes` is higher")
+file(READ "${root}/io-small/meta.json" io_meta)
+string(JSON io_meta SET "${io_meta}" measurement_hosts [=[ [{"os":"Linux 7.3.9"},{}] ]=])
+file(WRITE "${root}/io-small/meta.json" "${io_meta}")
+compare(io-base io-small io-unknown-process)
+check(io-unknown-process fail "`resources.layout:block_writes` is higher")
+
 # Turn CPU doubled, but the spread is too large to judge the change.
 write_run(noisy "0,0,0,0" "2,2,14,14" "-50000,-50000,-50000,-50000")
 compare(base noisy noisy)

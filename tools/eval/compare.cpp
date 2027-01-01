@@ -643,6 +643,20 @@ QJsonObject resourceGate(const Run &base, const Run &target, const QJsonObject &
              { "failures", QJsonArray::fromStringList(failures) } };
 }
 
+bool measuredOnLinux(const Run &run)
+{
+    const auto isLinux = [](const QJsonObject &host) {
+        const auto os = host["os"].toString();
+        return os == "Linux" || os.startsWith("Linux ");
+    };
+    if (!isLinux(run.meta["host"].toObject()))
+        return false;
+    for (const auto &host : run.meta["measurement_hosts"].toArray())
+        if (!isLinux(host.toObject()))
+            return false;
+    return true;
+}
+
 QJsonObject compareMetrics(const Run &base, const Run &target, bool device,
                            const QJsonObject &config, const QJsonObject &calibration,
                            const QStringList &changes, QStringList &lines, QJsonArray &flags)
@@ -672,6 +686,7 @@ QJsonObject compareMetrics(const Run &base, const Run &target, bool device,
     // out slow drift of the machine. Its median is the paired change and the
     // median distance from it the paired spread, both on a ratio scale.
     const bool paired = base.meta["paired"].toBool() && target.meta["paired"].toBool();
+    const bool linuxDesktop = !device && measuredOnLinux(base) && measuredOnLinux(target);
     QStringList unmatched;
     for (auto it = before.begin(); it != before.end(); ++it)
         if (!after.contains(it.key()) && !it.key().contains(':'))
@@ -724,9 +739,15 @@ QJsonObject compareMetrics(const Run &base, const Run &target, bool device,
                 ? calibrated.toDouble()
                 : config["bands"].toObject()[b.kind].toDouble(0.2);
         // Each unit has its own floor: memory in KiB, bytes, counts and times.
+        // Linux reports ru_oublock as write_bytes >> 9. Keep the raw block
+        // count in the report and express the byte floor in 512-byte units.
+        const bool linuxBlocks =
+                linuxDesktop && b.kind == "resource-io" && it.key().endsWith(":block_writes");
+        const double byteFloor = config["floors_bytes"].toObject()[b.kind].toDouble(4096);
         const double floor = b.unit == "KiB"
                 ? config["floors_kib"].toObject()[b.kind].toDouble(1024)
-                : b.unit == "B"     ? config["floors_bytes"].toObject()[b.kind].toDouble(4096)
+                : b.unit == "B"     ? byteFloor
+                : linuxBlocks       ? byteFloor / 512
                 : b.unit == "count" ? config["floors_count"].toObject()[b.kind].toDouble(1)
                                     : config["floors_ms"].toObject()[b.kind].toDouble(1);
         const double noise = std::max(spread(a), spread(b));

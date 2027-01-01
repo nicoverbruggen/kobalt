@@ -118,7 +118,7 @@ Other heavy work does not register, for example native test runs, desktop builds
 
 ## Calibration
 
-The default bands in `eval.json` are 15% for micro-benchmarks, 20% for end-to-end scenarios, 25% for device scenarios and 10% for memory. Memory metrics are in KiB and use the `floors_kib` floor; the other metrics use `floors_ms`. Measure the noise on your machine before you rely on them:
+The default bands in `eval.json` are 15% for micro-benchmarks, 20% for end-to-end scenarios, 25% for device scenarios and 10% for memory. The comparison uses `floors_ms` for times, `floors_kib` for memory, `floors_bytes` for byte totals and `floors_count` for counts. Linux desktop block writes use the byte floor converted to 512-byte units. Measure the noise on your machine before you rely on them:
 
 ```sh
 cmake -P tools/eval/run.cmake
@@ -289,7 +289,7 @@ A sample is the time from `mark` to `mark_end`. With `"resources": true` in `sam
 | `rss_end_kib`, `rss_growth_kib`, `peak_kib`, `peak_rise_kib` | resident memory and its high-water mark |
 | `heap_end_kib`, `heap_growth_kib` | bytes in use from the allocator: `malloc_zone_statistics` on macOS, `mallinfo2` or `mallinfo` with glibc |
 | `disk_written_bytes` | bytes written to storage: `proc_pid_rusage` on macOS, `write_bytes` of `/proc/self/io` on Linux |
-| `block_writes` | block output operations from `getrusage` |
+| `block_writes` | `ru_oublock` from `getrusage`. Linux reports `write_bytes` in 512-byte units. When both desktop runs identify Linux, the comparison converts the byte floor to those units. Other comparisons use the count floor. |
 | `write_calls`, `write_call_bytes` | write calls and their bytes to any file, pipe or socket, from `/proc/self/io`. Linux only. |
 
 `count` in `sample` names diagnostics events to count between the two steps. `operation-start/<operation>` counts the start of one operation. The resource scenarios count `profile_transactions` (each write transaction on the profile database), `profile_checkpoints`, `native_saves` and `document_cache_saves`. The events are counted when they are emitted, so the count does not depend on the log file.

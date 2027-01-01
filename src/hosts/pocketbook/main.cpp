@@ -1234,7 +1234,8 @@ private:
         if (!transferReason().isEmpty())
             return nullptr;
         const auto folder = bookFolder + "/Kobalt";
-        auto index = library::transferCatalog(store, folder);
+        auto index = library::transferCatalog(store, bookFolder);
+        index.booksDirectory = bookFolder;
         HomeProgress::addTransferCaches(index,
                                         QStringLiteral("/mnt/ext1/system/explorer-3/explorer-3.db"),
                                         store.profileDirectory(), QStringLiteral("/mnt/ext1"));

@@ -167,14 +167,7 @@ void ReaderUiTests::libraryTransfer()
     state.qrUrl = state.url + "/#0123456789abcdef0123456789abcdef";
     state.code = "0123";
     dialog->updateStatus(state);
-    auto *downloads = dialog->findChild<QCheckBox *>("transferDownloads");
-    QVERIFY(downloads && !downloads->isChecked());
-    bool allowed = false;
-    dialog->downloadsChanged = [&](bool enabled) { allowed = enabled; };
-    downloads->click();
-    QVERIFY(allowed);
-    downloads->click();
-    QVERIFY(!allowed);
+    QVERIFY(!dialog->findChild<QCheckBox *>("transferDownloads"));
     auto *qr = dialog->findChild<QLabel *>("transferQr");
     auto *code = dialog->findChild<QLabel *>("transferCode");
     auto *address = dialog->findChild<QLabel *>("transferAddress");

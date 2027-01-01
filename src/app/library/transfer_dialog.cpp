@@ -5,7 +5,6 @@
 #include "ui/controls/brand_icon.h"
 #include "ui/controls/labels/interface_label.h"
 #include "ui/controls/panel.h"
-#include "ui/controls/options/described_option.h"
 #include "ui/dialogs/modal_action.h"
 #include "ui/style/look.h"
 #include "ui/style/fonts.h"
@@ -216,24 +215,6 @@ TransferDialog::TransferDialog(QWidget *parent, bool privateShelf) : ModalOverla
                   privateShelf ? strings::get("transfer.private") : strings::get("transfer.public"),
                   chrome::descriptionText));
     column->addWidget(progress);
-    auto *downloads = new ui::DescribedOption(strings::get("transfer.allow_downloads"),
-                                              strings::get("transfer.download_note"), connection);
-    downloads->setObjectName("transferDownloads");
-    auto look = downloads->presentation();
-    look.indicator = ui::DescribedOption::Indicator::Square;
-    look.wrapLabel = true;
-    look.horizontalInset = chrome::inset;
-    look.indicatorSize = { chrome::checkSize, chrome::checkSize };
-    look.labelPixels = chrome::descriptionText;
-    look.descriptionPixels = chrome::captionText;
-    look.minimumRowHeight = chrome::optionHeight;
-    downloads->setPresentation(look);
-    downloads->setChecked(false);
-    connect(downloads, &QCheckBox::toggled, this, [this](bool on) {
-        if (downloadsChanged)
-            downloadsChanged(on);
-    });
-    column->addWidget(downloads);
     note = label(connection, "transferExperimental", strings::get("transfer.experimental"),
                  chrome::captionText);
     ui::setTreeLook(note, ui::looks::font(chrome::captionText).slanted());

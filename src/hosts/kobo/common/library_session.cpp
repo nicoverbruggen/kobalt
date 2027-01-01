@@ -59,10 +59,11 @@ std::shared_ptr<library::LocalSource> bookSource()
 library::TransferCatalog LibrarySession::transferIndex(const LibrarySession *shelf,
                                                        const QString &directory, bool privateShelf)
 {
-    auto index =
-            shelf ? library::transferCatalog(shelf->store, directory) : library::TransferCatalog{};
+    const auto root = privateShelf ? directory : directory.section('/', 0, -2);
+    auto index = shelf ? library::transferCatalog(shelf->store, root) : library::TransferCatalog{};
     if (privateShelf)
         return index;
+    index.booksDirectory = root;
     // Manage Kobalt can start without the Library. Open the read-only
     // connection lazily and release it on the worker before a USB handoff.
     index.lookup = [db = std::shared_ptr<NickelDatabase>()](

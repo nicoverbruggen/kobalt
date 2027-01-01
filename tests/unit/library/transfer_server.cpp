@@ -306,8 +306,8 @@ int main(int argc, char **argv)
     client.send(client.headers("status") + "\r\n", 403);
     require(client.send(client.headers("status", client.auth()) + "\r\n", 200) == "connected",
             "A paired browser could not check the session");
-    require(page.contains("IntersectionObserver") && page.contains("Save copy")
-                    && page.contains("Search books"),
+    require(page.contains("IntersectionObserver") && page.contains("Send books to Kobalt")
+                    && page.contains("Search this folder"),
             "Browser must offer lazy covers, search and copies");
     require(page.contains("Your e-reader has disconnected.") && page.contains("Reconnecting"),
             "Missing browser connection feedback");
@@ -449,13 +449,20 @@ int main(int argc, char **argv)
                          status);
     };
     for (const auto *route : { "books", "thumbnail", "download" })
-        get(route, name, 403);
-    server.allowDownloads(true);
-    for (const auto *route : { "books", "thumbnail", "download" })
         next.send(next.headers(route) + "\r\n", 403);
     require(!lookups.load(), "Private metadata requires permission and pairing");
-    const auto rows = QJsonDocument::fromJson(get("books", {}, 200)).array();
-    require(rows.size() == 3 && !cacheReads.load(), "Listing must be flat and cache-free");
+    const auto browse = [&](const QString &query) {
+        return QJsonDocument::fromJson(get("books", query, 200)).object();
+    };
+    const auto rows = browse({})["items"].toArray();
+    require(rows.size() == 4 && rows.first().toObject()["name"] == "shelf" && !cacheReads.load(),
+            "List folders first without reading covers");
+    const auto scanned = lookups.load();
+    require(browse(R"({"path":"shelf"})")["total"] == 1
+                    && browse(R"({"scope":"all","q":"other"})")["total"] == 1
+                    && browse(R"({"q":"other"})")["total"] == 0 && scanned == lookups.load(),
+            "Search the selected scope without rescanning");
+    require(get("download", "shelf/other.txt", 200) == "Nested", "Nested book copy");
     bool indexed = false, plain = false;
     for (const auto &value : rows) {
         const auto row = value.toObject();
@@ -473,8 +480,9 @@ int main(int argc, char **argv)
     get("thumbnail", "earlier.txt", 404);
     require(cacheReads.load() == 1, "A cache miss should fall back to a format icon");
     const auto before = lookups.load();
-    for (const auto *outside : { "../earlier.txt", "shelf/other.txt", ".hidden.txt", "shortcut.txt",
-                                 "settings.json", "partial.epub.part", "incomplete.part.txt" }) {
+    for (const auto *outside :
+         { "../earlier.txt", "shelf/../earlier.txt", ".hidden.txt", "shortcut.txt", "settings.json",
+           "partial.epub.part", "incomplete.part.txt" }) {
         get("download", outside, 404);
         get("thumbnail", outside, 404);
     }
@@ -482,15 +490,15 @@ int main(int argc, char **argv)
             "Do not query caches outside the selected folder");
     require(get("download", name, 200) == book && get("download", "earlier.txt", 200) == earlier,
             "Download the complete, unchanged original");
-    server.allowDownloads(false);
-    for (const auto *route : { "books", "thumbnail", "download" })
-        get(route, name, 403);
     require(state.received == 0 && readFile(folder + "/earlier.txt") == earlier,
             "Downloads must not trigger an import or change the book");
     const auto upload = [&](const QByteArray &filename, const QByteArray &data) {
         return next.send(next.upload(filename, data.size()) + data, 201);
     };
+    const auto beforeUpload = lookups.load();
     upload("notes.TXT", "Привіт");
+    require(browse(R"({"q":"notes.TXT"})")["total"] == 1 && lookups.load() == beforeUpload + 1,
+            "Published uploads refresh the snapshot");
     upload("read.md", "# Heading");
     upload("read.markdown", "# Another heading");
     const QByteArray fb2 =
@@ -515,14 +523,46 @@ int main(int argc, char **argv)
     require(upload("book.FB2.Zip", revision) == "book (2).FB2.Zip"
                     && readFile(folder + "/book (2).FB2.Zip") == revision,
             "FB2 ZIP collision split the compound extension");
-    server.allowDownloads(true);
     server.stop();
     until([&] { return state.stopped; });
     state = {};
     server.start("127.0.0.1", folder);
     until([&] { return !state.url.isEmpty(); });
     const Client fresh(state);
-    fresh.send(fresh.headers("books", fresh.auth()) + "\r\n", 403);
+    fresh.send(fresh.headers("books", next.auth()) + "\r\n", 403);
+    fresh.send(fresh.headers("books", fresh.auth()) + "\r\n", 200);
+    server.stop();
+    until([&] { return state.stopped; });
+    require(QDir(folder).mkdir("Kobalt"), "Create public upload folder");
+    for (int i = 0; i < 3000; ++i)
+        write(QString("shelf/%1.txt").arg(i), "Book");
+    state = {};
+    catalog.booksDirectory = folder;
+    server.start("127.0.0.1", folder + "/Kobalt", {}, catalog);
+    until([&] { return !state.url.isEmpty(); });
+    const Client large(state);
+    const auto pageOf = [&](const QString &query) {
+        return QJsonDocument::fromJson(
+                       large.send(large.headers("books", large.auth()) + "X-Kobalt-Name: "
+                                          + QUrl::toPercentEncoding(query) + "\r\n\r\n",
+                                  200))
+                .object();
+    };
+    QTcpSocket scanning;
+    large.open(scanning, large.headers("books", large.auth()) + "\r\n");
+    large.send(large.headers("status", large.auth()) + "\r\n", 200);
+    const auto firstPage = pageOf(R"({"path":"shelf"})");
+    require(firstPage["root"] == "Books" && firstPage["pages"] == 61
+                    && firstPage["items"].toArray().size() == 50,
+            "Public Books pagination");
+    const auto indexedCount = lookups.load();
+    require(pageOf(R"({"path":"shelf","limit":25,"page":121})")["items"].toArray().size() == 1
+                    && pageOf(R"({"scope":"all","sort":"size","desc":1,"limit":100})")["items"]
+                                    .toArray()
+                                    .size()
+                            == 100
+                    && indexedCount == lookups.load(),
+            "Changing pages must reuse the snapshot");
     server.stop();
     until([&] { return state.stopped; });
     for (int i = 0; i < 10; ++i) {

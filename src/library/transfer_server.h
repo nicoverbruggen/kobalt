@@ -18,6 +18,8 @@ struct TransferCatalog
         bool hidden = false;
     };
 
+    // Public hosts may offer their Books directory above the upload folder.
+    QString booksDirectory;
     QMap<QString, Entry> entries;
     // Optional read-only lookup on the transfer worker for an eligible file.
     std::function<void(const QString &, Entry &)> lookup;
@@ -53,8 +55,6 @@ public:
     // A removable storage host can require an existing writable mount.
     void start(const QString &ipv4, const QString &directory, const QString &requiredMount = {},
                TransferCatalog catalog = {});
-    // Applies to the current session only. A new worker always starts with it off.
-    void allowDownloads(bool enabled);
     void stop();
 
 private:

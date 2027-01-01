@@ -80,18 +80,6 @@ footer {border-top: 1px solid var(--line); padding: 17px 24px; text-align: cente
 #tabs button {flex: 1; background: transparent; color: var(--muted); border: 0; border-radius: 0;
   border-bottom: 3px solid transparent; padding: 8px; min-width: 0}
 #tabs button[aria-pressed=true] {border-color: var(--ink); color: var(--ink)}
-#library .title {border: none; padding-bottom: 6px}
-#library .title button {min-height: 38px; font-size: 14px; padding: 4px 12px}
-#search {display: block; width: calc(100% - 32px); margin: 12px auto; text-align: left;
-  font: inherit; letter-spacing: normal; border-color: var(--line); padding: 10px 12px}
-#libraryStatus {font-size: 14px; padding: 4px 16px 16px}
-#books .line {gap: 14px}
-#books small {display: block; margin-top: 2px}
-#books .name, #books small {unicode-bidi: plaintext}
-.cover {width: 46px; height: 66px; flex: none; display: grid; place-items: center;
-  font: bold 10px system-ui; background: var(--ground); border: 1px solid var(--line);
-  box-shadow: inset 3px 0 var(--line); color: var(--muted); overflow: hidden; overflow-wrap: anywhere}
-.cover img {display: block; width: 100%; height: 100%; object-fit: contain; min-height: 0}
 @media (max-width: 480px) {
   body {padding: 24px 12px}
   header, li, .title {padding: 15px 16px}
@@ -106,14 +94,62 @@ footer {border-top: 1px solid var(--line); padding: 17px 24px; text-align: cente
   form div > * {width: 100%; min-width: 0}
   .line {flex-wrap: wrap}
   .info {flex-basis: 145px}
-  #books .info {flex-basis: calc(100% - 62px)}
-  #books button {margin-left: 60px; flex: 1}
   #tabs {gap: 4px; padding-inline: 8px}
 }
 @media (pointer: coarse) {
   #drag {display: none}
   #choose {margin-bottom: 0}
 }
+body{padding:24px 12px 60px}main{max-width:860px}
+#library{--pad:26px;--g:1fr 124px 87px 42px}
+button,input,select,a{-webkit-tap-highlight-color:transparent}
+select{font:inherit;font-size:14px;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:5px;padding:0 10px;min-height:40px}
+a{color:inherit;text-decoration:none}
+button.simple,#library button{background:none;color:inherit;border:0;padding:0;min-height:38px;justify-content:flex-start;font-size:inherit}
+#library button:hover,a:hover{text-decoration:underline;text-underline-offset:3px}
+#library button:disabled{opacity:.3;cursor:default}
+.toolbar{padding:19px var(--pad) 0}
+.path,.filters,.bar,.pager,.pages,.find,.book,.entry,label,.kind{display:flex;align-items:center;gap:10px}
+.path{font-size:clamp(17px,3vw,21px);line-height:1.15;letter-spacing:-.4px;flex-wrap:wrap;gap:2px 9px;margin-bottom:16px}
+.path strong{font-weight:680;line-height:38px}
+.path span{color:var(--muted)}
+#library .path button{color:var(--muted);font-weight:450}
+.find{flex:1;min-width:0;padding:0 12px;border:1px solid var(--line);border-radius:5px;color:var(--muted)}
+.find:focus-within{outline:2px solid var(--ink)}
+#filter{width:100%;min-width:0;min-height:44px;font:inherit;letter-spacing:normal;text-align:left;padding:0;border:none;outline:0;color:var(--ink)}
+#scope{min-height:46px}
+.bar,.pager{justify-content:space-between;font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bar{margin:12px 0}.bar label{min-height:30px}
+#art{width:17px;height:17px;min-height:0;accent-color:var(--ink);margin:0}
+.cols,.entry{display:grid;grid-template-columns:var(--g);padding:0 var(--pad);column-gap:12px;border-top:1px solid var(--line);align-items:center}
+.cols{background:var(--ground);color:var(--muted);font-size:13px}
+.entry{min-height:53px;font-size:15px;overflow-wrap:anywhere;padding-block:6px}
+.entry:hover{background:var(--ground)}
+.entry small{display:block;color:var(--muted);font-size:13px;letter-spacing:0;font-weight:400}
+.entry>.date,.entry>.size{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.entry svg,.path svg{flex:none}
+.book{gap:14px;min-width:0}
+.kind{font:bold 10px system-ui;width:32px;height:36px;border:1px solid var(--line);border-radius:3px;justify-content:center;flex:none}
+.folder .kind{border:none}
+.folder{cursor:pointer}
+#library .folder button{text-align:left;overflow-wrap:anywhere}
+.action{display:grid;place-items:center;min-height:42px}
+.action:hover{background:var(--hatch);border-radius:5px}
+.pager{position:sticky;bottom:0;background:var(--paper);border-top:1px solid var(--ink);padding:11px var(--pad);gap:10px;flex-wrap:wrap}
+#library .pages button{font-size:26px;border:1px solid var(--line);min-width:40px;min-height:40px;border-radius:5px;justify-content:center;line-height:1}
+.pages{margin-left:auto;gap:5px}
+.kind img{height:100%;width:100%;object-fit:contain}
+.kind.cover{width:44px;height:64px}
+.path>*{overflow-wrap:anywhere;min-width:0}
+#library .action{justify-content:center}
+.empty{padding:48px 25px;text-align:center}
+@media(max-width:680px){
+body{padding:8px 6px 40px}#library{--pad:14px;--g:1fr 66px 35px}.date,[data-sort=date]{display:none}
+.entry,.cols{column-gap:5px}.entry{font-size:14px}.book{gap:9px}.entry>.size{font-size:12px}
+#filter{font-size:16px}.find{padding:0 8px;gap:6px}.filters{gap:6px}select{font-size:13px;padding:0 4px}
+#range{font-size:12px}.pager{gap:5px}.bar{font-size:13px}.path{margin-bottom:10px}.toolbar{padding-top:10px}
+}
+@media(max-width:410px){#range{flex-basis:100%}.pager{padding-block:6px}.entry small{font-size:12px}}
 </style>
 </head>
 <body>
@@ -136,10 +172,15 @@ footer {border-top: 1px solid var(--line); padding: 17px 24px; text-align: cente
   <button type="button" id="saveTab" aria-controls="library" aria-pressed="false">Download</button>
 </nav>
 <section id="library" hidden>
-  <div class="title"><h2>Books on your reader</h2><button type="button" id="reload">Refresh</button></div>
-  <input type="search" id="search" placeholder="Search title, author, filename or format" aria-label="Search books" hidden>
-  <p id="libraryStatus" role="status"></p>
-  <ol id="books"></ol>
+<div class="toolbar">
+<div class="path" id="path"></div>
+<div class="filters"><label class="find"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg><input id="filter" maxlength="256" type="search" placeholder="Search this folder" aria-label="Search by filename, title or author"></label>
+<select id="scope" aria-label="Browse"><option value="folder">This folder</option><option value="all">All books</option></select></div>
+<div class="bar"><span id="summary"></span><label><input id="art" type="checkbox"> Covers</label></div></div>
+<div class="cols"><button data-sort="name">Name ↑</button><button data-sort="date">Modified</button><button data-sort="size">Size</button><span></span></div>
+<div id="items"></div>
+<div class="pager"><div id="range" aria-live="polite"></div><select id="limit" aria-label="Entries per page"><option value="25">25 / page</option><option selected value="50">50 / page</option><option value="100">100 / page</option></select>
+<div class="pages"><button id="prev" aria-label="Previous page">‹</button><select id="page" aria-label="Go to page"></select><button id="next" aria-label="Next page">›</button></div></div>
 </section>
 <div id="surface">
   <svg class="art" aria-hidden="true" viewBox="0 0 232 116" fill="var(--paper)" stroke="currentColor"
@@ -174,7 +215,7 @@ footer {border-top: 1px solid var(--line); padding: 17px 24px; text-align: cente
     <input id="files" type="file" multiple hidden data-extensions="@EXTENSIONS@" accept="@EXTENSIONS@,.zip,application/zip,application/epub+zip,application/x-kobo-epub+zip,application/x-fictionbook+xml,text/markdown,text/x-markdown,text/plain">
     <button id="choose" type="button">
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-      Choose books
+      Send books to Kobalt
     </button>
     <p id="drag">or drop books here</p>
   </section>
@@ -194,6 +235,7 @@ const drop = byId('surface'), files = byId('files'), list = byId('list');
 const lost = 'Check that your reader is still on the transfer screen and on the same Wi-Fi network.';
 let token = '', online = false, missedAt = 0;
 function setConnection(state) {
+  const wasOnline = online;
   online = state === 'connected';
   connection.className = state;
   connection.textContent = online ? 'Connected' : state === 'reconnecting' ? 'Reconnecting…' : 'Disconnected';
@@ -202,9 +244,10 @@ function setConnection(state) {
   list.querySelectorAll('button').forEach(button => button.disabled = !online);
   if (!online) {
     drop.classList.remove('over');
-    setDownloads(false);
+
   }
   else run();
+  if (token && wasOnline !== online) render();
 }
 function missed() {
   if (!missedAt) missedAt = Date.now();
@@ -217,10 +260,9 @@ async function heartbeat() {
     const response = await fetch('/status', {method: 'POST', cache: 'no-store',
       headers: {Authorization: 'Bearer ' + token}, signal: controller.signal});
     const status = await response.text();
-    if (!response.ok || !['downloads', 'connected'].includes(status)) throw Error();
+    if (!response.ok || status !== 'connected') throw Error();
     missedAt = 0;
     setConnection('connected');
-    setDownloads(status === 'downloads');
   } catch {
     missed();
   } finally {
@@ -241,12 +283,12 @@ async function pair(secret) {
       return;
     }
     token = answer;
+    history.replaceState(view, '');
     code.value = '';
     setConnection('connected');
     byId('tabs').hidden = false;
     heartbeat();
     byId('transfer').hidden = false;
-    byId('hint').hidden = false;
   } catch {
     warning.textContent = lost;
   } finally {
@@ -333,6 +375,7 @@ function enqueue(file) {
       status.textContent = '✓ Sent · ' + size(file.size);
       retry.onclick = null;
       sent++;
+      if (!view.send) render(scrollY);
       bytes += file.size;
       updateTotal();
     };
@@ -369,88 +412,156 @@ document.ondrop = event => {
   drop.classList.remove('over');
   if (online && !drop.hidden) Array.from(event.dataTransfer.files).forEach(enqueue);
 };
-const shelf = byId('library'), books = byId('books'), search = byId('search');
-const shelfStatus = byId('libraryStatus'), reload = byId('reload');
-let allowed = false, generation = 0, observer, loading = 0;
+const fmt = (n) => n.toLocaleString('en-US');
+const icon = (d, fill = 'none') =>
+  '<svg width="23" height="23" viewBox="0 0 24 24" fill="' +
+  fill +
+  '" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+  d +
+  '"/></svg>';
+const folder = icon(
+  'M2 7V5a1 1 0 0 1 1-1h6l2 2h10a1 1 0 0 1 1 1v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 9h20',
+  'var(--hatch)'
+);
+const down = icon('M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4');
+let ticket = 0,
+  timer,
+  observer,
+  loading = 0,
+  request;
 const covers = [];
-function setDownloads(enabled) {
-  if (allowed === enabled) return;
-  allowed = enabled;
-  if (!shelf.hidden) refreshBooks();
+let view = {
+  path: '',
+  scope: 'folder',
+  sort: 'name',
+  desc: 0,
+  page: 1,
+  limit: 50,
+  q: '',
+  art: false,
+  send: true
+};
+history.scrollRestoration = 'manual';
+function go(p, replace = false, keep = false) {
+  clearTimeout(timer);
+  history.replaceState({ ...view, y: scrollY }, '');
+  view = { ...view, page: 1, y: keep ? scrollY : 0, ...p };
+  history[replace ? 'replaceState' : 'pushState'](view, '');
+  render();
 }
-function selectTab(save) {
-  byId('sendTab').setAttribute('aria-pressed', String(!save));
-  byId('saveTab').setAttribute('aria-pressed', String(save));
-  shelf.hidden = !save;
-  drop.hidden = byId('hint').hidden = save;
-  byId('queue').hidden = save || !list.childElementCount;
-  refreshBooks();
+window.onpopstate = (e) => {
+  clearTimeout(timer);
+  if (token && e.state) {
+    view = e.state;
+    render();
+  }
+};
+function openDir(path) {
+  go({ path, scope: 'folder', q: '', send: false });
 }
-byId('sendTab').onclick = () => selectTab(false);
-byId('saveTab').onclick = () => selectTab(true);
-function getBook(route, name) {
-  const headers = {Authorization: 'Bearer ' + token};
+byId('sendTab').onclick = () => go({ send: true, page: view.page });
+byId('saveTab').onclick = () => go({ send: false, page: view.page });
+byId('filter').oninput = (e) => {
+  clearTimeout(timer);
+  timer = setTimeout(() => go({ q: e.target.value }, true), 180);
+};
+byId('scope').onchange = (e) => go({ scope: e.target.value });
+byId('art').onchange = (e) => go({ art: e.target.checked, page: view.page }, true, true);
+byId('prev').onclick = () => go({ page: view.page - 1 });
+byId('next').onclick = () => go({ page: view.page + 1 });
+byId('page').onchange = (e) => go({ page: +e.target.value });
+byId('limit').onchange = (e) => go({ limit: +e.target.value });
+document
+  .querySelectorAll('[data-sort]')
+  .forEach(
+    (b) =>
+      (b.onclick = () =>
+        go({
+          sort: b.dataset.sort,
+          desc: b.dataset.sort === view.sort ? 1 - view.desc : +(b.dataset.sort !== 'name')
+        }))
+  );
+function getBook(route, name, signal) {
+  const headers = { Authorization: 'Bearer ' + token };
   if (name) headers['X-Kobalt-Name'] = encodeURIComponent(name);
-  return fetch('/' + route, {method: 'POST', headers, cache: 'no-store'});
+  return fetch('/' + route, { method: 'POST', headers, signal, cache: 'no-store' });
 }
 function loadCovers() {
-  while (online && allowed && loading < 2 && covers.length) {
+  while (online && loading < 2 && covers.length) {
     const icon = covers.shift();
-    if (!icon.isConnected || icon.closest('li').hidden) continue;
+    if (!icon.isConnected || !view.art) continue;
     loading++;
-    getBook('thumbnail', icon.dataset.name).then(async response => {
-      if (!response.ok || !icon.isConnected) return;
-      const image = new Image();
-      image.alt = '';
-      image.onload = image.onerror = event => {
-        URL.revokeObjectURL(image.src);
-        if (event.type === 'load' && icon.isConnected) {
-          icon.textContent = '';
-          icon.appendChild(image);
-        }
-      };
-      image.src = URL.createObjectURL(await response.blob());
-    }).catch(() => {}).finally(() => { loading--; loadCovers(); });
+    getBook('thumbnail', icon.dataset.name)
+      .then(async (response) => {
+        if (!response.ok || !icon.isConnected) return;
+        const image = new Image();
+        image.alt = '';
+        image.onload = image.onerror = (event) => {
+          URL.revokeObjectURL(image.src);
+          if (event.type === 'load' && icon.isConnected) {
+            icon.textContent = '';
+            icon.appendChild(image);
+          }
+        };
+        image.src = URL.createObjectURL(await response.blob());
+      })
+      .catch(() => {})
+      .finally(() => {
+        loading--;
+        loadCovers();
+      });
   }
 }
-function filterBooks() {
-  const term = search.value.toLocaleLowerCase().trim();
-  let count = 0;
-  for (const item of books.children) {
-    item.hidden = !item.dataset.search.includes(term);
-    if (!item.hidden) count++;
-  }
-  shelfStatus.textContent = count ? count + (count === 1 ? ' book' : ' books') + ' in the transfer folder'
-    : term ? 'No matching books.' : 'No books in this folder yet.';
+function add(el, tag, text, cls = '') {
+  let x = document.createElement(tag);
+  x.textContent = text;
+  x.className = cls;
+  el.append(x);
+  return x;
 }
-search.oninput = filterBooks;
-function addBook(book) {
-  const item = document.createElement('li');
-  item.className = 'line';
-  item.innerHTML = '<div class="cover" aria-hidden="true"></div><div class="info"><span class="name"></span>' +
-    '<small class="author"></small><small class="filename"></small><small class="format"></small>' +
-    '<small role="status"></small></div><button type="button">Save copy</button>';
-  item.dataset.search = [book.name, book.title, book.author, book.format].join(' ').toLocaleLowerCase();
-  const icon = item.querySelector('.cover');
-  icon.textContent = book.format.split('.')[0];
-  icon.dataset.name = book.name;
-  item.querySelector('.name').textContent = book.title || book.name;
-  item.querySelector('.author').textContent = book.author;
-  if (book.title && book.name !== book.title) item.querySelector('.filename').textContent = book.name;
-  item.querySelector('.format').textContent = book.format + ' · ' + size(book.size);
-  const button = item.querySelector('button'), result = item.querySelector('[role=status]');
-  button.setAttribute('aria-label', 'Save copy of ' + book.name);
+function row(b, root) {
+  const line = add(byId('items'), 'div', '', 'entry' + (b.folder ? ' folder' : ''));
+  const title = add(line, b.folder ? 'button' : 'div', '', 'book');
+  if (b.folder) {
+    add(title, 'span', '', 'kind').innerHTML = folder;
+    line.onclick = () => openDir(b.path);
+  } else {
+    const kind = add(title, 'span', b.format, 'kind');
+    if (observer && b.thumbnail) {
+      kind.classList.add('cover');
+      kind.dataset.name = b.path;
+      observer.observe(kind);
+    }
+  }
+  const info = add(title, 'span', b.name);
+  if (!b.folder) {
+    const parts = [b.author];
+    if (view.scope === 'all') parts.push([root, ...b.path.split('/').slice(0, -1)].join('/'));
+    add(info, 'small', parts.filter(Boolean).join(' · '));
+  }
+  add(line, 'span', new Date(b.modified).toLocaleDateString(), 'date');
+  add(line, 'span', b.folder ? fmt(b.count) + ' books' : size(b.size), 'size');
+  const button = add(line, b.folder ? 'span' : 'button', '', 'action');
+  if (b.folder) {
+    button.innerHTML = icon('M9 6l6 6-6 6');
+    return;
+  }
+  button.innerHTML = down;
+  button.title = 'Download ' + b.name;
+  button.setAttribute('aria-label', button.title);
+  const result = add(info, 'small', '');
+  result.setAttribute('role', 'status');
   button.onclick = async () => {
-    if (!online || !allowed) return;
+    if (!online) return;
     button.disabled = true;
     result.textContent = 'Downloading…';
     try {
-      const response = await getBook('download', book.name);
+      const response = await getBook('download', b.path);
       if (!response.ok) throw Error();
       const blob = await response.blob();
-      if (!online || !allowed || blob.size !== book.size) throw Error();
+      if (!online || blob.size !== b.size) throw Error();
       const link = document.createElement('a');
-      link.download = book.name;
+      link.download = b.name;
       link.href = URL.createObjectURL(blob);
       document.body.appendChild(link);
       link.click();
@@ -458,50 +569,103 @@ function addBook(book) {
       setTimeout(() => URL.revokeObjectURL(link.href), 60000);
       result.textContent = 'Copy sent to your browser.';
     } catch {
-      result.textContent = 'Download failed. Refresh the list and try again.';
-    } finally { button.disabled = !online || !allowed; }
+      result.textContent = 'Download failed. Try again.';
+    } finally {
+      button.disabled = !online;
+    }
   };
-  books.appendChild(item);
-  if (observer && book.thumbnail) observer.observe(icon);
 }
-async function refreshBooks() {
-  const current = ++generation;
+async function render(y = view.y) {
+  if (request) request.abort();
   if (observer) observer.disconnect();
+  observer = null;
   covers.length = 0;
-  books.textContent = '';
-  search.hidden = true;
-  reload.disabled = !allowed || !online;
-  if (shelf.hidden) return;
-  if (!allowed || !online) {
-    shelfStatus.textContent = online ? 'On your reader, turn on “Allow downloads for this session”.'
-                                    : 'Waiting for your reader…';
+  const n = ++ticket;
+  byId('sendTab').setAttribute('aria-pressed', view.send);
+  byId('saveTab').setAttribute('aria-pressed', !view.send);
+  byId('library').hidden = view.send;
+  drop.hidden = byId('hint').hidden = !view.send;
+  byId('queue').hidden = !view.send || !list.childElementCount;
+  if (view.send) {
+    scrollTo(0, y || 0);
     return;
   }
-  shelfStatus.textContent = 'Looking for books…';
-  reload.disabled = true;
+  byId('scope').value = view.scope;
+  byId('filter').value = view.q;
+  byId('filter').placeholder = view.scope === 'all' ? 'Search all books' : 'Search this folder';
+  byId('art').checked = view.art;
+  byId('limit').value = view.limit;
   try {
-    const response = await getBook('books');
-    if (!response.ok) throw Error();
-    const rows = await response.json();
-    if (generation !== current) return;
-    if ('IntersectionObserver' in window) {
-      observer = new IntersectionObserver(entries => {
-        for (const entry of entries) if (entry.isIntersecting) {
-          observer.unobserve(entry.target);
-          covers.push(entry.target);
-        }
-        loadCovers();
-      }, {rootMargin: '220px'});
+    byId('summary').textContent = 'Looking for books…';
+    byId('items').replaceChildren();
+    if (!online) {
+      byId('summary').textContent = lost;
+      return;
     }
-    rows.sort((a, b) => (a.title || a.name).localeCompare(b.title || b.name));
-    rows.forEach(addBook);
-    search.hidden = !rows.length;
-    filterBooks();
-  } catch {
-    if (current === generation) shelfStatus.textContent = 'Could not load books. Check the reader and refresh.';
-  } finally { if (current === generation) reload.disabled = !online || !allowed; }
+    request = new AbortController();
+    const r = await getBook('books', JSON.stringify(view), request.signal);
+    if (!r.ok) throw Error();
+    const data = await r.json();
+    if (n !== ticket) return;
+    if (view.art && 'IntersectionObserver' in window) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          if (n !== ticket) return;
+          for (const entry of entries)
+            if (entry.isIntersecting) {
+              observer.unobserve(entry.target);
+              covers.push(entry.target);
+            }
+          loadCovers();
+        },
+        { rootMargin: '220px' }
+      );
+    }
+    if (view.scope !== 'all') view.path = data.path;
+    view.page = data.page;
+    history.replaceState(view, '');
+    byId('path').replaceChildren();
+    add(byId('path'), 'span', '').innerHTML = folder;
+    const pieces = [data.root, ...data.path.split('/').filter(Boolean)];
+    if (view.scope === 'all') pieces.push('All books');
+    pieces.forEach((v, i) => {
+      if (i) add(byId('path'), 'span', '›');
+      if (i === pieces.length - 1) add(byId('path'), 'strong', v);
+      else add(byId('path'), 'button', v).onclick = () => openDir(pieces.slice(1, i + 1).join('/'));
+    });
+    byId('summary').textContent = view.q
+      ? fmt(data.total) + ' matches'
+      : fmt(data.books) + ' books in ' + data.root;
+    document.querySelectorAll('[data-sort]').forEach((b) => {
+      let k = b.dataset.sort;
+      b.textContent =
+        { name: 'Name', date: 'Modified', size: 'Size' }[k] +
+        (view.sort === k ? (view.desc ? ' ↓' : ' ↑') : '');
+    });
+    byId('items').replaceChildren();
+    data.items.forEach((b) => row(b, data.root));
+    if (!data.total)
+      add(
+        byId('items'),
+        'p',
+        view.q ? 'No matches. Try another title or author.' : 'No books in this folder yet.',
+        'empty'
+      );
+    const start = (view.page - 1) * view.limit;
+    byId('range').textContent = data.total
+      ? fmt(start + 1) + '–' + fmt(start + data.items.length) + ' of ' + fmt(data.total)
+      : '0 results';
+    byId('prev').disabled = view.page <= 1;
+    byId('next').disabled = view.page >= data.pages;
+    byId('page').replaceChildren();
+    for (let i = 1; i <= data.pages; i++) byId('page').add(new Option(i + ' / ' + data.pages, i));
+    byId('page').value = view.page;
+    scrollTo(0, y || 0);
+  } catch (e) {
+    if (n !== ticket) return;
+    byId('summary').textContent = 'Could not load folder. Select Download to try again.';
+  }
 }
-reload.onclick = refreshBooks;
 if (/^#[0-9a-f]{32}$/.test(location.hash)) {
   const secret = location.hash.slice(1);
   history.replaceState(null, '', '/');

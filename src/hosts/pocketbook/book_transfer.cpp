@@ -14,11 +14,6 @@ library::TransferDialog *BookTransfer::show(QWidget *parent, const QString &fold
     auto *view = new library::TransferDialog(parent, false);
     pending = std::move(index);
     dialog = view;
-    const QPointer<BookTransfer> owner(this);
-    view->downloadsChanged = [owner](bool on) {
-        if (owner)
-            owner->server.allowDownloads(on);
-    };
     view->done = view->hidden = [this] { finish(); };
     connect(view, &QObject::destroyed, this, [this] {
         if (!dialog && running())
@@ -128,7 +123,6 @@ void BookTransfer::finish()
     if (dialog) {
         auto *view = dialog.data();
         dialog.clear();
-        view->downloadsChanged = {};
         view->hidden = {};
         view->done = {};
         view->hide();

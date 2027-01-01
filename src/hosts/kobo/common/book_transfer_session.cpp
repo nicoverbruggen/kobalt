@@ -27,10 +27,6 @@ BookTransferSession::BookTransferSession(library::TransferDialog *view, Scan sca
     connect(&retry, &QTimer::timeout, this, [this] { requestScan(); });
     server.changed = [this](const library::TransferStatus &state) { statusChanged(state); };
     const QPointer<BookTransferSession> guard(this);
-    view->downloadsChanged = [guard](bool on) {
-        if (guard)
-            guard->server.allowDownloads(on);
-    };
     view->done = [guard] {
         if (guard)
             guard->done();
@@ -202,7 +198,6 @@ void BookTransferSession::interrupt(std::function<void()> drained)
         auto *view = dialog.data();
         dialog.clear();
         view->hidden = {};
-        view->downloadsChanged = {};
         view->done = {};
         view->hide();
         view->deleteLater();

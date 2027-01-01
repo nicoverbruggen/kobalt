@@ -15,6 +15,7 @@
 #include <QRegion>
 #include <QSignalSpy>
 #include <QTest>
+#include <memory>
 #include <vector>
 
 using namespace kobalt;
@@ -172,8 +173,8 @@ void ReaderUiTests::navigationPressKeepsDamageInItsTab()
     if (!selected && !panelOpen) {
         auto *seek = bar.findChild<QPushButton *>("navigationSeek");
         QSignalSpy clicks(seek, &QPushButton::clicked);
-        auto *device = QTest::createTouchDevice();
-        auto touch = QTest::touchEvent(&owner, device, false);
+        const std::unique_ptr<QPointingDevice> device(QTest::createTouchDevice());
+        auto touch = QTest::touchEvent(&owner, device.get(), false);
         const auto center = seek->rect().center();
         QCOMPARE(owner.childAt(seek->mapTo(&owner, center)), seek);
         QVERIFY(seek->isEnabled() && seek->testAttribute(Qt::WA_AcceptTouchEvents));

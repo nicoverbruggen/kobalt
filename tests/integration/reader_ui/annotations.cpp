@@ -15,6 +15,7 @@
 #include <QTest>
 #include <QTouchEvent>
 #include <QTransform>
+#include <memory>
 
 using namespace kobalt;
 using test::PaintRegions;
@@ -407,8 +408,8 @@ void ReaderUiTests::annotationHandlesDragAndCancel()
     QCOMPARE(finishes, 2);
     QCOMPARE(taps, 0);
     QVERIFY(QTest::qWaitForWindowExposed(&page));
-    auto *device = QTest::createTouchDevice();
-    auto touch = QTest::touchEvent(&page, device, false);
+    const std::unique_ptr<QPointingDevice> device(QTest::createTouchDevice());
+    auto touch = QTest::touchEvent(&page, device.get(), false);
     touch.press(0, last.center(), &page).commit();
     QCOMPARE(boundary, 1);
     touch.move(0, last.center() + QPoint(80, 40), &page).commit();
@@ -419,7 +420,7 @@ void ReaderUiTests::annotationHandlesDragAndCancel()
     touch.press(0, first.center(), &page).commit();
     touch.move(0, first.center() + QPoint(80, 40), &page).commit();
     QCOMPARE(boundary, 0);
-    QTouchEvent cancel(QEvent::TouchCancel, device);
+    QTouchEvent cancel(QEvent::TouchCancel, device.get());
     QApplication::sendEvent(&page, &cancel);
     QCOMPARE(finishes, 4);
     QVERIFY(cancelled);

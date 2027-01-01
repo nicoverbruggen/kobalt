@@ -57,6 +57,8 @@ foreach(test IN LISTS registered_tests)
         set_property(TEST ${test} APPEND PROPERTY LABELS linux-extra)
     endif()
     if("lifecycle" IN_LIST labels OR (test_area STREQUAL "annotations" AND "desktop" IN_LIST labels)
+        # Annotation gestures belong to the input area.
+        OR area_name MATCHES "^desktop[.]annotation"
         OR test MATCHES "^(desktop[.](startup|reading)|ui[.]openingLogoSplash)$"
         OR area_name MATCHES "^session[.](highlight|reader)-session$"
         # These engine checks include cases that only an instrumented engine reports.

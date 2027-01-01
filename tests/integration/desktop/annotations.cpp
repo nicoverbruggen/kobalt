@@ -4,8 +4,63 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include <memory>
 
 using namespace desktop_tests;
+
+// A highlight from a newer reader can have a color this reader cannot apply.
+void DesktopTests::annotationUnknownColor()
+{
+    Fixture fixture(false);
+    QVERIFY(fixture.prepared);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QTRY_VERIFY(fixture.readingReady());
+    openPrologueBody(fixture);
+    const auto word = fixture.pageEdges().first;
+    QVERIFY(!word.rectangles.isEmpty() && !word.text.isEmpty());
+    const auto state = fixture.state();
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+
+    HighlightStore store(fixture.paths.annotations(), state.value("book").toString(),
+                         state.value("fingerprint").toString().toLatin1(), "Fixture",
+                         fixture.paths.database());
+    QVERIFY(store.load());
+    Highlight mark{
+        "future", word.start, word.end, word.text, {}, QDateTime::currentDateTimeUtc()
+    };
+    mark.color = "orange";
+    mark.note = "Keep this note";
+    store.setHighlights({ mark });
+    QVERIFY(store.save());
+
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
+    QTRY_VERIFY(fixture.readingReady());
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(page);
+    const auto point = word.rectangles.first().center() + QPoint(0, page->topHeight());
+    QVERIFY(fixture.startAnnotation(page, point));
+    QTRY_VERIFY(fixture.visible("annotationAppearance"));
+    QVERIFY(fixture.press("annotationAppearance"));
+    QVERIFY(fixture.press("annotationStyle_dotted"));
+    QVERIFY(fixture.press("annotationApply"));
+    QVERIFY(fixture.visible("annotationStyleError"));
+    QCOMPARE(labelText(fixture, "annotationStyleError"), strings::get("annotations.save_failed"));
+    QVERIFY(!fixture.visible("highlightError"));
+    const auto saved = [&] { return fixture.stored("highlights.json", "highlights"); };
+    QCOMPARE(saved(), QJsonArray{ highlightJson(mark) });
+
+    // Retry with a known color without choosing the style again.
+    QVERIFY(fixture.press("annotationColor_gray"));
+    QVERIFY(fixture.press("annotationApply"));
+    QTRY_VERIFY(!fixture.visible("annotationPopover"));
+    mark.color = "gray";
+    mark.style = "dotted";
+    QTRY_COMPARE(saved(), QJsonArray{ highlightJson(mark) });
+}
 
 void DesktopTests::annotationModeFeedback_data()
 {
@@ -42,7 +97,7 @@ void DesktopTests::annotationModeFeedback()
     }
 
     // Send the two contacts to the reading page as Kobo does.
-    auto *device = QTest::createTouchDevice();
+    const std::unique_ptr<QPointingDevice> device(QTest::createTouchDevice());
     const auto center = page->rect().center();
     const auto touch = [&](QEvent::Type type, QEventPoint::State state) {
         QList<QEventPoint> points;
@@ -52,7 +107,7 @@ void DesktopTests::annotationModeFeedback()
             QMutableEventPoint::setPosition(point, local);
             points.append(point);
         }
-        QTouchEvent event(type, device, Qt::NoModifier, points);
+        QTouchEvent event(type, device.get(), Qt::NoModifier, points);
         QApplication::sendEvent(page, &event);
     };
     for (bool enabled : { true, false }) {

@@ -11,6 +11,7 @@
 #include <QSignalSpy>
 #include <QTest>
 #include <QTouchEvent>
+#include <memory>
 
 using namespace kobalt;
 using test::Canvas;
@@ -47,9 +48,9 @@ void ReaderUiTests::canvasPreservesTouchTime()
     shell::WidgetCanvas canvas(nullptr);
     auto *widget = new StampWidget;
     canvas.setContent(widget);
-    auto *device = QTest::createTouchDevice();
+    const std::unique_ptr<QPointingDevice> device(QTest::createTouchDevice());
     for (const auto type : { QEvent::TouchBegin, QEvent::TouchEnd }) {
-        QTouchEvent event(type, device, Qt::NoModifier,
+        QTouchEvent event(type, device.get(), Qt::NoModifier,
                           { QEventPoint(0,
                                         type == QEvent::TouchBegin ? QEventPoint::Pressed
                                                                    : QEventPoint::Released,
@@ -83,13 +84,13 @@ void ReaderUiTests::cancelledCanvasTouchRestoresSlider()
     canvas.fitContent();
     canvas.show();
     host->show();
-    auto *device = QTest::createTouchDevice();
-    QTouchEvent begin(QEvent::TouchBegin, device, Qt::NoModifier,
+    const std::unique_ptr<QPointingDevice> device(QTest::createTouchDevice());
+    QTouchEvent begin(QEvent::TouchBegin, device.get(), Qt::NoModifier,
                       { QEventPoint(0, QEventPoint::Pressed, QPointF(), QPointF()) });
     QApplication::sendEvent(canvas.viewport(), &begin);
     QCOMPARE(slider->value(), 0);
     QTouchEvent cancelled(
-            secondFinger ? QEvent::TouchUpdate : QEvent::TouchCancel, device, Qt::NoModifier,
+            secondFinger ? QEvent::TouchUpdate : QEvent::TouchCancel, device.get(), Qt::NoModifier,
             secondFinger ? QList<QEventPoint>{ QEventPoint(0, QEventPoint::Stationary, QPointF(),
                                                            QPointF()),
                                                QEventPoint(1, QEventPoint::Pressed, QPointF(10, 10),
@@ -115,12 +116,12 @@ void ReaderUiTests::canvasCancellationCanDeleteTarget()
     canvas.fitContent();
     canvas.show();
     host->show();
-    auto *device = QTest::createTouchDevice();
-    QTouchEvent begin(QEvent::TouchBegin, device, Qt::NoModifier,
+    const std::unique_ptr<QPointingDevice> device(QTest::createTouchDevice());
+    QTouchEvent begin(QEvent::TouchBegin, device.get(), Qt::NoModifier,
                       { QEventPoint(0, QEventPoint::Pressed, QPointF(), QPointF()) });
     QApplication::sendEvent(canvas.viewport(), &begin);
     QVERIFY(button->isDown());
-    QTouchEvent cancel(QEvent::TouchCancel, device);
+    QTouchEvent cancel(QEvent::TouchCancel, device.get());
     QApplication::sendEvent(canvas.viewport(), &cancel);
     QVERIFY(button.isNull());
     QApplication::sendEvent(canvas.viewport(), &cancel);
@@ -141,9 +142,9 @@ void ReaderUiTests::canvasCancellationKeepsReentrantGesture()
     canvas.fitContent();
     canvas.show();
     host->show();
-    auto *device = QTest::createTouchDevice();
+    const std::unique_ptr<QPointingDevice> device(QTest::createTouchDevice());
     const auto send = [&](QEvent::Type type, QPointF position) {
-        QTouchEvent event(type, device, Qt::NoModifier,
+        QTouchEvent event(type, device.get(), Qt::NoModifier,
                           { QEventPoint(0,
                                         type == QEvent::TouchBegin ? QEventPoint::Pressed
                                                                    : QEventPoint::Released,
@@ -160,7 +161,7 @@ void ReaderUiTests::canvasCancellationKeepsReentrantGesture()
         second->move(0, 0);
         send(QEvent::TouchBegin, QPointF());
     };
-    QTouchEvent cancel(QEvent::TouchCancel, device);
+    QTouchEvent cancel(QEvent::TouchCancel, device.get());
     QApplication::sendEvent(canvas.viewport(), &cancel);
     QVERIFY(firstWasReleased);
     QVERIFY(second->isDown());
@@ -197,18 +198,18 @@ void ReaderUiTests::canvasReleaseCanDeleteWidgets()
     canvas.fitContent();
     canvas.show();
     host->show();
-    auto *device = QTest::createTouchDevice();
-    QTouchEvent begin(QEvent::TouchBegin, device, Qt::NoModifier,
+    const std::unique_ptr<QPointingDevice> device(QTest::createTouchDevice());
+    QTouchEvent begin(QEvent::TouchBegin, device.get(), Qt::NoModifier,
                       { QEventPoint(0, QEventPoint::Pressed, QPointF(50, 50), QPointF(50, 50)) });
     QApplication::sendEvent(canvas.viewport(), &begin);
     QVERIFY(button->isDown());
-    QTouchEvent end(QEvent::TouchEnd, device, Qt::NoModifier,
+    QTouchEvent end(QEvent::TouchEnd, device.get(), Qt::NoModifier,
                     { QEventPoint(0, QEventPoint::Released, QPointF(50, 50), QPointF(50, 50)) });
     QApplication::sendEvent(canvas.viewport(), &end);
     QCOMPARE(clicks, 1);
     QVERIFY(button.isNull());
     QCOMPARE(canvas.content.isNull(), deleteContent);
-    QTouchEvent cancel(QEvent::TouchCancel, device);
+    QTouchEvent cancel(QEvent::TouchCancel, device.get());
     QApplication::sendEvent(canvas.viewport(), &cancel);
     QApplication::sendEvent(canvas.viewport(), &end);
     QCOMPARE(clicks, 1);

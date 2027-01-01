@@ -27,6 +27,7 @@
 #include <QTimer>
 #include <QTouchEvent>
 #include <QtGui/private/qeventpoint_p.h>
+#include <memory>
 
 using namespace kobalt;
 using test::Canvas;
@@ -485,8 +486,8 @@ void ReaderUiTests::holdReleaseTime()
             ++holds;
     };
     const QPoint point(500, 400);
-    auto *device = touch ? QTest::createTouchDevice() : nullptr;
-    pageContact(page, device, true, down, point);
+    const std::unique_ptr<QPointingDevice> device(touch ? QTest::createTouchDevice() : nullptr);
+    pageContact(page, device.get(), true, down, point);
     auto *timer = page.findChild<QTimer *>("readingPageHoldTimer");
     QVERIFY(timer && timer->isActive());
     if (timeout) {
@@ -495,7 +496,7 @@ void ReaderUiTests::holdReleaseTime()
         QVERIFY(!timer->isActive());
         QCOMPARE(starts, int(select));
     }
-    pageContact(page, device, false, up, point);
+    pageContact(page, device.get(), false, up, point);
     QCOMPARE(taps, int(tap));
     QCOMPARE(holds, int(!tap));
     QCOMPARE(starts, finishes);
@@ -503,10 +504,10 @@ void ReaderUiTests::holdReleaseTime()
     // A busy reader can decline to start the preview. Only a hold is consumed.
     if (select && timeout) {
         page.annotationDragStarted = [](QPoint, int) { return false; };
-        pageContact(page, device, true, down, point);
+        pageContact(page, device.get(), true, down, point);
         QTimerEvent event(timer->id());
         QCoreApplication::sendEvent(timer, &event);
-        pageContact(page, device, false, up, point);
+        pageContact(page, device.get(), false, up, point);
         QCOMPARE(taps, 2 * int(tap));
         QCOMPARE(starts, finishes);
     }
@@ -561,22 +562,22 @@ void ReaderUiTests::holdInvalidatedTarget()
         ++images;
         return false;
     };
-    auto *device = touch ? QTest::createTouchDevice() : nullptr;
+    const std::unique_ptr<QPointingDevice> device(touch ? QTest::createTouchDevice() : nullptr);
     const QPoint point(300, 400);
-    pageContact(page, device, true, pressed, point);
+    pageContact(page, device.get(), true, pressed, point);
     page.invalidateHoldTarget();
     page.invalidateHoldTarget(); // Repeated frame notifications must not change the outcome.
     if (cancel) {
-        QTouchEvent event(QEvent::TouchCancel, device);
+        QTouchEvent event(QEvent::TouchCancel, device.get());
         QApplication::sendEvent(&page, &event);
     }
-    pageContact(page, device, false, released, point + travel);
+    pageContact(page, device.get(), false, released, point + travel);
     QCOMPARE(actualTaps, taps);
     QCOMPARE(actualSwipes, swipes);
     QCOMPARE(holds, 0);
     QCOMPARE(images, 0);
-    pageContact(page, device, true, 3000, point);
-    pageContact(page, device, false, 3709, point);
+    pageContact(page, device.get(), true, 3000, point);
+    pageContact(page, device.get(), false, 3709, point);
     QCOMPARE(holds, 1);
     QCOMPARE(images, 1);
     QCOMPARE(actualTaps, taps);
@@ -657,7 +658,7 @@ void ReaderUiTests::canvasTouchFocusesTextField()
     canvas.activateWindow();
     QVERIFY(QTest::qWaitForWindowActive(&canvas));
     button->setFocus();
-    auto *device = QTest::createTouchDevice();
+    const std::unique_ptr<QPointingDevice> device(QTest::createTouchDevice());
     const auto touch = [&](QWidget *widget) {
         const QPoint point = canvas.mapFromScene(widget->mapTo(surface, widget->rect().center()));
         for (const auto type : { QEvent::TouchBegin, QEvent::TouchEnd }) {
@@ -665,7 +666,7 @@ void ReaderUiTests::canvasTouchFocusesTextField()
                     0, type == QEvent::TouchBegin ? QEventPoint::Pressed : QEventPoint::Released,
                     point, canvas.viewport()->mapToGlobal(point));
             QMutableEventPoint::setPosition(contact, point);
-            QTouchEvent event(type, device, Qt::NoModifier, { contact });
+            QTouchEvent event(type, device.get(), Qt::NoModifier, { contact });
             QApplication::sendEvent(canvas.viewport(), &event);
         }
     };

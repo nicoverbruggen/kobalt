@@ -2,6 +2,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include <memory>
 
 using namespace desktop_tests;
 
@@ -268,8 +269,8 @@ void DesktopTests::navigation()
     touchPreview.accepted = [&](int page) { committed = page; };
     touchPreview.showCurrentPage();
     QTRY_VERIFY(touchPreview.previewReady());
-    auto *device = QTest::createTouchDevice();
-    auto touch = QTest::touchEvent(&touchPreview, device, false);
+    const std::unique_ptr<QPointingDevice> device(QTest::createTouchDevice());
+    auto touch = QTest::touchEvent(&touchPreview, device.get(), false);
     const auto middle = touchPreview.previewBounds().center();
     const QPoint travel(100, 0);
     const auto swipe = [&](QPoint from, QPoint to) {

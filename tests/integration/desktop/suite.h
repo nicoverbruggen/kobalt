@@ -159,6 +159,7 @@ private slots:
     void lookupEndsWithItsPage();
     void dictionaryMenuTap_data();
     void dictionaryMenuTap();
+    void annotationUnknownColor();
     void annotationNotes();
     void annotationNoteSurvivesExit_data();
     void annotationNoteSurvivesExit();

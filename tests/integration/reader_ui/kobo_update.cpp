@@ -9,6 +9,7 @@
 #include <QScopeGuard>
 #include <QScreen>
 #include <QTest>
+#include <memory>
 
 using namespace kobalt;
 
@@ -79,7 +80,7 @@ void ReaderUiTests::updateWindowTakesTouch()
         return false;
     };
     QVERIFY(shows("about.update_storage"));
-    auto *device = QTest::createTouchDevice();
+    const std::unique_ptr<QPointingDevice> device(QTest::createTouchDevice());
     const auto tap = [&](const char *name) {
         auto *button = window->findChild<QPushButton *>(name);
         QVERIFY2(button && button->isVisible(), name);
@@ -89,8 +90,8 @@ void ReaderUiTests::updateWindowTakesTouch()
         const QRect screen = window->screen()->geometry();
         window->move(screen.center() - point);
         QTRY_COMPARE(QApplication::widgetAt(window->mapToGlobal(point)), button);
-        QTest::touchEvent(window.data(), device).press(0, point);
-        QTest::touchEvent(window.data(), device).release(0, point);
+        QTest::touchEvent(window.data(), device.get()).press(0, point);
+        QTest::touchEvent(window.data(), device.get()).release(0, point);
     };
     window->finish(strings::get("about.update_failed"), true, true);
     // The buttons reach the 3 px border.

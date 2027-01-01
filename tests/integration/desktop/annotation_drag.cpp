@@ -306,8 +306,15 @@ void DesktopTests::annotationCrossPageOverlap()
     // Moves before the boundary remain valid. The blocked turn must not
     // include the saved passage, and the remaining draft can still be saved.
     if (direction > 0) {
-        const auto last = bounds.last.rectangles.last().center();
-        QVERIFY(fixture.selectWord(page, last + QPoint(0, page->topHeight())));
+        // The last accepted drag move can leave the end handle over the word's center.
+        // Hold the half of the word farther from the handle.
+        const auto wordRect = bounds.last.rectangles.last();
+        const auto last = wordRect.center();
+        const int quarter = wordRect.width() / 4;
+        const bool handleOnRight = page->annotationHandleRect(false).center().x() > last.x();
+        const auto press = last + QPoint(handleOnRight ? -quarter : quarter, page->topHeight());
+        QVERIFY(!page->annotationHandleHitRegion().contains(press));
+        QVERIFY(fixture.selectWord(page, press));
         QTRY_VERIFY(fixture.visible("annotationSave"));
         QTRY_VERIFY(page->annotationHandleRect(false).width()
                     > page->annotationHandleRect(true).width());

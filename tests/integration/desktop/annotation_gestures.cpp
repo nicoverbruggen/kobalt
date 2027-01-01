@@ -1,6 +1,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include <memory>
 
 using namespace desktop_tests;
 
@@ -10,8 +11,8 @@ void DesktopTests::annotationTwoFingerTapConsumesWholeSequence()
     page.resize(600, 900);
     page.show();
     QVERIFY(QTest::qWaitForWindowExposed(&page));
-    auto *device = QTest::createTouchDevice();
-    auto touch = QTest::touchEvent(&page, device, false);
+    const std::unique_ptr<QPointingDevice> device(QTest::createTouchDevice());
+    auto touch = QTest::touchEvent(&page, device.get(), false);
     const QPoint first(240, 420), second(340, 470);
     int requests = 0, taps = 0, holds = 0, swipes = 0, lightChanges = 0;
     page.annotationRequested = [&] { ++requests; };
@@ -61,7 +62,7 @@ void DesktopTests::annotationTwoFingerTapConsumesWholeSequence()
     touch.press(0, QPoint(60, 420), &page).press(1, second, &page).commit();
     touch.release(0, QPoint(60, 420), &page).release(1, second, &page).commit();
     touch.press(0, first, &page).press(1, second, &page).commit();
-    QTouchEvent cancelled(QEvent::TouchCancel, device);
+    QTouchEvent cancelled(QEvent::TouchCancel, device.get());
     QApplication::sendEvent(&page, &cancelled);
     releaseBoth();
     QCOMPARE(requests, 2);

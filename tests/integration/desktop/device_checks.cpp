@@ -4,6 +4,7 @@
 #include "ui/controls/options/radio_list.h"
 #include "fixture.h"
 #include "platform/api/display_refresh.h"
+#include <memory>
 
 namespace desktop_tests {
 void checkPageAnimationCompatibility(int preset, bool dark)
@@ -397,7 +398,7 @@ void checkImageViewer(int preset, bool dark, bool screenshots)
     QTRY_COMPARE(fixture.state().value("page"), position);
     if (screenshots)
         return;
-    auto *device = QTest::createTouchDevice();
+    const std::unique_ptr<QPointingDevice> device(QTest::createTouchDevice());
     QVERIFY(openImage());
     QTRY_VERIFY(image->property("imageReady").toBool());
     QCOMPARE(image->property("imageZoom").toDouble(), 1.0);
@@ -413,7 +414,7 @@ void checkImageViewer(int preset, bool dark, bool screenshots)
             QMutableEventPoint::setPosition(point, local);
             points.append(point);
         }
-        QTouchEvent event(type, device, Qt::NoModifier, points);
+        QTouchEvent event(type, device.get(), Qt::NoModifier, points);
         QApplication::sendEvent(view->viewport(), &event);
     };
     touch(QEvent::TouchBegin, QEventPoint::Pressed,

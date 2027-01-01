@@ -708,6 +708,8 @@ On color panels, the reader checks small images after blending and before dither
 
 **Summary:** table of contents entries that are only an image get a label and keep the image.
 
+Blaze joins text and image alternatives in document order, treating `<br/>` as a space before collapsing whitespace. We reproduced an extra space before the question mark in `Who wrote <i>Hamlet</i>?` with the previous Blaze implementation.
+
 A navigation link that holds only an image takes its label from the image's `alt` or `title`, and the entry keeps the image path so that a reader can show it.
 
 **Code:** [nav_labels.h](extensions/nav_labels.h), `_labelImage` in [lvtinydom.h](crengine/include/lvtinydom.h), and [epubfmt.cpp](crengine/src/epubfmt.cpp).

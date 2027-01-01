@@ -1168,7 +1168,8 @@ void checkNavigation(bool epub3)
                 "<item id='nav' href='nav.xhtml' media-type='application/xhtml+xml' properties='nav'/></manifest>");
         files["OEBPS/nav.xhtml"] = test::publisherHtml(
                 "<nav epub:type='toc'><ol><li><a href='c1.xhtml'> <span><img alt='Map of the coast' src='label.png'/></span> </a></li>"
-                "<li><span><img src='label.png' title='Coastal routes'/></span><ol><li><a href='c2.xhtml'>Passage <img alt='two' src='label.png'/></a></li></ol></li></ol></nav>"
+                "<li><span><img src='label.png' title='Coastal routes'/></span><ol><li><a href='c2.xhtml'>Passage <img alt='two' src='label.png'/></a></li></ol></li>"
+                "<li><a href='c3.xhtml'>Chapter 3<br/>Who wrote <i>Hamlet</i>?</a></li></ol></nav>"
                 "<nav epub:type='landmarks z3998:frontmatter'><ol><li><a epub:type='bibliography' href='source.bin#kobo.10.1'>References</a></li></ol></nav>"
                 "<nav epub:type='page-list'><ol><li><a href='source.bin#kobo.10.1'>xiv</a></li></ol></nav>");
     } else {
@@ -1242,9 +1243,11 @@ void checkNavigation(bool epub3)
         require(preview.size() == QSize(128, 64) && qGreen(preview.pixel(1, 1)) == 192,
                 "Preview showed a placeholder instead of the artwork");
         const auto chapters = model.chapters();
-        require(chapters.size() == 3 && chapters[1].title == "Coastal routes"
+        require(chapters.size() == 4 && chapters[1].title == "Coastal routes"
                         && !chapters[1].labelImage.isEmpty() && chapters[2].title == "Passage two",
                 "Image-only grouping heading or mixed text label was lost");
+        require(chapters[3].title == "Chapter 3 Who wrote Hamlet?",
+                "A line break or italics changed the spacing of a Contents label");
         const auto marks = model.landmarks();
         require(marks.size() == 1 && marks.first().title == "References"
                         && model.goTo(marks.first().position) && model.position() == expected,

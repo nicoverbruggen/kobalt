@@ -26,26 +26,23 @@ inline void visitNavChildren(ldomNode *root, Visit visit)
 inline lString32 navLabel(ldomNode *link, ldomDocumentFragmentWriter &writer, lString32 &image)
 {
     const auto img = link->getDocument()->getElementNameIndex(U"img");
+    const auto br = link->getDocument()->getElementNameIndex(U"br");
     lString32 title;
     bool hasText = false;
     visitNavChildren(link, [&](ldomNode *node) {
-        lString32 text;
         if (node->isText()) {
-            text = node->getText();
-            text.trimDoubleSpaces(false, false, false);
-            hasText = hasText || !text.empty();
+            title << node->getText();
+            hasText = hasText || !node->isWhitespaceText();
+        } else if (node->getNodeId() == br) {
+            title << ' ';
         } else if (node->getNodeId() == img) {
-            text = node->getAttributeValue("alt");
+            lString32 text = node->getAttributeValue("alt");
             if (text.empty())
                 text = node->getAttributeValue("title");
+            title << text;
             lString32 src = node->getAttributeValue("src");
             if (image.empty() && !src.empty() && src.pos(U":") < 0)
                 image = writer.convertHref(DecodeHTMLUrlString(src));
-        }
-        if (!text.empty()) {
-            if (!title.empty())
-                title << ' ';
-            title << text;
         }
         return true;
     });

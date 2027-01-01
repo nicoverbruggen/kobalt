@@ -80,10 +80,16 @@ static void checkSharedFace(const QString &file, bool variable)
         const auto create = [&] {
             auto *font = hb_ft_font_create(face, nullptr);
             hb_ft_font_set_load_flags(font, FT_LOAD_NO_AUTOHINT | FT_LOAD_NO_HINTING);
+            hb_font_set_ppem(font, 24, 26);
+            hb_font_set_ptem(font, 13.5f);
             return font;
         };
         auto *expected = create();
         auto *font = blaze::onSharedFace(create(), shared);
+        unsigned x = 0, y = 0;
+        hb_font_get_ppem(font, &x, &y);
+        expect(x == 24 && y == 26 && hb_font_get_ptem(font) == 13.5f,
+               "retain font sizes for device tables");
         expect(hb_font_get_face(font) == shared, "use the shared face");
         const auto metrics = [](hb_font_t *font, hb_codepoint_t glyph) {
             hb_position_t x = 0, y = 0;

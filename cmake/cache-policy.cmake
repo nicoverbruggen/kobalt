@@ -71,7 +71,13 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # Version 57: repaginate with Classic by default and the revised Smart paragraph search.
 # Version 58: repaginate language-sensitive text, manual hyphens, full-width
 # transforms and publisher word breaks. The EPUB parser also changed.
-set(rendering_version 58)
+# Version 59: repaginate text that used wider synthetic strokes below bold in
+# bundled CJK fallback. The primary font and its style hash can stay the same.
+# Version 60: logical sides, vertical glyph advances and note axes affect
+# line breaks and pagination across parsers. Keep the parsed documents.
+# Version 61: missing Cyrillic letters now use Sourcerer before Noto Serif.
+# The primary font and parsed text can stay identical while line widths change.
+set(rendering_version 61)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cache_patterns})

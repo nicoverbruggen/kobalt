@@ -8,6 +8,7 @@
 #include <QTemporaryDir>
 
 #include <lvfntman.h>
+#include <lvrend.h>
 #include <lvdrawbuf.h>
 #include <lvstream.h>
 #include <vector>
@@ -15,17 +16,76 @@
 #include <cstring>
 
 namespace {
-std::vector<lUInt32> shapedPixels(LVFontRef font, const lString32 &text)
+using Run = std::pair<LVFontRef, lString32>;
+
+std::vector<lUInt32> shapedRuns(std::initializer_list<Run> runs)
 {
     LVColorDrawBuf buffer(512, 160, 32);
     buffer.Clear(0xffffff);
     buffer.SetTextColor(0);
-    font->DrawTextString(&buffer, 0, 100 - font->getBaseline(), text.c_str(), text.length(), U'?');
+    int x = 0;
+    for (const auto &[font, text] : runs)
+        x += font->DrawTextString(&buffer, x, 100 - font->getBaseline(), text.c_str(),
+                                  text.length(), U'?');
     std::vector<lUInt32> pixels;
     for (int y = 0; y < buffer.GetHeight(); ++y)
         for (int x = 0; x < buffer.GetWidth(); ++x)
             pixels.push_back(buffer.GetPixel(x, y));
     return pixels;
+}
+
+std::vector<lUInt32> shapedPixels(LVFontRef font, const lString32 &text)
+{
+    return shapedRuns({ { font, text } });
+}
+
+void scriptFallbacks()
+{
+    for (const bool italic : { false, true }) {
+        for (const int weight : { 400, 700 }) {
+            const auto select = [&](const char *name) {
+                const auto font =
+                        fontMan->GetFont(48, weight, italic, css_ff_serif, lString8(name));
+                require(!font.isNull() && font->getTypeFace() == name, "Missing script fixture");
+                return font;
+            };
+            const auto libron = select("Libron");
+            const auto sourcerer = select("Sourcerer");
+            const auto noto = select("Noto Serif");
+            const lString32 word(U"ЇжакЁж");
+            require(!libron->hasOwnGlyph(U'Ж') && sourcerer->hasOwnGlyph(U'Ж')
+                            && !sourcerer->hasOwnGlyph(U'Ӿ') && noto->hasOwnGlyph(U'Ӿ'),
+                    "Cyrillic coverage of the fallback fixtures changed");
+            require(shapedPixels(libron, word) == shapedPixels(sourcerer, word)
+                            && shapedPixels(libron, word) != shapedPixels(noto, word)
+                            && libron->getTextWidth(word.c_str(), word.length())
+                                    == sourcerer->getTextWidth(word.c_str(), word.length()),
+                    "Cyrillic fallback must preserve style and measurement");
+            require(shapedPixels(libron, lString32(U"Ӿ")) == shapedPixels(noto, lString32(U"Ӿ")),
+                    "Missing extended Cyrillic must continue to Noto Serif");
+            const lString32 cyr(U"Жу\u0301"), greek(U"Ω"), tail(U"Ї");
+            const auto mixed = cyr + greek + tail;
+            require(shapedPixels(libron, mixed)
+                                    == shapedRuns({ { sourcerer, cyr },
+                                                    { noto, greek },
+                                                    { sourcerer, tail } })
+                            && libron->getTextWidth(mixed.c_str(), mixed.length())
+                                    == sourcerer->getTextWidth(cyr.c_str(), cyr.length())
+                                            + noto->getTextWidth(greek.c_str(), 1)
+                                            + sourcerer->getTextWidth(tail.c_str(), 1),
+                    "Adjacent Greek and Cyrillic clusters must use the same faces for layout and paint");
+            lUInt16 widths[10]{};
+            lUInt8 flags[10]{};
+            const int limit = sourcerer->getTextWidth(U"іііііііі", 8) + noto->getTextWidth(U"Ω", 1);
+            require(libron->measureText(U"ііііііііΩW", 10, widths, flags, limit, U'?', nullptr, 0,
+                                        false)
+                                    == 9
+                            && widths[8] == limit,
+                    "Placeholder widths must not send Greek to the Cyrillic fallback");
+            require(libron->measureText(U"ЖΩ", 2, widths, flags, 1, U'?', nullptr, 0, false) == 0,
+                    "No fallback glyph fits in one pixel");
+        }
+    }
 }
 
 // Renames a feature in the GSUB feature list, so that a test can remove one feature from a font.
@@ -70,15 +130,16 @@ void embeddedSmallCaps()
     const auto fonts = LVOpenDirectory(lString8(directory.constData()));
     constexpr int document = 71, fragment = 3;
     const lString8 family("Chapter Display");
-    require(fontMan->RegisterDocumentFont(document, fonts, lString32(U"InstrumentSerif-Regular.ttf"),
-                                          family, 400, css_fwd_normal, false, fragment),
+    require(fontMan->RegisterDocumentFont(document, fonts,
+                                          lString32(U"InstrumentSerif-Regular.ttf"), family, 400,
+                                          css_fwd_normal, false, fragment),
             "Cannot register scoped embedded font");
     const auto normal = fontMan->GetFont(64, 400, false, css_ff_serif, family, 0, document, false,
-                                        nullptr, fragment);
+                                         nullptr, fragment);
     const auto small = fontMan->GetFont(48, 500, false, css_ff_serif, family, 0, document, false,
-                                       nullptr, fragment);
-    const auto caps = fontMan->GetFont(64, 400, false, css_ff_serif, family, LFNT_OT_FEATURES_P_SMCP,
-                                      document, false, nullptr, fragment);
+                                        nullptr, fragment);
+    const auto caps = fontMan->GetFont(64, 400, false, css_ff_serif, family,
+                                       LFNT_OT_FEATURES_P_SMCP, document, false, nullptr, fragment);
     require(!normal.isNull() && !small.isNull() && !caps.isNull() && caps->getTypeFace() == family,
             "Cannot load embedded small-caps fixture");
     require(shapedPixels(caps, lString32(U"book")) == shapedPixels(small, lString32(U"BOOK")),
@@ -95,9 +156,9 @@ void embeddedSmallCaps()
     require(fontMan->RegisterDocumentFont(document, fonts, lString32(U"NotoSerif-Regular.ttf"),
                                           nativeFamily, 400, css_fwd_normal, false, fragment),
             "Cannot register the embedded native small-caps font");
-    const auto fromNative = fontMan->GetFont(64, 400, false, css_ff_serif, nativeFamily,
-                                             LFNT_OT_FEATURES_P_SMCP, document, false, nullptr,
-                                             fragment);
+    const auto fromNative =
+            fontMan->GetFont(64, 400, false, css_ff_serif, nativeFamily, LFNT_OT_FEATURES_P_SMCP,
+                             document, false, nullptr, fragment);
     const auto nativeNormal = fontMan->GetFont(64, 400, false, css_ff_serif, nativeFamily, 0,
                                                document, false, nullptr, fragment);
     const auto nativeSmall = fontMan->GetFont(48, 500, false, css_ff_serif, nativeFamily, 0,
@@ -109,17 +170,20 @@ void embeddedSmallCaps()
                     && native != shapedPixels(nativeSmall, lString32(U"BOOK")),
             "Embedded OpenType small caps did not use the font's substitutions");
     const lString8 mixedFamily("Mixed script small caps");
-    require(fontMan->RegisterDocumentFont(document, fonts, lString32(U"ebook-core/NV_Palatium-Regular.ttf"),
+    require(fontMan->RegisterDocumentFont(document, fonts,
+                                          lString32(U"ebook-core/NV_Palatium-Regular.ttf"),
                                           mixedFamily, 400, css_fwd_normal, false, fragment),
             "Cannot register the embedded mixed-script font");
-    const auto mixed = fontMan->GetFont(64, 400, false, css_ff_serif, mixedFamily, LFNT_OT_FEATURES_P_SMCP,
-                                        document, false, nullptr, fragment);
-    const auto reduced = fontMan->GetFont(48, 500, false, css_ff_serif, mixedFamily, 0,
-                                          document, false, nullptr, fragment);
+    const auto mixed =
+            fontMan->GetFont(64, 400, false, css_ff_serif, mixedFamily, LFNT_OT_FEATURES_P_SMCP,
+                             document, false, nullptr, fragment);
+    const auto reduced = fontMan->GetFont(48, 500, false, css_ff_serif, mixedFamily, 0, document,
+                                          false, nullptr, fragment);
     require(!mixed.isNull() && !reduced.isNull(), "Cannot load mixed-script font instances");
     require(shapedPixels(mixed, lString32(U"ωб")) == shapedPixels(reduced, lString32(U"ΩБ")),
             "Latin small caps suppressed Greek and Cyrillic synthesis");
-    require(shapedPixels(mixed, lString32(U"ω\u0301")) == shapedPixels(reduced, lString32(U"Ω\u0301")),
+    require(shapedPixels(mixed, lString32(U"ω\u0301"))
+                    == shapedPixels(reduced, lString32(U"Ω\u0301")),
             "A combining accent lost its synthetic small-cap base");
     require(shapedPixels(mixed, lString32(U"book")) != shapedPixels(reduced, lString32(U"BOOK")),
             "Latin small caps were synthesized in a font with native Latin substitutions");
@@ -179,7 +243,7 @@ int main(int argc, char **argv)
     };
 
     for (const auto &sample :
-         { Sample{ "Noto Serif", "NotoSerif", U'Ж', true },
+         { Sample{ "Sourcerer", "Sourcerer", U'Ж', true },
            Sample{ "Noto Serif", "NotoSerif", U'Ω', true },
            Sample{ "Noto Naskh Arabic", "NotoNaskhArabic", U'ع', false },
            Sample{ "Noto Serif Hebrew", "NotoSerifHebrew", U'ש', false },
@@ -262,6 +326,41 @@ int main(int argc, char **argv)
             "Mathematical symbols fell through to a text or CJK font");
     require(shapedPixels(primary, lString32(U"漢")) == shapedPixels(cjk, lString32(U"漢")),
             "CJK text lost its covering fallback font");
+    const auto semibold =
+            fontMan->GetFont(64, 600, false, css_ff_serif, lString8("Instrument Serif"));
+    const auto bold = fontMan->GetFont(64, 700, false, css_ff_serif, lString8("Instrument Serif"));
+    require(!semibold.isNull() && !bold.isNull(), "Cannot create weighted fallback fixtures");
+    const lString32 markers(U"庚蒙側");
+    require(shapedPixels(semibold, markers) == shapedPixels(primary, markers)
+                    && shapedPixels(bold, markers) != shapedPixels(primary, markers),
+            "Bundled CJK fallback must add strokes only from bold onwards");
+    require(shapedPixels(semibold, lString32(U"ABC")) != shapedPixels(primary, lString32(U"ABC")),
+            "The CJK weight rule changed synthetic Latin semibold");
+    const int savedBase = LVRendGetBaseFontWeight();
+    LVRendSetBaseFontWeight(380);
+    const auto lightBold =
+            fontMan->GetFont(64, 680, false, css_ff_serif, lString8("Noto Serif CJK JP"));
+    const auto lightPrimary =
+            fontMan->GetFont(64, 680, false, css_ff_serif, lString8("Instrument Serif"));
+    const auto lightFallback = shapedPixels(lightPrimary, markers);
+    LVRendSetBaseFontWeight(savedBase);
+    const auto normalPrimary =
+            fontMan->GetFont(64, 680, false, css_ff_serif, lString8("Instrument Serif"));
+    require(lightFallback != shapedPixels(normalPrimary, markers),
+            "A primary font reused its fallback after the base weight changed");
+    const auto normalBase =
+            fontMan->GetFont(64, 680, false, css_ff_serif, lString8("Noto Serif CJK JP"));
+    require(!lightBold.isNull() && !normalBase.isNull()
+                    && shapedPixels(lightBold, markers) != shapedPixels(normalBase, markers)
+                    && shapedPixels(normalBase, markers) == shapedPixels(cjk, markers),
+            "CJK bold lost the base weight adjustment or reused a cached weight");
+    const auto cjkSemibold =
+            fontMan->GetFont(64, 600, false, css_ff_serif, lString8("Noto Serif CJK SC"));
+    const lString32 arabicWord(U"العربية");
+    require(!cjkSemibold.isNull()
+                    && shapedPixels(cjkSemibold, arabicWord) == shapedPixels(semibold, arabicWord)
+                    && shapedPixels(cjkSemibold, arabicWord) != shapedPixels(primary, arabicWord),
+            "A CJK reading font lost the requested weight for Arabic fallback");
     const auto emoji = fontMan->GetFont(64, 400, false, css_ff_serif, lString8("Noto Emoji"));
     for (const lString32 &text :
          { lString32(U"\U0001F600"), lString32(U"\U0001F468\u200D\U0001F469\u200D\U0001F467"),
@@ -277,6 +376,7 @@ int main(int argc, char **argv)
             "A variation selector moved a symbol to the emoji font");
     require(shapedPixels(primary, lString32(U"\uF7A1")) == shapedPixels(cjk, lString32(U"?")),
             "An unknown character is not a question mark");
+    scriptFallbacks();
     uncasedSmallCaps("Noto Serif Hebrew", lString32(U"ש"));
     uncasedSmallCaps("Noto Serif Devanagari", lString32(U"ह"));
     embeddedSmallCaps();

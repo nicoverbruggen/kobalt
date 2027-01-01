@@ -815,8 +815,9 @@ public:
     /// Registers known static face metadata without opening the font file.
     /// The face has no variable axes, math, emoji or small-cap capabilities.
     /// Its file is opened only when a font instance is requested.
+    /// Blaze: keep this face at its design weight for heavier requests below synthBoldFrom.
     virtual bool RegisterStaticFontFace(lString8 /*name*/, int /*index*/, lString8 /*family*/,
-                                       int /*weight*/, bool /*italic*/) { return false; }
+                                       int /*weight*/, bool /*italic*/, int /*synthBoldFrom*/ = 0) { return false; }
     /// registers font by name and face
     virtual bool RegisterExternalFont(int /*documentId*/, lString32 /*name*/, lString8 /*face*/, int /*weight*/, int /*width*/, bool /*italic*/, int /*docFragmentIdx*/ = -1) { return false; }
     /// registers document font

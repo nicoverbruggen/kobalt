@@ -19,6 +19,10 @@ inline hb_font_t *onSharedFace(hb_font_t *original, hb_face_t *face)
     int x = 0, y = 0;
     hb_font_get_scale(original, &x, &y);
     hb_font_set_scale(font, x, y);
+    unsigned xPpem = 0, yPpem = 0;
+    hb_font_get_ppem(original, &xPpem, &yPpem);
+    hb_font_set_ppem(font, xPpem, yPpem);
+    hb_font_set_ptem(font, hb_font_get_ptem(original));
     unsigned count = 0;
     if (const int *coords = hb_font_get_var_coords_normalized(original, &count))
         hb_font_set_var_coords_normalized(font, coords, count);

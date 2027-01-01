@@ -361,7 +361,7 @@ On a Clara BW, the median time to open a chapter of *The House of the Arrow* fel
 
 **Summary:** each size of a font opened its file again and started with empty HarfBuzz caches. Blaze maps each font file once and gives every size the same `hb_face_t`. The faces of a collection share the mapped file, and each has its own `hb_face_t`.
 
-The HarfBuzz face holds the shaping plans and the lookup caches, which do not depend on the size. FreeType reads the same mapped bytes through `FT_New_Memory_Face`. The font on the shared face has the usual `hb_ft` font as its parent and takes every metric from it, so the glyphs keep the positions that FreeType gives them. `hb_font_set_face` cannot be used for this: since HarfBuzz 15 it replaces the FreeType metrics with HarfBuzz's own. If the file cannot be mapped, HarfBuzz reads it into memory once. FreeType did that for each size. Each font holds its own references, and the font manager drops the list when it shuts down. Without that, the mapped files would keep the storage of a reader busy. Embedded fonts do not share anything yet.
+The HarfBuzz face holds the shaping plans and the lookup caches, which do not depend on the size. FreeType reads the same mapped bytes through `FT_New_Memory_Face`. The font on the shared face has the usual `hb_ft` font as its parent and copies its scale, pixels per em, point size and variation coordinates and takes every metric from it, so the glyphs keep the positions that FreeType gives them. `hb_font_set_face` cannot be used for this: since HarfBuzz 15 it replaces the FreeType metrics with HarfBuzz's own. If the file cannot be mapped, HarfBuzz reads it into memory once. FreeType did that for each size. Each font holds its own references, and the font manager drops the list when it shuts down. Without that, the mapped files would keep the storage of a reader busy. Files without a usable SFNT face still go through FreeType’s file loader. A failed memory load drops the cached entry. The manager clears the list under the font lock. Embedded fonts do not share anything yet.
 
 On a Mac, this made a font size change 16% faster when one chapter is laid out (median of five books). For a whole book, the change was too small to measure.
 
@@ -532,6 +532,8 @@ Many Chinese fonts have no vertical metrics or vertical glyph forms. Blaze then 
 Symbols such as `℃`, `★` and `※` stand upright, as Unicode specifies in UAX #50. Halfwidth katakana lie on their side. Combining marks and variation selectors stay with the character that they change. The curly quotation marks of Chinese fonts get the half-em slots of brackets.
 
 [lvtextfm.cpp](crengine/src/lvtextfm.cpp) reports vertical rules at the trailing edge of each column. A border can stop at the longest column, so the rule ends there too. A float can shorten a page-wide rule.
+
+The CJK bold threshold follows a lighter base weight, and the primary and nominal fallback caches account for that adjustment. Each fallback passes the requested weight to the next face, even when its own available weights differ.
 
 Spacing follows JLReq in more places than in the original support. Tate-chu-yoko and ruby groups are spaced like ideographs, so they get the half em after `、` and before `「`. Latin text next to punctuation is spaced like an ideograph, without the quarter em that separates it from ideographs. Line breaking and drawing share one spacing function. A column does not start with a middle dot, colon, `！` or `？`. Emphasis marks are half the size of the text and skip punctuation. Text with ruby gets no marks, because they would cover the ruby or touch the next column. The `text-emphasis-style` property works as well as the shorthand. Justification also stretches the space next to ruby. All of this was reproduced with synthetic pages.
 
@@ -756,6 +758,16 @@ Zero follows CSS. Ordinary text and Bold Reading use the same width and optical 
 
 **Upstream:** not upstream. Upstream follows the CSS `font-optical-sizing` property and has no reader setting.
 
+### Script preferences for missing glyphs
+
+Blaze tries Sourcerer for missing Cyrillic clusters before the general Noto Serif chain. The selected face keeps every cluster it can shape. The same preference applies to untagged passages and to quotations in a different language from the book.
+
+Both measurement and drawing end a run of missing glyphs when the next HarfBuzz cluster needs a different fallback. A Greek letter next to a Cyrillic word can then use Noto Serif even if Sourcerer includes that particular Greek glyph. A preferred face with gaps delegates to the ordinary chain. The cache keeps the selected weight, slant and sizing mode.
+
+**Code:** `scriptFallbackFamily`, `LVFreeTypeFace::missingFont`, `measureText` and `DrawTextString` in [lvfntman.cpp](crengine/src/lvfntman.cpp). [Fallback style tests](../../../tests/unit/engine/fallback_styles.cpp) compare adjacent scripts with separately rendered runs.
+
+**Upstream:** Kobalt-specific policy for its bundled faces.
+
 ### Reader policy for light font weights
 
 **Summary:** Kobalt renders requests below regular at regular weight when it replaces a publisher font. Publisher Fonts keeps the book's weights for a named font that resolves. A reader preference can also normalize those weights and set a regular minimum for the selected variable weight.
@@ -765,6 +777,16 @@ Blaze keeps the original family list across inheritance. Generic family mappings
 **Code:** `PROP_FONT_LIGHT_WEIGHTS` in [lvdocviewprops.h](crengine/include/lvdocviewprops.h), family inheritance in [lvrend.cpp](crengine/src/lvrend.cpp), and `LVFontSelector::select` in [lvfntman.cpp](crengine/src/lvfntman.cpp).
 
 **Upstream:** Kobalt reader policy. The previous synthetic thinning was reproduced in Blaze.
+
+### Synthetic bold for static fonts
+
+**Summary:** a host can set the minimum weight for synthetic bold when it registers a static face.
+
+Kobalt sets this minimum to 700 for its bundled Noto Serif CJK Regular faces. At 600 the added strokes closed gaps in dense characters. Blaze first matches the requested weight against the available faces. Between the design weight and the minimum, it keeps the original outlines and metrics. It retains the requested weight for fallback fonts. The setting does not affect lighter requests or other faces.
+
+**Code:** `RegisterStaticFontFace` and `loadAndCache` in [lvfntman.cpp](crengine/src/lvfntman.cpp).
+
+**Upstream:** Kobalt reader policy. Reproduced the extra strokes in Blaze with vertical Chinese text. By inspection, upstream applies synthesis to static faces without a per-face threshold.
 
 ### Optionally leave out pages of only margin or padding
 

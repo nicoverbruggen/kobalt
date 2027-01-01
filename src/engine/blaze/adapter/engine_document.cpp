@@ -1111,10 +1111,12 @@ bool EngineDocument::initializeFonts()
             // This pinned collection contains static regular faces. Their
             // metadata is enough for the catalogue and font selector. Opening
             // the large collection waits until text actually requests a face.
+            // Reserve synthetic strokes for bold. At intermediate weights they
+            // fill the gaps between strokes in dense characters.
             for (size_t index = 0; index < cjkFallbackFontFaces.size(); ++index)
                 registered &= fontMan->RegisterStaticFontFace(
                         lString8(file.toUtf8().constData()), int(index),
-                        lString8(cjkFallbackFontFaces[index]), 400, false);
+                        lString8(cjkFallbackFontFaces[index]), 400, false, 700);
         } else if (const auto *face = bundledFace(fonts_.verifiedFontDigests.value(file))) {
             registered = fontMan->RegisterInspectedFont(
                     *makeFontFace(lString8(file.toUtf8().constData()), face->metadata));

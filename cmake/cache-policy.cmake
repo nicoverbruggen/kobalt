@@ -79,7 +79,9 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # The primary font and parsed text can stay identical while line widths change.
 # Version 62: inherited odd-pixel indents change intrinsic table and float widths.
 # FictionBook and Markdown tables can reflow even when the parsed text is unchanged.
-set(rendering_version 62)
+# Version 63: external SVGs with XML prefixes can replace a 50 by 50 placeholder.
+# Cached page geometry does not identify which images used the fallback size.
+set(rendering_version 63)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cache_patterns})

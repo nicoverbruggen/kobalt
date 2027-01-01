@@ -420,6 +420,66 @@ int main(int argc, char **argv)
     }
     const int originalPpi = kobalt::readingPpi.load();
     int failures = 0;
+    kobalt::readingPpi.store(96);
+    // XML prefixes must not change the intrinsic size or pixels of an external SVG.
+    for (bool fast : { false, true }) {
+        kobalt::setChapterModeOverride(fast ? 1 : 0);
+        auto data = base;
+        data["c.xhtml"] = "<html xmlns='http://www.w3.org/1999/xhtml'><body>"
+                          "<img src='art.svg'/><p>Caption</p></body></html>";
+        const auto render = [&](const QByteArray &bytes) {
+            data["art.svg"] = bytes;
+            kobalt::EngineDocument model(kobalt::test::readerFonts());
+            QString error;
+            require(model.openResources(kobalt::test::memoryResources(data),
+                                        kobalt::test::resourceSizes(data), { 800, 1000 }, settings,
+                                        &error),
+                    qPrintable(error));
+            require(model.partOfBook() == fast, "Unexpected SVG fixture reading mode");
+            return model.image(0);
+        };
+        const auto svg = base.value("art.svg");
+        const auto bare = render(svg);
+        require(redBounds(bare).size() == QSize(40, 40), "Missing intrinsic SVG artwork");
+        const auto dummy = render("unknown image");
+        const auto longComment = "<!--" + QByteArray(300, 'x') + "-->\n";
+        require(dummy != bare && render(" <!-- <svg> --> <book/>") == dummy
+                        && render(longComment + "<book/>") == dummy
+                        && render("\xEF\xBB\xBF<?xml version='1.0'?><book/>") == dummy,
+                "Unrelated XML triggered SVG decoding");
+
+        const QByteArray declaration = "<?xml version='1.0'?>\n<!-- generator -->\n"
+                                       "<!DOCTYPE svg PUBLIC '-//W3C//DTD SVG 1.1//EN' "
+                                       "'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'>\n";
+
+        const struct
+        {
+            const char *name;
+            QByteArray prefix;
+        } prefixes[] = { { "XML declaration", "<?xml version='1.0'?>" },
+                         { "UTF-8 BOM", "\xEF\xBB\xBF" },
+                         { "BOM and declaration", "\xEF\xBB\xBF<?xml version='1.0'?>" },
+                         { "SVG doctype", declaration },
+                         { "BOM and SVG doctype", "\xEF\xBB\xBF" + declaration },
+                         { "doctype at probe boundary",
+                           "<!--" + QByteArray(239, 'x') + "-->\n<!DOCTYPE svg>" },
+                         { "whitespace", " \t\r\n" },
+                         { "comment", "<!-- illustration -->" },
+                         { "long comment", longComment },
+                         { "combined prefix", "\xEF\xBB\xBF \n<!-- a --><!-- b -->\t" } };
+
+        for (const auto &fixture : prefixes) {
+            const auto page = render(fixture.prefix + svg);
+            if (page != bare) {
+                const auto bounds = redBounds(page);
+                std::fprintf(stderr, "FAIL: %s external SVG with %s has %d x %d red artwork\n",
+                             fast ? "Fast" : "Accurate", fixture.name, bounds.width(),
+                             bounds.height());
+                ++failures;
+            }
+        }
+    }
+    kobalt::setChapterModeOverride(-1);
     for (const int ppi : { 96, 300 }) {
         kobalt::readingPpi.store(ppi);
         QTemporaryDir cache;

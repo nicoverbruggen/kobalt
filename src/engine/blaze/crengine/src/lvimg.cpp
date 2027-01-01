@@ -2237,7 +2237,7 @@ public:
     virtual ~LVSvgImageSource();
     virtual bool   IsScalable() const { return true; }
     virtual void   Compact();
-    static bool CheckPattern( const lUInt8 * buf, int len );
+    static bool CheckPattern( lUInt8 * buf, lvsize_t len, LVStream * stream );
     virtual bool   Decode( LVImageDecoderCallback * callback );
     virtual lUInt8 * Render(int &width, int &height, lUInt32 fillcolor=0x00000000, bool unpremultiply=false);
     bool LoadSVGDocument();
@@ -2297,18 +2297,72 @@ LVSvgImageSource::~LVSvgImageSource() {}
 
 void LVSvgImageSource::Compact() { }
 
-bool LVSvgImageSource::CheckPattern( const lUInt8 * buf, int len)
+bool LVSvgImageSource::CheckPattern( lUInt8 * buf, lvsize_t len, LVStream * stream )
 {
-    // check for <?xml or <svg
+    // Keep the original XML declaration shortcut only at byte zero.
     if (len > 5 && buf[0]=='<' && buf[1]=='?' &&
             (buf[2]=='x' || buf[2] == 'X') &&
             (buf[3]=='m' || buf[3] == 'M') &&
             (buf[4]=='l' || buf[4] == 'L'))
         return true;
+
+    // Blaze: after a UTF-8 BOM, whitespace or comments, look for the actual
+    // SVG tag. A declaration alone can also introduce unrelated XML.
+    const lvsize_t capacity = len;
+    const lvsize_t lookahead = sizeof("<!DOCTYPE") - 1;
+    if ( len < 5 )
+        return false;
+    lvsize_t pos = memcmp(buf, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
+    const char * terminator = NULL;
+    bool continued = false;
+    while ( pos < len ) {
+        // Keep one byte beyond the longest prefix so consuming it cannot
+        // exhaust the buffer while there is more of the file to read.
+        if ( len - pos <= lookahead && capacity > lookahead ) {
+            if ( !continued )
+                stream->SetPos(capacity);
+            continued = true;
+            len -= pos;
+            memmove(buf, buf + pos, len);
+            pos = 0;
+            lvsize_t got = 0;
+            if ( stream->Read(buf + len, capacity - len, &got) != LVERR_OK || !got )
+                break;
+            len += got;
+            continue;
+        }
+        if ( terminator ) {
+            const size_t size = strlen(terminator);
+            if ( len - pos >= size && memcmp(buf + pos, terminator, size) == 0 ) {
+                terminator = NULL;
+                pos += size;
+            } else
+                ++pos;
+        } else if ( buf[pos]==' ' || buf[pos]=='\t' || buf[pos]=='\r' || buf[pos]=='\n' )
+            ++pos;
+        else if ( len - pos >= 4 && memcmp(buf + pos, "<!--", 4) == 0 ) {
+            terminator = "-->";
+            pos += 4;
+        } else if ( len - pos >= 2 && buf[pos]=='<' && buf[pos+1]=='?' ) {
+            terminator = "?>";
+            pos += 2;
+        } else if ( len - pos >= lookahead && memcmp(buf + pos, "<!DOCTYPE", lookahead) == 0 ) {
+            terminator = ">";
+            pos += lookahead;
+        } else
+            break;
+    }
+    if ( continued )
+        stream->SetPos(0);
+    if ( terminator )
+        return false;
+    buf += pos;
+    len -= pos;
     if (len > 4 && buf[0]=='<' &&
             (buf[1]=='s' || buf[1] == 'S') &&
             (buf[2]=='v' || buf[2] == 'V') &&
-            (buf[3]=='g' || buf[3] == 'G'))
+            (buf[3]=='g' || buf[3] == 'G') &&
+            (isspace(buf[4]) || buf[4]=='>' || buf[4]=='/'))
         return true;
     return false;
 }
@@ -2519,7 +2573,7 @@ LVImageSourceRef LVCreateStreamImageSource( LVStreamRef stream, ldomDocument * d
     else
 #endif
 #if (USE_LUNASVG==1)
-    if ( LVSvgImageSource::CheckPattern( hdr, (lUInt32)bytesRead ) )
+    if ( LVSvgImageSource::CheckPattern( hdr, bytesRead, stream.get() ) )
         img = new LVSvgImageSource( node, stream );
     else
 #endif

@@ -1028,6 +1028,16 @@ The [XML parser](crengine/src/lvxml.cpp) consumes SVG CDATA delimiters before th
 
 **Upstream:** present upstream. We checked the pinned parser and serializer and reproduced the black pattern in the W3C books.
 
+### An external SVG can disappear after a byte order mark or a comment
+
+**Summary:** An EPUB illustration becomes a 50 by 50 placeholder when the file starts with a UTF-8 byte order mark, whitespace or an XML comment.
+
+Blaze skips these prefixes and looks for the SVG tag after any XML declaration and simple document type. It continues reading when a comment or the start of the tag crosses the first 256 bytes. A mention of `<svg>` inside a comment does not identify an image.
+
+**Code:** `LVSvgImageSource::CheckPattern` in [lvimg.cpp](crengine/src/lvimg.cpp).
+
+**Upstream:** Present upstream. The pinned LunaSVG path checks for `<?xml` or `<svg` at byte zero. Reproduced in Blaze with the [image proportions test](../../../tests/unit/engine/image_proportions.cpp).
+
 ### External SVG files resolve their own references wrongly
 
 **Summary:** an SVG file referenced from XHTML looks up its images relative to the XHTML file, not to itself.

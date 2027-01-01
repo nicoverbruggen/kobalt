@@ -4,6 +4,10 @@
 #include "library/transfer_endpoint.h"
 #include "library/transfer_hostname.h"
 #include "library/book_metadata.h"
+#include "library/library_store.h"
+#include "publication/publication.h"
+#include "storage/bookmark_store.h"
+#include "storage/reader_storage.h"
 #include "publication/whole_book_memory.h"
 #include "support/main_thread.h"
 #include "check.h"
@@ -24,6 +28,7 @@
 #include <QThread>
 #include <QUrl>
 #include <atomic>
+#include <unistd.h>
 
 using namespace kobalt::library;
 
@@ -211,6 +216,102 @@ QStringList files(const QString &folder)
 {
     return QDir(folder).entryList(QDir::Files | QDir::Hidden, QDir::Name);
 }
+
+void checkCollision(const QString &directory)
+{
+    using namespace kobalt;
+    const auto folder = directory + "/Books";
+    const auto path = folder + "/Journey.txt";
+    const auto numbered = folder + "/Journey (2).txt";
+    const auto identity = "file://" + path;
+    const auto otherIdentity = "file://" + numbered;
+    const QByteArray original = "A canal at dawn.\n\nThe original reading passage.";
+    const QByteArray revised = "A mountain at dusk.\n\nThe replacement reading passage.";
+    require(QDir().mkpath(folder), "Create the collision fixture");
+    QFile seed(path);
+    require(seed.open(QIODevice::WriteOnly) && seed.write(original) == original.size(),
+            "Seed an existing Library book");
+    seed.close();
+
+    const storage::Paths paths{ directory + "/profile" };
+    require(QDir().mkpath(paths.directory), "Create a disposable reader profile");
+    Store library(paths.directory, std::make_shared<LocalSource>());
+    library.addFolder({ folder, "Books" });
+    until([&] { return !library.scanning(); });
+    require(library.index().visibleCount() == 1 && library.index().books.contains(path),
+            "The original book is on the shelf before receiving a new one");
+    const auto fingerprint = Publication::document("Journey.txt", original).fingerprint();
+    const QString position = "/body/p[2]/text().0";
+    require(storage::writeBookState(paths, identity,
+                                    { { "book", identity },
+                                      { "position", position },
+                                      { "fingerprint", QString::fromLatin1(fingerprint) } }),
+            "Seed the original book's position");
+    BookmarkStore bookmark(paths.annotations(), identity, fingerprint, "Journey", paths.database());
+    bookmark.setBookmarks({ { position, "Journey", "The original reading passage.",
+                              QDateTime::currentDateTimeUtc() } });
+    require(bookmark.save() && bookmark.load() && bookmark.bookmarks().size() == 1,
+            "Seed the original book's bookmark");
+    const auto savedMark = bookmark.bookmarks().first();
+
+    TransferStatus state;
+    TransferServer server;
+    server.changed = [&](const auto &current) { state = current; };
+    server.start("127.0.0.1", folder);
+    until([&] { return state.stopped || !state.url.isEmpty(); });
+    require(!state.failed, "Start the collision transfer");
+    const Client client(state);
+    require(client.send(client.upload("Journey.txt", revised.size()) + revised, 201)
+                    == "Journey (2).txt",
+            "A distinct file with the same name must be numbered");
+    const auto listed = QJsonDocument::fromJson(
+                                client.send(client.headers("books", client.auth()) + "\r\n", 200))
+                                .object()["items"]
+                                .toArray();
+    QStringList names;
+    for (const auto &entry : listed)
+        names.append(entry.toObject()["name"].toString());
+    names.sort();
+    require((names == QStringList{ "Journey (2).txt", "Journey.txt" }),
+            "Transfer listing exposes both editions");
+    const auto download = [&](const QByteArray &name) {
+        return client.send(client.headers("download", client.auth()) + "X-Kobalt-Name: " + name
+                                   + "\r\n\r\n",
+                           200);
+    };
+    require(download("Journey.txt") == original && download("Journey%20%282%29.txt") == revised,
+            "Downloads preserve the exact bytes of both editions");
+    server.stop();
+    until([&] { return state.stopped; });
+
+    library.scan();
+    until([&] { return !library.scanning(); });
+    const auto &books = library.index().books;
+    require(library.index().visibleCount() == 2 && books.contains(path) && books.contains(numbered),
+            "Rescan exposes both editions with distinct paths");
+    const auto originalOnShelf = readFile(books.value(path).key);
+    const auto revisedOnShelf = readFile(books.value(numbered).key);
+    const auto originalKey = Publication::document("Journey.txt", originalOnShelf).fingerprint();
+    const auto numberedKey = Publication::document("Journey (2).txt", revisedOnShelf).fingerprint();
+    require(originalOnShelf == original && revisedOnShelf == revised && originalKey == fingerprint
+                    && originalKey != numberedKey
+                    && storage::readOpeningBookState(paths, identity, originalKey)
+                                    .object.value("position")
+                                    .toString()
+                            == position
+                    && storage::readOpeningBookState(paths, otherIdentity, numberedKey).status
+                            == storage::ReadStatus::Missing,
+            "The original path and position survive and the numbered copy has no checkpoint");
+    BookmarkStore originalMarks(paths.annotations(), identity, originalKey, "Journey",
+                                paths.database());
+    BookmarkStore numberedMarks(paths.annotations(), otherIdentity, numberedKey, "Journey (2)",
+                                paths.database());
+    require(originalMarks.load() && originalMarks.bookmarks().size() == 1
+                    && originalMarks.bookmarks().first() == savedMark
+                    && originalMarks.bookmarks().first().localId == savedMark.localId
+                    && numberedMarks.load() && numberedMarks.bookmarks().isEmpty(),
+            "The original bookmark and ID stay associated with the original book");
+}
 } // namespace
 
 // Exercise a real loopback session, including server refusal, publish and USB-style cancellation.
@@ -233,6 +334,7 @@ int main(int argc, char **argv)
     QTemporaryDir directory;
     require(directory.isValid(), "Could not allocate transfer directory");
     const auto folder = QDir(directory.path()).canonicalPath() + "/Books/Kobalt";
+    checkCollision(QDir(directory.path()).canonicalPath() + "/collision");
     kobalt::mainthread::Interaction active([] { return true; });
     TransferStatus state;
     TransferServer server;
@@ -544,6 +646,12 @@ int main(int argc, char **argv)
             "Download the complete, unchanged original");
     require(state.received == 0 && readFile(folder + "/earlier.txt") == earlier,
             "Downloads must not trigger an import or change the book");
+    const QByteArray updated = "Revised text for individual download";
+    write("earlier.txt", updated);
+    get("download", "earlier.txt", 404);
+    browse({});
+    require(get("download", "earlier.txt", 200) == updated,
+            "Browsing after a stale download should expose the changed book");
     const auto upload = [&](const QByteArray &filename, const QByteArray &data) {
         return next.send(next.upload(filename, data.size()) + data, 201);
     };
@@ -684,10 +792,35 @@ int main(int argc, char **argv)
     require(lookups.load() == indexedCount + 3001 + 2 + firstPage["books"].toInt(),
             "Only recheck selected books without another catalogue scan");
     const auto failed = prepare(R"(["Beta"])");
-    write("Beta/Read.txt", "Changed since listing");
+    const QByteArray changed = "Changed since listing";
+    write("Beta/Read.txt", changed);
     require(!large.send(fetch(failed), 200).contains("PK\005\006")
                     && statusOf(failed).contains("Beta/Read.txt"),
             "Report a changed file instead of completing a partial archive");
+    const auto refreshed = pageOf(R"({"path":"Beta"})")["items"].toArray();
+    require(refreshed.size() == 1 && refreshed.first().toObject()["size"].toInt() == changed.size(),
+            "Browsing after a failed archive must refresh the changed file");
+    const auto recovered = prepare(R"(["Beta"])");
+    const auto recoveredZip = large.send(fetch(recovered), 200);
+    require(recoveredZip.contains(changed) && recoveredZip.right(22).startsWith("PK\005\006")
+                    && statusOf(recovered) == "sent",
+            "The same session can archive the changed file after refreshing");
+    if (::geteuid() != 0) {
+        QFile unreadable(folder + "/Beta/Read.txt");
+        const auto permissions = unreadable.permissions();
+        const auto missingAccess = prepare(R"(["Beta"])");
+        require(unreadable.setPermissions({}) && !unreadable.open(QIODevice::ReadOnly),
+                "Remove access to a queued book");
+        require(!large.send(fetch(missingAccess), 200).contains("PK\005\006")
+                        && statusOf(missingAccess).contains("Beta/Read.txt"),
+                "Report an unreadable book instead of completing a partial archive");
+        require(unreadable.setPermissions(permissions), "Restore access to the queued book");
+        const auto retry = prepare(R"(["Beta"])");
+        const auto restored = large.send(fetch(retry), 200);
+        require(restored.contains(changed) && restored.right(22).startsWith("PK\005\006")
+                        && statusOf(retry) == "sent",
+                "The same session can archive the book after access is restored");
+    }
     QTcpSocket blocked;
     blocked.setReadBufferSize(1);
     const auto slow = prepare(R"(["Slow"])");
@@ -727,6 +860,50 @@ int main(int argc, char **argv)
     server.stop(TransferServer::StopReason::EndedByUser);
     until([&] { return state.stopped && idleTab.state() == QAbstractSocket::UnconnectedState; });
     require(idleTab.readAll().endsWith("ended\n"), "Idle session end must notify the browser");
+    // A private transfer must stay inside its selected shelf even when a
+    // public session on the same reader previously used the wider Books root.
+    const auto privateShelf = directory.path() + "/.adds/kobalt/books";
+    require(QDir().mkpath(privateShelf), "Create an independent private shelf");
+    const QByteArray privatePassage = "A passage in the private shelf.";
+    QFile privateBook(privateShelf + "/Private sentinel.txt");
+    require(privateBook.open(QIODevice::WriteOnly)
+                    && privateBook.write(privatePassage) == privatePassage.size(),
+            "Seed an independent private passage");
+    privateBook.close();
+    const auto beforePrivate = lookups.load();
+    state = {};
+    server.start("127.0.0.1", privateShelf);
+    until([&] { return state.stopped || !state.url.isEmpty(); });
+    require(!state.failed, "Start private transfer");
+    const Client privateClient(state);
+    const auto privatePage =
+            QJsonDocument::fromJson(
+                    privateClient.send(
+                            privateClient.headers("books", privateClient.auth()) + "\r\n", 200))
+                    .object();
+    const auto privateItems = privatePage["items"].toArray();
+    require(privateItems.size() == 1
+                    && privateItems.first().toObject()["name"] == "Private sentinel.txt",
+            "The private listing exposes only its selected shelf");
+    const auto privateTicket =
+            privateClient.send(privateClient.headers("archive", privateClient.auth())
+                                       + "Content-Length: 4\r\n\r\n[\"\"]",
+                               200);
+    const auto privateZip =
+            privateClient.send("GET /folder.zip?" + privateTicket
+                                       + " HTTP/1.1\r\nHost: " + privateClient.host + "\r\n\r\n",
+                               200);
+    QBuffer privateBuffer;
+    privateBuffer.setData(privateZip);
+    kobalt::ZipResource privateMember;
+    require(privateBuffer.open(QIODevice::ReadOnly)
+                    && privateMember.open(privateBuffer, "Kobalt/Private sentinel.txt", 1024)
+                    && privateMember.next() == privatePassage && privateMember.finished()
+                    && privateMember.valid() && privateZip.count("PK\001\002") == 1
+                    && lookups.load() == beforePrivate,
+            "The private ZIP contains only its book and skips public metadata lookup");
+    server.stop();
+    until([&] { return state.stopped; });
     for (int i = 0; i < 10; ++i) {
         state = {};
         server.start("127.0.0.1", folder);

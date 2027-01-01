@@ -2,11 +2,15 @@
 
 #include "fixture.h"
 #include "library/cover_thumbnails.h"
+#include "library/transfer_server.h"
 #include "publication/local_resources.h"
 #include "publication/whole_book_memory.h"
 #include "reading/reader_session.h"
 #include "storage/record_writer.h"
 #include "support/strings.h"
+#include <QNetworkProxy>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QProgressBar>
 #include <QTextStream>
 
@@ -545,6 +549,97 @@ void DesktopTests::readerReleasesClosedBook()
     QVERIFY(leave());
     QCOMPARE(storage::readBookState(paths, identity).object.value("fingerprint").toString(),
              fingerprint);
+}
+
+void DesktopTests::readerOpensTransferEditions()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    const auto shelf = fixture.directory.filePath("Books");
+    QVERIFY(QDir().mkpath(shelf));
+    const auto original = shelf + "/Journey.txt";
+    const auto numbered = shelf + "/Journey (2).txt";
+    const QByteArray first = QByteArray("The canal at dawn was perfectly still.\n\n").repeated(500);
+    const QByteArray second =
+            QByteArray("The mountain at dusk disappeared in mist.\n\n").repeated(500);
+    QFile seed(original);
+    QVERIFY(seed.open(QIODevice::WriteOnly));
+    QCOMPARE(seed.write(first), first.size());
+    seed.close();
+
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(original);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(fixture.readingReady() && fixture.window.readerWindow()->readyForPresentation());
+    const auto beginning = fixture.state().value("position").toString();
+    QVERIFY(!beginning.isEmpty());
+    QVERIFY(fixture.turnPage(1));
+    const auto readingPlace = fixture.state().value("position").toString();
+    const auto readingPage = fixture.state().value("page").toInt(-1);
+    QVERIFY(readingPage > 0 && !readingPlace.isEmpty() && readingPlace != beginning);
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(page && fixture.click(page, page->bookmarkCorner().center()));
+    QTRY_VERIFY(page->bookmarked);
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+
+    const auto identity = QUrl::fromLocalFile(original).toString();
+    const auto savedOriginal = storage::readBookState(fixture.paths, identity).object;
+    const auto originalFingerprint = savedOriginal.value("fingerprint").toString().toLatin1();
+    QVERIFY(!originalFingerprint.isEmpty());
+    QCOMPARE(savedOriginal.value("position").toString(), readingPlace);
+    BookmarkStore originalMarks(fixture.paths.annotations(), identity, originalFingerprint,
+                                "Journey", fixture.paths.database());
+    QVERIFY(originalMarks.load());
+    QCOMPARE(originalMarks.bookmarks().size(), 1);
+    const auto mark = originalMarks.bookmarks().first();
+    QVERIFY(!mark.localId.isEmpty());
+
+    library::TransferStatus state;
+    library::TransferServer server;
+    server.changed = [&](const auto &status) { state = status; };
+    server.start("127.0.0.1", shelf);
+    QTRY_VERIFY(state.failed || !state.url.isEmpty());
+    QVERIFY(!state.failed);
+    QNetworkAccessManager network;
+    network.setProxy(QNetworkProxy::NoProxy);
+    QNetworkRequest upload(QUrl(state.url + "/upload"));
+    upload.setHeader(QNetworkRequest::ContentTypeHeader, "application/octet-stream");
+    upload.setRawHeader("Authorization", "Bearer " + QUrl(state.qrUrl).fragment().toUtf8());
+    upload.setRawHeader("X-Kobalt-Name", "Journey.txt");
+    auto *response = network.post(upload, second);
+    QTRY_VERIFY(response->isFinished());
+    QCOMPARE(response->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(), 201);
+    QCOMPARE(response->readAll(), "Journey (2).txt");
+    server.stop();
+    QTRY_VERIFY(state.stopped);
+
+    fixture.window.openBook(original);
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(fixture.readingReady() && fixture.window.readerWindow()->readyForPresentation());
+    QCOMPARE(fixture.state().value("position").toString(), readingPlace);
+    QCOMPARE(fixture.state().value("page").toInt(-1), readingPage);
+    page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QTRY_VERIFY(page && page->bookmarked);
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+    QVERIFY(originalMarks.load());
+    QCOMPARE(originalMarks.bookmarks().size(), 1);
+    QCOMPARE(originalMarks.bookmarks().first().localId, mark.localId);
+
+    fixture.window.openBook(numbered);
+    QTRY_COMPARE(opened.count(), 3);
+    QTRY_VERIFY(fixture.readingReady() && fixture.window.readerWindow()->readyForPresentation());
+    QCOMPARE(fixture.state().value("position").toString(), beginning);
+    QCOMPARE(fixture.state().value("page").toInt(-1), 0);
+    page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(page && !page->bookmarked);
+    fixture.window.readerWindow()->close();
+    QTRY_VERIFY(fixture.window.idle());
+    const auto newIdentity = QUrl::fromLocalFile(numbered).toString();
+    const auto savedNew = storage::readBookState(fixture.paths, newIdentity).object;
+    QCOMPARE(savedNew.value("document_fingerprint").toString().toLatin1(),
+             Publication::document("Journey (2).txt", second).fingerprint());
 }
 
 // Checks that a host with a parsed-book folder saves the book

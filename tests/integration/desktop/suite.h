@@ -402,6 +402,7 @@ private slots:
     void readerInspection();
     void destroyAfterFailedOpen();
     void readerFindsMovedBook();
+    void readerOpensTransferEditions();
     void readerReopensParsedBook();
     void readerReleasesClosedBook();
     void readerInterruptedProgress();

@@ -117,7 +117,7 @@ static void bookTransfers()
     auto *view = new library::TransferDialog(&host, false);
     auto *session = new BookTransferSession(view, scan, refresh, &host);
     view->show();
-    require(bool(view->downloadsChanged), "Kobo must forward the session download choice");
+    require(view->done && view->hidden, "Kobo must handle both Done and a hidden transfer screen");
     const auto finish = view->done;
     finish();
     require(session->holdsStandby() && !scans, "Done must wait for file closure");

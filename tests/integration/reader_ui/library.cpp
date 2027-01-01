@@ -32,6 +32,9 @@
 #include <QDir>
 #include <QGraphicsProxyWidget>
 #include <QLabel>
+#include <QHostAddress>
+#include <QNetworkProxy>
+#include <QTcpSocket>
 #include <QPainter>
 #include <QPushButton>
 #include <QCheckBox>
@@ -107,6 +110,82 @@ void ReaderUiTests::libraryFolderPicker()
         if (QString::fromLatin1(name) == "libraryFoldersAdd")
             view->findChild<QPushButton *>("libraryFoldersBack")->click();
     }
+}
+
+void ReaderUiTests::libraryTransferLiveUpload()
+{
+    QTemporaryDir shelf;
+    QVERIFY(shelf.isValid());
+    QWidget owner;
+    owner.resize(900, 1100);
+    owner.show();
+    library::TransferDialog dialog(&owner, true);
+    dialog.show();
+
+    library::TransferStatus state;
+    library::TransferServer server;
+    server.changed = [&](const auto &status) {
+        state = status;
+        dialog.updateStatus(status);
+    };
+    dialog.done = [&] { server.stop(library::TransferServer::StopReason::EndedByUser); };
+    server.start("127.0.0.1", shelf.path());
+    QTRY_VERIFY(state.failed || !state.url.isEmpty());
+    QVERIFY(!state.failed);
+    const QUrl endpoint(state.url);
+    const auto token = QUrl(state.qrUrl).fragment().toUtf8();
+    auto *finish = dialog.findChild<QPushButton *>("transferDone");
+    QVERIFY(finish);
+
+    const QDir staging(shelf.filePath(".kobalt-transfer"));
+    const QByteArray text =
+            QByteArray("One chapter opens.\n\nThen another follows.\n\n").repeated(4000);
+    constexpr int firstBlock = 64 * 1024;
+    const auto begin = [&](QTcpSocket &socket, const QByteArray &name) {
+        socket.setProxy(QNetworkProxy::NoProxy);
+        socket.connectToHost(QHostAddress::LocalHost, endpoint.port(80));
+        QTRY_COMPARE(socket.state(), QAbstractSocket::ConnectedState);
+        const QByteArray header = "POST /upload HTTP/1.1\r\nHost: " + endpoint.authority().toUtf8()
+                + "\r\nAuthorization: Bearer " + token + "\r\nX-Kobalt-Name: " + name
+                + "\r\nContent-Length: " + QByteArray::number(text.size()) + "\r\n\r\n";
+        QCOMPARE(socket.write(header + text.left(firstBlock)), header.size() + firstBlock);
+        QTRY_COMPARE(state.receiving, QString::fromUtf8(name));
+        QVERIFY(state.uploadActive && state.uploadActive->load());
+        QTRY_COMPARE(socket.bytesToWrite(), 0);
+    };
+    const auto prompt = [&]() -> ui::ChoiceModal * {
+        finish->click();
+        for (auto *widget : dialog.findChildren<QWidget *>("transferTermination"))
+            if (widget->isVisible())
+                return dynamic_cast<ui::ChoiceModal *>(widget);
+        return nullptr;
+    };
+    QTcpSocket first;
+    begin(first, "Complete.txt");
+    auto *question = prompt();
+    QVERIFY(question);
+    question->secondaryButton()->click();
+    QVERIFY(!question->isVisible());
+    QCOMPARE(first.write(text.mid(firstBlock)), text.size() - firstBlock);
+    QTRY_COMPARE(state.received, 1);
+    QTRY_COMPARE(first.state(), QAbstractSocket::UnconnectedState);
+    const auto response = first.readAll();
+    QVERIFY(response.startsWith("HTTP/1.1 201 "));
+    QVERIFY(response.endsWith("Complete.txt"));
+
+    QTcpSocket second;
+    begin(second, "Incomplete.txt");
+    question = prompt();
+    QVERIFY(question);
+    question->primaryButton()->click();
+    QTRY_VERIFY(state.stopped);
+    QTRY_COMPARE(second.state(), QAbstractSocket::UnconnectedState);
+    QVERIFY(!second.readAll().contains("201 Created"));
+    QFile complete(shelf.filePath("Complete.txt"));
+    QVERIFY(complete.open(QIODevice::ReadOnly));
+    QCOMPARE(complete.readAll(), text);
+    QVERIFY(!QFileInfo::exists(shelf.filePath("Incomplete.txt")));
+    QVERIFY(staging.entryList(QDir::Files | QDir::Hidden).isEmpty());
 }
 
 void ReaderUiTests::libraryTransfer_data()

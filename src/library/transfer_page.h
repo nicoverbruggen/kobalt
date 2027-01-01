@@ -907,7 +907,7 @@ async function render(y = view.y) {
       else add(byId('path'), 'button', v).onclick = () => openDir(pieces.slice(1, i + 1).join('/'));
     });
     byId('summary').textContent = view.q
-      ? fmt(data.total) + ' matches'
+      ? fmt(data.total) + (data.total === 1 ? ' match' : ' matches')
       : bookCount(data.books) + ' in ' + data.root;
     document.querySelectorAll('[data-sort]').forEach((b) => {
       let k = b.dataset.sort;

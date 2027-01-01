@@ -359,10 +359,12 @@ struct Session
     Folder listing;
     QMap<QString, Item> items;
     bool complete = false;
+    bool refreshOnBrowse = false;
 
     void invalidate()
     {
         complete = false;
+        refreshOnBrowse = false;
         listing.reset();
         pending.clear();
         root.clear();
@@ -620,6 +622,8 @@ private:
     {
         if (!allowed() || socket->state() != QAbstractSocket::ConnectedState)
             return socket->abort();
+        if (session.refreshOnBrowse)
+            session.invalidate();
         // Yield between batches, even on a large library with slow metadata lookups.
         QElapsedTimer slice;
         slice.start();
@@ -813,6 +817,9 @@ private:
     void failMember(const QString &path)
     {
         session.archiveResult = "Could not read " + path.toUtf8() + ". ZIP download stopped.";
+        // Let the next browse rebuild the snapshot. Other requests may still
+        // be serving copies from the existing snapshot.
+        session.refreshOnBrowse = true;
         socket->abort();
     }
 
@@ -937,8 +944,10 @@ private:
                     openFolder(path.left(path.size() - name.size() - 1), session.requiredMount);
             TransferCatalog::Entry book;
             if (!describe(folder.get(), path, name, book) || book.size != item.size
-                || book.modified != item.modified)
+                || book.modified != item.modified) {
+                session.refreshOnBrowse = true;
                 return reply("404 Not Found", "This book is unavailable.");
+            }
             if (thumbnail) {
                 auto image = indexedCover(book.cover);
                 if (image.isNull() && session.catalog.cachedCover)

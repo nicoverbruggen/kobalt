@@ -63,6 +63,7 @@ private slots:
     void libraryFolderPicker();
     void libraryTransfer_data();
     void libraryTransfer();
+    void libraryTransferLiveUpload();
     void libraryPressKeepsBookIdentity();
     void libraryActionButtons_data();
     void libraryActionButtons();

@@ -43,7 +43,9 @@ Enable storage only if the file and cache version identify stable content and th
 
 The rendering policy is `rendering_version` in `cmake/cache-policy.cmake`, plus the names and contents of the bundled XML and packed hyphenation patterns.
 
-- Bump `rendering_version` for shaping or layout changes not covered by CREngine's formatting version. The comments in that file list what each version changed.
+RC2 uses rendering version 90. RC1 used 51, and development builds used 52 through 64. Changes to justification, font fallback, writing modes, SVG dimensions, table layout and language-specific hyphenation can all change page breaks. The new policy also invalidates saved page estimates and text sample previews. It leaves parser formats, FictionBook conversions, book fingerprints and reading data unchanged.
+
+- Bump `rendering_version` for shaping or layout changes not covered by CREngine's formatting version. Keep version 100 reserved for the final 1.0 release.
 - A cache with an older or missing policy keeps its parsed DOM and Kobalt markers. Blaze skips the old page list before decoding it, so it can still open a parsed book whose pages lack a column shift. It rebuilds styles and pagination once. Saving records the current policy.
 - The optional `kobalt.shaping.text.250000` property stores the bounded text count used to choose fast shaping. A cache without it computes the count once.
 - The optional `kobalt.body.font.urem256` property stores the size of the book's body text in 256ths of the default font, for Normalize body text size. Only a document opened with the rule on writes it. A cache without it measures the size once, which needs one extra style pass. Zero means that the part of the book in the cache has no body size.

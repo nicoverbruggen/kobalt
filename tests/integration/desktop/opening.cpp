@@ -6,6 +6,7 @@
 #include "publication/whole_book_memory.h"
 #include "reading/reader_session.h"
 #include "storage/record_writer.h"
+#include "support/strings.h"
 #include <QProgressBar>
 #include <QTextStream>
 
@@ -506,7 +507,8 @@ void DesktopTests::readerFindsMovedBook()
     QCOMPARE(read(book, 0), place);
 
     // Keep the passage and its bookmark when a download gets a useful name.
-    const auto renameDocument = [](const QString &suffix, bool legacy, bool contentOnly = false) {
+    const auto renameDocument = [](const QString &suffix, bool legacy, bool contentOnly = false,
+                                   bool resetFirst = false, bool replace = false) {
         QTemporaryDir directory;
         QVERIFY(directory.isValid());
         const auto name = "download." + suffix;
@@ -547,12 +549,16 @@ void DesktopTests::readerFindsMovedBook()
         QCOMPARE(initial.value("fingerprint").toString().toLatin1(), filenameKey);
         QCOMPARE(initial.value("document_fingerprint").toString().toLatin1(), contentKey);
 
+        SavedWord word;
         if (legacy || contentOnly) {
             // Simulate records created with only one of the two keys.
             profile.reset();
             profile = std::make_unique<Fixture>();
             const auto identity = QUrl::fromLocalFile(file.fileName()).toString();
             const auto fingerprint = contentOnly ? contentKey : filenameKey;
+            word.book = BookmarkStore::bookKey(identity, fingerprint);
+            word.fingerprint = QString::fromLatin1(fingerprint);
+            word.position = passage;
             QVERIFY(storage::writeBookState(
                     profile->paths, identity,
                     { { "schema", 1 },
@@ -564,6 +570,39 @@ void DesktopTests::readerFindsMovedBook()
             bookmarks.setBookmarks(
                     { { passage, {}, "The boat", QDateTime::currentDateTimeUtc() } });
             QVERIFY(bookmarks.save());
+            if (resetFirst) {
+                auto *screen = profile->window.findChild<shell::StartScreen *>();
+                QVERIFY(screen && screen->library());
+                screen->library()->markBook(file.fileName(), library::Book::Mark::Unread);
+                const auto reset = storage::readBookState(profile->paths, identity).object;
+                QVERIFY(!reset.contains("position"));
+                QCOMPARE(reset.value("fingerprint").toString(), word.fingerprint);
+                QVERIFY(!reset.contains("document_fingerprint"));
+                if (replace) {
+                    QVERIFY(file.open(QIODevice::WriteOnly));
+                    QCOMPARE(file.write(QByteArray(text).replace("boat", "raft")), text.size());
+                    file.close();
+                }
+                QSignalSpy failure(&profile->window, &desktop::Window::bookFailed);
+                QSignalSpy success(&profile->window, &desktop::Window::bookOpened);
+                screen->library()->openPassage(file.fileName(), word);
+                QTRY_VERIFY(!success.isEmpty() || !failure.isEmpty());
+                if (replace) {
+                    QVERIFY(success.isEmpty());
+                    QCOMPARE(failure.first().at(0).toString(),
+                             strings::get("words.passage_missing"));
+                    return;
+                }
+                QVERIFY(failure.isEmpty());
+                QTRY_VERIFY(profile->readingReady());
+                QTRY_COMPARE(profile->state().value("position").toString(), passage);
+                profile->window.readerWindow()->close();
+                QTRY_VERIFY(profile->window.idle());
+                const auto restored = storage::readBookState(profile->paths, identity).object;
+                QCOMPARE(restored.value("fingerprint").toString(), word.fingerprint);
+                QCOMPARE(restored.value("document_fingerprint").toString().toLatin1(), contentKey);
+                return;
+            }
         }
         QVERIFY(file.rename(directory.filePath("Lake crossing." + suffix)));
         QSignalSpy reopened(&profile->window, &desktop::Window::bookOpened);
@@ -587,11 +626,12 @@ void DesktopTests::readerFindsMovedBook()
                                        .toHex()
                              : filenameKey);
         QCOMPARE(moved.value("document_fingerprint").toString().toLatin1(), contentKey);
-        if (legacy) {
+        if (legacy || contentOnly) {
             const auto identity = movedId;
             const auto saved = moved;
-            const auto hash = saved.value("fingerprint").toString().toLatin1();
+            const auto hash = contentOnly ? contentKey : filenameKey;
             const auto key = BookmarkStore::bookKey(identity, hash);
+            QCOMPARE(key, word.book);
             bool ready = false;
             library::CoverThumbnails covers(profile->paths.previews());
             covers.request(
@@ -602,6 +642,38 @@ void DesktopTests::readerFindsMovedBook()
                     },
                     profile->paths.directory);
             QTRY_VERIFY(ready);
+
+            // Mark as unread restarts the book, but My Words can still open
+            // the passage saved under the original filename's fingerprint.
+            auto *screen = profile->window.findChild<shell::StartScreen *>();
+            QVERIFY(screen && screen->library());
+            QVERIFY(passage != start.toString());
+            screen->library()->markBook(file.fileName(), library::Book::Mark::Unread);
+            const auto reset = storage::readBookState(profile->paths, identity).object;
+            QVERIFY(!reset.contains("position"));
+            QCOMPARE(reset.value("document_fingerprint"), saved.value("document_fingerprint"));
+            reopened.clear();
+            profile->window.openBook(file.fileName());
+            QTRY_COMPARE(reopened.count(), 1);
+            QTRY_VERIFY(profile->readingReady());
+            QCOMPARE(profile->state().value("position"), start);
+            profile->window.readerWindow()->close();
+            QTRY_VERIFY(profile->window.idle());
+            const auto after = storage::readBookState(profile->paths, identity).object;
+            QCOMPARE(after.value("fingerprint"), saved.value("fingerprint"));
+            QCOMPARE(after.value("uses_document_key").toBool(), contentOnly);
+            const auto digest = after.value(contentOnly ? "document_fingerprint" : "fingerprint")
+                                        .toString()
+                                        .toLatin1();
+            QCOMPARE(BookmarkStore::bookKey(identity, digest), word.book);
+
+            reopened.clear();
+            screen->library()->openPassage(file.fileName(), word);
+            QTRY_COMPARE(reopened.count(), 1);
+            QTRY_VERIFY(profile->readingReady());
+            QTRY_COMPARE(profile->state().value("position").toString(), passage);
+            profile->window.readerWindow()->close();
+            QTRY_VERIFY(profile->window.idle());
         }
         QFile other(directory.filePath("Other edition." + suffix));
         QVERIFY(other.open(QIODevice::WriteOnly));
@@ -631,6 +703,8 @@ void DesktopTests::readerFindsMovedBook()
     for (const auto *suffix : { "txt", "md", "fb2" })
         renameDocument(suffix, false);
     renameDocument("md", false, true);
+    renameDocument("md", true, false, true);
+    renameDocument("md", true, false, true, true);
     renameDocument("md", true);
     renameDocument("fb2", true);
 

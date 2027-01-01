@@ -27,6 +27,8 @@ Kobalt keeps one read-only descriptor for the book while it holds the PocketBook
 
 ## Mark as unread and reopening
 
+Marking a local document unread in the Library keeps its identity keys and clears progress. When only a legacy key exists, opening verifies it against the current bytes before restoring a saved passage. A different edition cannot inherit that passage.
+
 - When Nickel marks a book as unread, Kobalt keeps the book identity and the fields listed below.
 - It removes only reading progress: the position and imported native location, page and chapter fields, percentages, `finished_position`, `suppress_finish_prompt`, `nickel_progress`, `native_import_checked`, `sync_pending` and the native write-back fields.
 - It keeps everything else: book-specific text preferences and `text_preset`, `dictionary_id`, `image_views`, annotations, `hide_book_on_sleep_screen`, `memory_limit_warning_dismissed`, `sleep_positions`, `main_text_marks` (with `fingerprint`), `main_text_hints` and `page_estimate`. The reopened book keeps its own settings.

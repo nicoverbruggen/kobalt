@@ -139,11 +139,26 @@ bool ReaderLifecycleController::resetBook(const QString &path)
     if (!idle() || path.isEmpty())
         return false;
     const auto identity = this->identity(path);
-    // Reset progress and reading preferences, retaining this book's privacy choice.
     const auto saved = storage::readBookState(paths, identity, paths.bookState(identity));
     if (saved.status != storage::ReadStatus::Ok && saved.status != storage::ReadStatus::Missing)
         return false;
     QJsonObject reset = qt::object({ { "book", identity } });
+    // Keep an upgraded document's original key for My Words and history.
+    // After a rename the reader verifies it against the content fingerprint.
+    const auto original = saved.object.value("fingerprint").toString();
+    const auto content = saved.object.value("document_fingerprint").toString();
+    const auto *provider = BookProviders::builtIn().resolve({ path, identity });
+    if (original.size() == 64 && provider && provider->input == BookProvider::Input::Document) {
+        // A pre-upgrade record has only the basename key. Keep it until
+        // inspection can verify the normalized bytes at the next open.
+        reset["schema"] = saved.object.value("schema");
+        reset["fingerprint"] = original;
+        if (content.size() == 64) {
+            reset["document_fingerprint"] = content;
+            if (saved.object.value("uses_document_key").toBool())
+                reset["uses_document_key"] = true;
+        }
+    }
     if (saved.object.value("hide_book_on_sleep_screen").toBool(false))
         reset["hide_book_on_sleep_screen"] = true;
     // Moved sleep-screen positions belong to the book, like its privacy choice.

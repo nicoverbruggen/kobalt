@@ -91,7 +91,12 @@ void StartScreen::buildLibrary()
     view->setWordsDirectory(store.profileDirectory());
     view->addFolder = [this] { emit addFolderRequested(); };
     view->openFile = [this] { emit libraryOpenRequested(); };
-    view->rescan = [this] { store.scan(); };
+    view->rescan = [this] {
+        if (libraryRescanAction)
+            libraryRescanAction();
+        else
+            store.scan();
+    };
     view->removeFolder = [this](const QString &key) { emit removeFolderRequested(key); };
     view->removeBook = [this](const QString &key) { emit removeBookRequested(key); };
     view->markBook = [this](const QString &key, library::Book::Mark mark) {
@@ -293,6 +298,11 @@ void StartScreen::saveUpdatePreference(const QString &key, const QJsonValue &val
                         },
                         Qt::QueuedConnection);
             });
+}
+
+void StartScreen::setLibraryRescanAction(std::function<void()> action)
+{
+    libraryRescanAction = std::move(action);
 }
 
 void StartScreen::setLibraryExitAction(std::function<void()> action,

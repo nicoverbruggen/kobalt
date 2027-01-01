@@ -39,6 +39,43 @@
 
 namespace kobalt::kindle {
 namespace {
+QStringList scanLibrary(library::Store &store, const QString &libraryOverride,
+                        const QString &storageRoot, bool startup)
+{
+    QStringList roots;
+    if (libraryOverride.isEmpty()) {
+        const QDir storage(storageRoot);
+        roots.append(storage.filePath("documents"));
+        const auto names =
+                storage.entryList({ "books", "Books" }, QDir::Dirs | QDir::CaseSensitive);
+        for (const auto &name : names) {
+            // Keep the existing key after a case-only rename on a case-insensitive mount.
+            const auto alias = storage.filePath(name == "books" ? "Books" : "books");
+            const bool knownAlias =
+                    names.size() == 1 && store.index().hasFolder(alias) && QFileInfo(alias).isDir();
+            roots.append(knownAlias ? alias : storage.filePath(name));
+        }
+        roots.append(storage.filePath("kobalt/books"));
+    } else {
+        roots.append(QFileInfo(libraryOverride).absoluteFilePath());
+    }
+    QVector<library::Folder> missing;
+    QStringList available;
+    for (const auto &path : roots) {
+        const QFileInfo folder(path);
+        if (!folder.isDir())
+            continue;
+        available.append(path);
+        if (!store.index().hasFolder(path))
+            missing.append({ path, folder.fileName() });
+    }
+    if (!missing.isEmpty())
+        store.addFolders(missing);
+    else if (!startup || (!available.isEmpty() && store.index().settings.checkAtStart))
+        store.scan();
+    return available;
+}
+
 class SleepView final : public QLabel
 {
 public:
@@ -81,8 +118,9 @@ void Splash::paintEvent(QPaintEvent *)
     }
 }
 
-Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder, QString root,
-               const readerota::Installation &running, const QUrl &feed)
+Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder,
+               QString libraryOverride, const readerota::Installation &running, const QUrl &feed,
+               const QString &storageRoot)
     : device(makeDevice()),
       host(readerServices(device, paths.directory)),
       check(readerota::updater(
@@ -122,7 +160,8 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
                   platform::requestRefresh(this, platform::RefreshIntent::CleanPage);
               }),
       store(paths.directory, std::make_shared<library::LocalSource>()),
-      libraryRoot(QFileInfo(root).absoluteFilePath())
+      libraryRoot(libraryOverride.isEmpty() ? QDir(storageRoot).filePath("documents")
+                                            : QFileInfo(libraryOverride).absoluteFilePath())
 {
     setWindowTitle(QStringLiteral("Kobalt"));
     controller.setDocumentCacheDirectory(paths.documentCache());
@@ -164,18 +203,18 @@ Window::Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder
             standby.stop();
     });
     qApp->installEventFilter(this);
-    // Start scanning before the first paint to avoid showing "Add your first
-    // book" while the documents folder still has unread entries.
-    const QFileInfo folder(libraryRoot);
-    const bool available = folder.isDir();
-    if (available) {
-        if (!store.index().hasFolder(libraryRoot))
-            store.addFolder({ libraryRoot, folder.fileName() });
-        else if (store.index().settings.checkAtStart)
-            store.scan();
-    }
-    start = new shell::StartScreen(host.display.presentation, store, {}, stack, libraryRoot,
+    // Begin discovery before painting the empty shelf.
+    const auto folders = scanLibrary(store, libraryOverride, storageRoot, true);
+    const bool available = !folders.isEmpty();
+    if (available)
+        libraryRoot = folders.first();
+    start = new shell::StartScreen(host.display.presentation, store, {}, stack,
+                                   available ? folders.join(", ") : libraryRoot,
                                    QGraphicsItem::NoCache);
+    if (libraryOverride.isEmpty()) {
+        start->setLibraryRescanAction(
+                [this, storageRoot] { scanLibrary(store, {}, storageRoot, false); });
+    }
     if (check)
         start->setUpdates(check);
     start->setLibraryExitAction([this] { close(); });

@@ -35,6 +35,8 @@ void checkFolderDictionary(Window &window, const QString &profile,
                            const ReaderIntegrations &integrations)
 {
     using namespace test::dictionary;
+    require(QFileInfo(profile + "/dictionaries").isDir(),
+            "Kindle did not create the StarDict directory at startup");
     singleEntry(profile + "/dictionaries/Polish", "test", "ściana", "wall");
     QObject::connect(
             &window, &Window::bookOpened, &window,

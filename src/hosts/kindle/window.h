@@ -37,8 +37,9 @@ class Window final : public QWidget
 {
     Q_OBJECT
 public:
-    Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder, QString libraryRoot,
-           const readerota::Installation &running, const QUrl &feed);
+    Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder,
+           QString libraryOverride, const readerota::Installation &running, const QUrl &feed,
+           const QString &storageRoot = QStringLiteral("/mnt/us"));
     ~Window() override;
     void openBook(const QString &path, const QString &position = {},
                   const QString &fingerprint = {});

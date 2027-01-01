@@ -59,6 +59,8 @@ class KindleWindowTests final : public QObject
 private slots:
     void init();
     void cleanup();
+    void bookFolders_data();
+    void bookFolders();
     void finishedBookStartsAgain();
     void sleepDuringOpening_data();
     void sleepDuringOpening();
@@ -134,6 +136,52 @@ void KindleWindowTests::show(bool waitForExposure)
     window->startDeviceLifecycle();
     if (waitForExposure)
         QVERIFY(QTest::qWaitForWindowExposed(window.get()));
+}
+
+void KindleWindowTests::bookFolders_data()
+{
+    QTest::addColumn<QString>("folder");
+    QTest::addColumn<bool>("overrideLibrary");
+    QTest::newRow("lowercase") << QStringLiteral("books") << false;
+    QTest::newRow("capitalized") << QStringLiteral("Books") << false;
+    QTest::newRow("explicit library") << QStringLiteral("books") << true;
+}
+
+// Startup and rescan discover default folders unless the launcher supplied a library.
+void KindleWindowTests::bookFolders()
+{
+    QFETCH(QString, folder);
+    QFETCH(bool, overrideLibrary);
+    const auto path = directory->filePath(folder);
+    QVERIFY(QDir().mkpath(path));
+    QVERIFY(QFile::copy(book, path + "/outside.epub"));
+    const auto documents = directory->filePath("documents");
+    window = std::make_unique<kindle::Window>(storage::Paths{ directory->filePath("profile") },
+                                              test::readerFonts(), test::readerPlaceholder(),
+                                              overrideLibrary ? documents : QString{},
+                                              readerota::Installation{}, QUrl{}, directory->path());
+    auto *start = window->findChild<shell::StartScreen *>();
+    QVERIFY(start && start->library());
+    QTRY_VERIFY(window->libraryContains(book));
+    QTRY_VERIFY(!start->library()->isScanning());
+    QCOMPARE(window->libraryContains(path + "/outside.epub"), !overrideLibrary);
+    const auto other = folder == "books" ? "Books" : "books";
+    const auto alias = directory->filePath(other);
+    QVERIFY(!window->libraryContains(alias + "/outside.epub"));
+
+    // On case-insensitive storage a rename must not register the same folder twice.
+    if (QFileInfo(alias).isDir()) {
+        QVERIFY(QDir().rename(path, directory->filePath("temporary")));
+        QVERIFY(QDir().rename(directory->filePath("temporary"), alias));
+    }
+    const auto added = directory->filePath("kobalt/books");
+    QVERIFY(QDir().mkpath(added));
+    QVERIFY(QFile::copy(book, added + "/added.epub"));
+    start->library()->rescan();
+    QTRY_VERIFY(!start->library()->isScanning());
+    QCOMPARE(window->libraryContains(added + "/added.epub"), !overrideLibrary);
+    QVERIFY(!window->libraryContains(alias + "/outside.epub"));
+    QCOMPARE(window->libraryContains(path + "/outside.epub"), !overrideLibrary);
 }
 
 // A book marked as finished in the Library opens at the start, as on the other devices.

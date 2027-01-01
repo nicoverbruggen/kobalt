@@ -79,6 +79,7 @@ public:
     // saves them off the GUI thread. An empty check hides the update controls.
     void setUpdates(CheckForUpdate check);
     enum class Destination { Quit, Home };
+    void setLibraryRescanAction(std::function<void()> action);
     void setLibraryExitAction(std::function<void()> action,
                               std::function<void()> openIntegration = {},
                               Destination destination = Destination::Quit);
@@ -150,7 +151,7 @@ private:
     const QGraphicsItem::CacheMode proxyCache;
     const QStringList providerIds;
     KeyboardFactory keyboard;
-    std::function<void()> libraryExitAction, openPocketBookIntegration;
+    std::function<void()> libraryExitAction, openPocketBookIntegration, libraryRescanAction;
     Destination exitDestination = Destination::Quit;
     CheckForUpdate updateCheck;
     UpdateChannelPreference updatePreference;

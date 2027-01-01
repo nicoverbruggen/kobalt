@@ -563,7 +563,7 @@ OverlayManager::Inventory Reader::overlayInventory() const
     navigationController->addLinkOverlay(inventory);
     inventory.add({
             { debugDialog, Role::Popup, Removal::Dialogs },
-            { evictionDialog, Role::Control, Removal::Dialogs },
+            { debugExitDialog, Role::Control, Removal::Dialogs },
             { syncDialog, Role::BookPrompt, Removal::Retained },
             { finishDialog, Role::BookPrompt, Removal::Retained },
             { refreshPopup, Role::Popup, Removal::Dialogs },
@@ -1609,11 +1609,13 @@ void Reader::closeEvent(QCloseEvent *event)
     session->idle = {};
     renderNoticeTimer.stop();
     busyNotice->setDelayedProgress(false, 0, 0);
-    if (cacheEviction) {
+    if (debugExit == DebugExit::BooxRefresh && !hostLifecycle->discardingSaves())
+        services.diagnostics.applyBooxRefresh();
+    if (debugExit == DebugExit::EvictBook || debugExit == DebugExit::ClearCaches) {
         // Debug mode: nothing is kept for a quick return, and the engine
         // worker removes the cache before the host releases the book.
-        session->evictDocumentCache(cacheEviction == 2, book->paths().documentCache(),
-                                    book->paths().previews());
+        session->evictDocumentCache(debugExit == DebugExit::ClearCaches,
+                                    book->paths().documentCache(), book->paths().previews());
         if (finished)
             finished(nullptr);
     } else if (finished) {
@@ -3248,8 +3250,8 @@ void Reader::abandonExitActions()
 {
     toolbarComposition.exitAction->setExitPending(false);
     abandonReload();
-    // An abandoned close keeps the cache. The next Return asks nothing.
-    cacheEviction = 0;
+    // An abandoned close must not replay a debug action on the next exit.
+    debugExit = DebugExit::None;
     // A page-turn prompt survives sleep even if Home requested an exit while it was open.
     if (finishDialog && finishChoiceForExit)
         dismissFinishChoice();

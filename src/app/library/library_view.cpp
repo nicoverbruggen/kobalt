@@ -405,6 +405,30 @@ void LibraryView::withdrawNotice()
         closeOverlay();
 }
 
+bool LibraryView::offerBooxRefresh(std::function<void()> apply)
+{
+    if (!apply || !isVisible() || !isEnabled() || general || searching || overlay
+        || (sortSheet && sortSheet->isVisible()) || (moreSheet && moreSheet->isVisible())
+        || (folderPage && folderPage->isVisible()) || (wordPage && wordPage->isVisible())
+        || (wordList && wordList->isVisible()))
+        return false;
+    auto *modal = new ui::ChoiceModal(
+            this,
+            { strings::get("library.boox_refresh_offer"),
+              strings::get("library.boox_refresh_title"),
+              {} },
+            { strings::get("library.boox_refresh_later"), "libraryChoiceCancel" },
+            { strings::get("common.apply"), "libraryChoiceConfirm" });
+    connect(modal->secondaryButton(), &QPushButton::clicked, this, &LibraryView::closeOverlay);
+    connect(modal->primaryButton(), &QPushButton::clicked, this, [this, apply = std::move(apply)] {
+        const auto action = apply;
+        closeOverlay();
+        action();
+    });
+    showOverlay(modal);
+    return true;
+}
+
 void LibraryView::showOverlay(ui::ModalOverlay *modal)
 {
     overlay = modal;

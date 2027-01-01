@@ -283,6 +283,7 @@ void ScreenshotTests::standbySettings()
     QFETCH(int, preset);
     QFETCH(bool, dark);
     bool pageVisible = false;
+    int booxRequests = 0;
     int historyDays = 30;
     bool historyReady = false;
     int historyReads = 0;
@@ -296,6 +297,7 @@ void ScreenshotTests::standbySettings()
         services.hardware.turnOffWifi = [](QObject *, std::function<void(bool)> done) {
             done(false);
         };
+        services.diagnostics.applyBooxRefresh = [&] { ++booxRequests; };
         services.diagnostics.batteryReport = [&] {
             ++reports;
             BatteryReport report;
@@ -624,6 +626,21 @@ void ScreenshotTests::standbySettings()
     QVERIFY(capture(fixture, name + "-settings-debug-eviction"));
     QVERIFY(fixture.press("cacheEvictionCancel"));
     QTRY_VERIFY(!fixture.widget("cacheEviction"));
+    if (!fixture.visible("settingsSystem"))
+        QVERIFY(fixture.press("settingsBack"));
+    QVERIFY(fixture.press("settingsSystem"));
+    QVERIFY(revealSettingsOption(fixture, "settingsSystemBooxRefresh"));
+    QVERIFY(capture(fixture, name + "-settings-system-boox-row"));
+    QVERIFY(fixture.press("settingsSystemBooxRefresh"));
+    QTRY_VERIFY(fixture.visible("booxRefresh"));
+    QVERIFY(capture(fixture, name + "-settings-system-boox"));
+    QVERIFY(fixture.press("booxRefreshCancel"));
+    QTRY_VERIFY(!fixture.widget("booxRefresh"));
+    QCOMPARE(booxRequests, 0);
+    QVERIFY(fixture.press("settingsSystemBooxRefresh"));
+    QTRY_VERIFY(fixture.visible("booxRefreshConfirm"));
+    QVERIFY(fixture.press("booxRefreshConfirm"));
+    QTRY_COMPARE(booxRequests, 1);
 }
 
 void ScreenshotTests::automaticOpeningConfirmation_data()

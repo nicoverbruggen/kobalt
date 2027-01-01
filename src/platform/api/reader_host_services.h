@@ -82,6 +82,8 @@ struct ReaderDevelopment
     std::function<BatteryReport()> batteryReport;
     // Reply on the GUI thread. Sleep and USB can discard the request.
     BatteryHistoryReader batteryHistory;
+    // Available on compatible BOOX hosts. Called after confirmation and saving pending changes.
+    std::function<void()> applyBooxRefresh;
     QString progressDescription;
     std::function<bool(const QString &identity)> progressAvailable;
     std::function<bool(ProgressSimulation, const ReadingProgress &)> simulateProgress;

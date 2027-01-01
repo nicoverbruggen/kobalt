@@ -39,6 +39,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ForkJoinPool;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
@@ -442,9 +443,24 @@ public class KobaltActivity extends QtActivity {
         if (booxRefresh != null) booxRefresh.cancel();
         super.onPause();
     }
+    public boolean shouldOfferBooxRefresh() {
+        return readerRefreshAvailable() && BooxRefreshSettings.shouldOffer(getApplicationContext());
+    }
+    public void booxRefreshOfferShown() {
+        BooxRefreshSettings.offerShown(getApplicationContext());
+    }
+    public void applyBooxRefreshSettings(String failure) {
+        ForkJoinPool.commonPool().execute(() -> {
+            // Some firmware stops the process immediately when the profile changes.
+            if (readerRefreshAvailable() && BooxRefreshSettings.apply(getApplicationContext()))
+                runOnUiThread(this::exitReader);
+            else
+                toast(failure);
+        });
+    }
     public boolean readerRefreshAvailable() { return booxRefresh != null && booxRefresh.available(); }
-    public boolean readerPrepareRefresh(int[] regions, boolean clean) {
-        return booxRefresh != null && booxRefresh.prepare(regions, clean);
+    public boolean readerPrepareRefresh(int[] regions, long cleanRequest) {
+        return booxRefresh != null && booxRefresh.prepare(regions, cleanRequest);
     }
     private void applyScreenBrightness() {
         if (nativeLight || screenBrightness == null) return;

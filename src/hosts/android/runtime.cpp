@@ -187,7 +187,7 @@ bool refreshAvailable()
 }
 
 bool prepareRefreshRegions(const QRegion &uiPixels, const QRegion &textPixels,
-                           const QRegion &strongPixels, bool clean)
+                           const QRegion &strongPixels, qint64 cleanRequest)
 {
     QVector<jint> entries;
     entries.reserve((uiPixels.rectCount() + textPixels.rectCount() + strongPixels.rectCount()) * 5);
@@ -203,7 +203,7 @@ bool prepareRefreshRegions(const QRegion &uiPixels, const QRegion &textPixels,
     }
     environment->SetIntArrayRegion(array, 0, entries.size(), entries.constData());
     const bool accepted = QNativeInterface::QAndroidApplication::context().callMethod<jboolean>(
-            "readerPrepareRefresh", array, jboolean(clean));
+            "readerPrepareRefresh", array, jlong(cleanRequest));
     environment->DeleteLocalRef(array);
     return accepted;
 }

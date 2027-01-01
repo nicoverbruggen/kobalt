@@ -377,6 +377,15 @@ void SystemPage::build(QWidget *systemPage, const SettingsPanelInputs &inputs, c
                                      if (actions.rendering)
                                          actions.rendering();
                                  });
+    if (inputs.askBooxRefresh) {
+        auto *refresh =
+                listAction(systemPage, systemRows, "settingsSystemBooxRefresh",
+                           strings::get("settings.boox_refresh"), inputs.askBooxRefresh, true);
+        refresh->setDescription(strings::get("settings.boox_refresh_description"));
+        refresh->setIconVisible(true);
+        ui::buttonIcon(refresh, ui::ControlIcon::Refresh);
+        refresh->setCaption(strings::get("settings.asks_first"));
+    }
     debugModeOption =
             settingsOption(systemPage, "settingsDebugMode", strings::get("settings.debug_mode"),
                            strings::get(inputs.library ? "library.debug_mode_description"

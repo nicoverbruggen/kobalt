@@ -10,7 +10,7 @@
   - With Standard, light-background text turns request REGAL for the reading body. Changed header and footer content uses GU in separate rectangles, leaving unchanged content outside those rectangles. Controls use GU throughout the app, including the Library and book-opening screen.
   - System > Nitpicks > Page turn refresh strength is available when Android can use the BOOX refresh API. Standard keeps the existing refresh modes. Strong requests GC for the changed reading area on completed turns, including turns away from images. Header and footer updates still use GU. The cleanup interval still controls whole-screen GC requests. The BOOX API takes a region and waveform. Firmware controls how the panel applies them.
   - Returning from a book keeps the previous frame visible until Android restores its system bars and the Library has its final layout, then requests cleanup. A requested cleanup covers the whole Android surface with GC.
-  - Tapping the centre of the page to dismiss the reading menu requests this cleanup, as on Kobo. BOOX app optimization must allow the app to control refreshes. These Android rules do not change Kobo page turns.
+  - Tapping the centre of the page to dismiss the reading menu requests this cleanup, as on Kobo. For a full clean, Kobalt requests a one-shot GC when the firmware supports it and falls back to full-surface GC otherwise. Kobalt changes its own EinkWise profile only when you choose **Apply** in the [BOOX refresh dialog](android.md). These Android rules do not change Kobo page turns.
 
 ## Kobo page turns and screen flashes
 

@@ -1473,7 +1473,10 @@ void DesktopTests::libraryGlobalSettings()
 // Check that a Library edit survives a failed save without replacing a concurrent update.
 void DesktopTests::librarySettings()
 {
-    Fixture fixture;
+    int refreshes = 0;
+    Fixture fixture(false, false, false, true, false, false, [&](ReaderHostServices &services) {
+        services.diagnostics.applyBooxRefresh = [&] { ++refreshes; };
+    });
     QVERIFY(fixture.prepared);
     auto *start = fixture.window.findChild<shell::StartScreen *>();
     QVERIFY(start && start->libraryShown());
@@ -1601,11 +1604,17 @@ void DesktopTests::librarySettings()
     QVERIFY(storage::drainWriterThread());
     BlockedFile block(path);
     QVERIFY(block.active());
-    click("settingsClose");
+    click("settingsSystem");
+    auto *refresh = view->findChild<QAbstractButton *>("settingsSystemBooxRefresh");
+    QVERIFY(refresh);
+    refresh->click();
+    click("booxRefreshConfirm");
     QTRY_VERIFY(view->findChild<QAbstractButton *>("librarySettingsRetry"));
+    QCOMPARE(refreshes, 0);
     QVERIFY(block.restore());
     click("librarySettingsRetry");
     QTRY_VERIFY(!view->findChild<QWidget *>("settingsPanel"));
+    QCOMPARE(refreshes, 1);
     QVERIFY(read().value("dark_mode").toBool());
     QVERIFY(read().value(pageNavigation::reverseSwipesKey).toBool());
     QCOMPARE(read().value("tap_zones"), QJsonValue("one_handed"));

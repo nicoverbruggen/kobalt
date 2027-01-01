@@ -325,6 +325,10 @@
 
 /* library */
 "library.title" = "Library";
+"library.boox_refresh_later" = "Not now";
+"library.boox_refresh_title" = "Use Kobalt's recommended refresh settings?";
+"library.boox_refresh_offer" = "Kobalt can refresh just the parts of the page that change. This will replace Kobalt's EinkWise refresh settings and close the app. You'll need to reopen it. You can also apply these settings later in Settings > System.";
+"library.boox_refresh_confirm" = "Kobalt will save your settings and close. You'll need to reopen Kobalt.";
 "library.about" = "About Kobalt";
 "library.restore_appearance_detail" = "Resets the theme, interface fonts and display preferences when you close Settings. Your books keep their saved text settings.";
 "library.debug_mode_description" = "When you open a book, show the Debug tab, debug fields in the header and footer, and the Faster engine.";
@@ -1406,6 +1410,11 @@
 "sleep.place_bottom" = "Bottom";
 "settings.about" = "About";
 "settings.debug" = "Debug";
+"settings.boox_refresh" = "Apply Kobalt refresh settings";
+"settings.boox_refresh_description" = "Let Kobalt refresh only the parts of the page that change. This replaces the EinkWise refresh settings for Kobalt.";
+"settings.boox_refresh_title" = "Apply Kobalt refresh settings?";
+"settings.boox_refresh_confirm" = "Kobalt will save your reading position and close. You'll need to reopen Kobalt to continue reading.";
+"settings.boox_refresh_failed" = "Couldn't apply the BOOX refresh settings.";
 "debug.section_caches" = "Caches";
 "debug.evict_cache" = "Evict book cache";
 "debug.evict_cache_description" = "Clears the cached layout for this book and closes it. Your reading position, bookmarks and annotations won't be affected.";

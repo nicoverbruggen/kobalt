@@ -14,10 +14,13 @@ public:
         ui = {};
         text = {};
         strong = {};
-        clean = false;
+        cleanRequest = 0;
     }
 
-    bool pending() const { return clean || !ui.isEmpty() || !text.isEmpty() || !strong.isEmpty(); }
+    bool pending() const
+    {
+        return cleanRequest || !ui.isEmpty() || !text.isEmpty() || !strong.isEmpty();
+    }
 
     QRect nextArea() const
     {
@@ -41,7 +44,8 @@ public:
                 | (frame.screenPixels - frame.textPixels - frame.strongPixels);
         text = (text - frame.screenPixels) | frame.textPixels;
         strong = (strong - frame.screenPixels) | frame.strongPixels;
-        clean = clean || frame.clean;
+        if (frame.clean)
+            cleanRequest = ++nextRequest;
         return present(submit);
     }
 
@@ -52,7 +56,9 @@ public:
             return false;
         }
         RefreshFrame frame;
+        const bool clean = cleanRequest != 0;
         frame.clean = clean;
+        frame.cleanRequest = cleanRequest;
         frame.screenPixels = clean ? ui | text | strong : QRegion(nextArea());
         if (!clean && !strong.isEmpty()) {
             frame.strongPixels = frame.screenPixels;
@@ -75,6 +81,8 @@ public:
 
 private:
     QRegion ui, text, strong;
-    bool clean = false;
+    // All canvases submit on the Qt GUI thread and share one Android Surface.
+    inline static qint64 nextRequest = 0;
+    qint64 cleanRequest = 0;
 };
 } // namespace kobalt::android

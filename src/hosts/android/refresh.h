@@ -12,6 +12,7 @@ struct RefreshFrame
     QRegion strongPixels;
     bool text = false;
     bool clean = false;
+    qint64 cleanRequest = 0;
 };
 
 inline RefreshFrame takeRefreshFrame(QWidget *reader, QWidget *viewport, const QRegion &damage)

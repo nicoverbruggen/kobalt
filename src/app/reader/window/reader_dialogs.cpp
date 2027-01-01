@@ -57,42 +57,49 @@ void showFocusedDialog(const QPointer<ui::ModalOverlay> &dialog)
 }
 } // namespace
 
-void Reader::askCacheEviction(bool allBooks)
+void Reader::askDebugExit(DebugExit action)
 {
-    if (evictionDialog || closing() || exitPending())
+    if (debugExitDialog || !hostLifecycle->canRequestExit())
         return;
-    auto *choice = new ui::ChoiceModal(
-            this,
-            { strings::get(allBooks ? "debug.clear_caches_confirm_description"
-                                    : "debug.evict_cache_confirm_description"),
-              strings::get(allBooks ? "debug.clear_caches_title" : "debug.evict_cache_title"),
-              {},
-              "cacheEvictionPrompt" },
-            { strings::get("common.cancel"), "cacheEvictionCancel" },
-            { strings::get(allBooks ? "debug.clear" : "debug.evict"), "cacheEvictionConfirm" });
-    evictionDialog = choice;
-    evictionDialog->setObjectName("cacheEviction");
-    auto finish = [this, allBooks](bool evict) {
-        if (!evictionDialog)
+    const bool allBooks = action == DebugExit::ClearCaches;
+    const bool boox = action == DebugExit::BooxRefresh;
+    const QString name = boox ? "booxRefresh" : "cacheEviction";
+    const auto title = boox
+            ? strings::get("settings.boox_refresh_title")
+            : strings::get(allBooks ? "debug.clear_caches_title" : "debug.evict_cache_title");
+    const auto description = boox
+            ? strings::get("settings.boox_refresh_confirm")
+            : strings::get(allBooks ? "debug.clear_caches_confirm_description"
+                                    : "debug.evict_cache_confirm_description");
+    const auto confirm = boox ? strings::get("common.apply")
+                              : strings::get(allBooks ? "debug.clear" : "debug.evict");
+    auto *choice = new ui::ChoiceModal(this, { description, title, {}, name + "Prompt" },
+                                       { strings::get("common.cancel"), name + "Cancel" },
+                                       { confirm, name + "Confirm" });
+    debugExitDialog = choice;
+    debugExitDialog->setObjectName(name);
+    auto finish = [this, action](bool confirmed) {
+        if (!debugExitDialog)
             return;
-        evictionDialog->hide();
-        evictionDialog->deleteLater();
-        evictionDialog.clear();
-        if (!evict) {
+        debugExitDialog->hide();
+        debugExitDialog->deleteLater();
+        debugExitDialog.clear();
+        if (!confirmed || !hostLifecycle->canRequestExit()) {
             refresh();
             return;
         }
-        // The close saves the place in the book as usual. Instead of keeping
-        // the book for a quick return, closeEvent() evicts its cache.
-        cacheEviction = allBooks ? 2 : 1;
-        diagnostic("document-cache-eviction-requested", { { "all_books", allBooks } },
-                   DiagnosticSeverity::Warning);
+        // Run only after the normal close has saved the reader's position.
+        debugExit = action;
+        if (action != DebugExit::BooxRefresh)
+            diagnostic("document-cache-eviction-requested",
+                       { { "all_books", action == DebugExit::ClearCaches } },
+                       DiagnosticSeverity::Warning);
         close();
     };
     choice->dismissed = [finish] { finish(false); };
     connect(choice->secondaryButton(), &QPushButton::clicked, this, [finish] { finish(false); });
     connect(choice->primaryButton(), &QPushButton::clicked, this, [finish] { finish(true); });
-    showFocusedDialog(evictionDialog);
+    showFocusedDialog(debugExitDialog);
 }
 
 void Reader::confirmCustomReplace(const std::function<void()> &proceed,

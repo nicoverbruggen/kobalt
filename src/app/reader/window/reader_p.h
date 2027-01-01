@@ -204,8 +204,9 @@ struct ReaderBookState
     bool annotationPresentationCapture = false;
     std::function<void(bool)> annotationPresentationReady;
     bool wifiConnected = false;
-    int cacheEviction = 0;
-    QPointer<kobalt::ui::ModalOverlay> evictionDialog;
+    enum class DebugExit { None, EvictBook, ClearCaches, BooxRefresh };
+    DebugExit debugExit = DebugExit::None;
+    QPointer<kobalt::ui::ModalOverlay> debugExitDialog;
     bool reusePreparedTheme = false;
     // The palette applyTheme gave the widgets. The window's own palette is
     // already themed, so it is not a base for another one.
@@ -695,7 +696,7 @@ private:
     void restoreAppearanceDraft();
     void showSettingsPage(SettingsPage section);
     void ensureSettings();
-    void askCacheEviction(bool allBooks);
+    void askDebugExit(DebugExit action);
     // Set when the reader closes to evict the parsed-book cache: 1 for this
     // book, 2 for every book.
     // What applyTheme gives each widget: the reader palette, its text and

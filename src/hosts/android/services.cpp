@@ -7,6 +7,7 @@
 #include "keyboard.h"
 #include <QStandardPaths>
 #include "runtime.h"
+#include "support/strings.h"
 #include "light.h"
 #include "ui/style/fonts.h"
 #include <QCoreApplication>
@@ -153,6 +154,14 @@ ReaderHostServices readerHostServices()
     if (boox) {
         result.display.screenRefreshSupported = refreshAvailable;
         result.display.strongPageTurnRefreshSupported = refreshAvailable;
+        if (refreshAvailable()) {
+            result.diagnostics.applyBooxRefresh = [] {
+                const auto failure =
+                        QJniObject::fromString(strings::get("settings.boox_refresh_failed"));
+                QNativeInterface::QAndroidApplication::context().callMethod<void>(
+                        "applyBooxRefreshSettings", failure.object<jstring>());
+            };
+        }
     }
     result.display.softwarePageAnimations = !boox;
     result.display.animationSupport = [curl = result.display.softwarePageAnimations] {

@@ -1887,6 +1887,8 @@ void Reader::buildSettings(QWidget *parent)
     settingsInputs.debugProgressAvailable = bool(services.diagnostics.simulateProgress);
     if (services.diagnostics.batteryReport)
         settingsInputs.bindBattery = [this](BatteryView &view) { view.bind(services.diagnostics); };
+    if (services.diagnostics.applyBooxRefresh)
+        settingsInputs.askBooxRefresh = [this] { askDebugExit(DebugExit::BooxRefresh); };
     settingsInputs.radioSimulation = services.diagnostics.simulatedRadios
             && services.diagnostics.simulateRadios && services.diagnostics.slowRadioChanges
             && services.diagnostics.setSlowRadioChanges;
@@ -2019,8 +2021,9 @@ void Reader::buildSettings(QWidget *parent)
                                         services.integrations.dictionaryWifiFallback);
     };
     settingsInputs.bindDebug = [this](DebugPage &page) {
-        page.bind(book->paths(), services.diagnostics, radioConnections(),
-                  [this](bool allBooks) { askCacheEviction(allBooks); });
+        page.bind(book->paths(), services.diagnostics, radioConnections(), [this](bool allBooks) {
+            askDebugExit(allBooks ? DebugExit::ClearCaches : DebugExit::EvictBook);
+        });
     };
     settingsInputs.bindTheming = [this](ThemingPage &theming) {
         theming.bindOptions(settingsEdit.hideTabLabelsOption, settingsEdit.softerDividersOption,

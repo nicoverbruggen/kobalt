@@ -143,7 +143,10 @@ void ScreenshotTests::librarySettings()
 {
     QFETCH(int, preset);
     QFETCH(bool, dark);
-    Fixture fixture(dark);
+    int requests = 0;
+    Fixture fixture(dark, false, false, true, false, false, [&](ReaderHostServices &services) {
+        services.diagnostics.applyBooxRefresh = [&] { ++requests; };
+    });
     QVERIFY(fixture.prepared);
     QVERIFY(storage::writeJson(fixture.paths.syncAccount(),
                                { { "schema", 1 },
@@ -186,6 +189,15 @@ void ScreenshotTests::librarySettings()
     QVERIFY(system && system->isVisible());
     system->click();
     QVERIFY(capture(fixture, prefix + "-library-settings-system"));
+    auto *refresh = settings->findChild<QPushButton *>("settingsSystemBooxRefresh");
+    QVERIFY(refresh);
+    refresh->click();
+    auto *cancelBoox = settings->findChild<QAbstractButton *>("booxRefreshCancel");
+    QTRY_VERIFY(cancelBoox && cancelBoox->isVisible());
+    QVERIFY(capture(fixture, prefix + "-library-settings-boox"));
+    cancelBoox->click();
+    QTRY_VERIFY(!settings->findChild<QAbstractButton *>("booxRefreshCancel"));
+    QCOMPARE(requests, 0);
     auto *sleepRow = settings->findChild<QPushButton *>("settingsSleepScreen");
     QVERIFY(sleepRow && sleepRow->isEnabled());
     sleepRow->click();
@@ -199,6 +211,14 @@ void ScreenshotTests::librarySettings()
     QVERIFY(sync && sync->isEnabled());
     sync->click();
     QVERIFY(capture(fixture, prefix + "-library-settings-sync"));
+    if (back->isVisible())
+        back->click();
+    system->click();
+    refresh->click();
+    auto *confirmBoox = settings->findChild<QAbstractButton *>("booxRefreshConfirm");
+    QTRY_VERIFY(confirmBoox && confirmBoox->isVisible());
+    confirmBoox->click();
+    QTRY_COMPARE(requests, 1);
     QVERIFY(!fixture.window.readerWindow());
 }
 
@@ -449,6 +469,17 @@ void ScreenshotTests::library()
             QVERIFY(view->findChild<QWidget *>("libraryBookMenu"));
         };
         if (reading) {
+            int applied = 0;
+            const auto apply = [&] { ++applied; };
+            QVERIFY(view->offerBooxRefresh(apply));
+            QVERIFY(!view->offerBooxRefresh(apply));
+            QVERIFY(capture(fixture, name + "-boox-refresh"));
+            press("libraryChoiceCancel");
+            QCOMPARE(applied, 0);
+            QTRY_VERIFY(!view->findChild<QWidget *>("libraryChoiceConfirm"));
+            QVERIFY(view->offerBooxRefresh(apply));
+            press("libraryChoiceConfirm");
+            QCOMPARE(applied, 1);
             // A pressed cover gets its frame. Releasing on paper opens nothing.
             auto *pages = view->findChild<QWidget *>("libraryPages");
             QVERIFY(pages);

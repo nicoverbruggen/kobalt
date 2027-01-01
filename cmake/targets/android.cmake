@@ -165,5 +165,6 @@ configure_file("${KOBALT_ROOT}/tests/integration/android/ApkUpdateTest.java" "${
 configure_file("${KOBALT_ROOT}/tests/integration/android/KosyncWorkTest.java" "${package_source}/tests/org/kobalt/android/KosyncWorkTest.java" COPYONLY)
 configure_file("${KOBALT_ROOT}/tests/integration/android/ScreenBrightnessTest.java" "${package_source}/tests/org/kobalt/android/ScreenBrightnessTest.java" COPYONLY)
 configure_file("${KOBALT_ROOT}/tests/integration/android/ReadingTimeoutTest.java" "${package_source}/tests/org/kobalt/android/ReadingTimeoutTest.java" COPYONLY)
+configure_file("${KOBALT_ROOT}/tests/integration/android/BooxRefreshSettingsTest.java" "${package_source}/tests/org/kobalt/android/BooxRefreshSettingsTest.java" COPYONLY)
 configure_file("${KOBALT_ROOT}/tests/integration/android/ScreenWarmthTest.java" "${package_source}/tests/org/kobalt/android/ScreenWarmthTest.java" COPYONLY)
 configure_file("${KOBALT_ROOT}/tests/integration/android/AndroidLifecycleTest.java" "${package_source}/tests/org/kobalt/android/AndroidLifecycleTest.java" COPYONLY)

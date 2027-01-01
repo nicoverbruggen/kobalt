@@ -26,6 +26,7 @@
 #include "assets/bundled_fonts.h"
 #include "ui/style/fonts.h"
 #include "support/diagnostics.h"
+#include "support/main_thread.h"
 #include "support/strings.h"
 #include "support/reading_density.h"
 #include <QApplication>
@@ -42,6 +43,8 @@
 #include <QStandardPaths>
 #include <QStyleHints>
 #include <QTimer>
+#include <QThread>
+#include <QtCore/qnativeinterface.h>
 #include <utility>
 
 using namespace kobalt;
@@ -203,7 +206,9 @@ public:
             libraryRefresh->requestClean();
             surfaceHandoff.present(true);
             libraryHandoff.stop();
+            libraryReady = true;
             syncPageButtons();
+            offerRefreshIfReady();
         });
         connect(start, &shell::StartScreen::openingPresented, this, [this] {
             if (surfaceHandoff.active() && !libraryHandoff.isActive()) {
@@ -314,6 +319,8 @@ public:
                     if (state == Qt::ApplicationActive && layout->currentWidget() == start
                         && start->libraryShown())
                         start->applyTextSize();
+                    if (state == Qt::ApplicationActive)
+                        offerRefreshIfReady();
                     // An open book gets a new reader window with the new size.
                     if (state == Qt::ApplicationActive && layout->currentWidget() == canvas
                         && controller.window() && textScale
@@ -383,10 +390,16 @@ public:
             }
             returnToLibrary();
         });
+#ifndef KOBALT_DEVICE_EVAL
+        if (services.diagnostics.applyBooxRefresh)
+            checkBooxRefresh(services.diagnostics.applyBooxRefresh);
+#endif
         QTimer::singleShot(0, this, [this] {
-            if (!android::launchingBook())
+            libraryReady = !android::launchingBook();
+            if (libraryReady)
                 controller.prepareReaderControls(pixels());
             android::activity("readerReady");
+            offerRefreshIfReady();
             if (store.index().settings.checkAtStart)
                 store.scan();
             syncPageButtons();
@@ -446,6 +459,39 @@ private:
     QMargins surfaceInsets;
     int surfaceCorner = 0;
     bool readingInsets = false;
+    bool libraryReady = false;
+    std::function<void()> pendingRefreshOffer;
+
+    void checkBooxRefresh(std::function<void()> apply)
+    {
+        const auto activity = QNativeInterface::QAndroidApplication::context();
+        auto offer = std::make_shared<bool>(false);
+        auto *worker = QThread::create([activity, offer] {
+            mainthread::blocking("Check BOOX refresh settings");
+            *offer = activity.callMethod<jboolean>("shouldOfferBooxRefresh");
+        });
+        worker->setParent(this);
+        connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+        connect(worker, &QThread::finished, this, [this, offer, apply] {
+            if (*offer) {
+                pendingRefreshOffer = apply;
+                offerRefreshIfReady();
+            }
+        });
+        worker->start();
+    }
+
+    void offerRefreshIfReady()
+    {
+        // Defer Open With launches until the user returns to the Library.
+        if (!pendingRefreshOffer || !libraryReady || !pageButtonsReady()
+            || layout->currentWidget() != start || !controller.idle())
+            return;
+        if (start->library()->offerBooxRefresh(pendingRefreshOffer)) {
+            pendingRefreshOffer = {};
+            android::activity("booxRefreshOfferShown");
+        }
+    }
 
     void setReadingMode(bool reading)
     {
@@ -501,9 +547,9 @@ private:
 
     static bool submitRefresh(const android::RefreshFrame &frame)
     {
-        return android::prepareRefreshRegions(frame.screenPixels - frame.textPixels
-                                                      - frame.strongPixels,
-                                              frame.textPixels, frame.strongPixels, frame.clean);
+        return android::prepareRefreshRegions(
+                frame.screenPixels - frame.textPixels - frame.strongPixels, frame.textPixels,
+                frame.strongPixels, frame.cleanRequest);
     }
 
     QTimer openingHandoff;

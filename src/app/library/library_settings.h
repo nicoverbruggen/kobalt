@@ -50,8 +50,8 @@ private:
     void fit();
     void previewIconColor();
     void previewTheme();
-    void apply();
-    void saveFailed();
+    void apply(std::function<void()> afterSave = {});
+    void saveFailed(std::function<void()> afterSave);
     void bind(reader::SettingsPanelInputs &inputs);
     void showPage(reader::SettingsPage page);
     void openTextSize();

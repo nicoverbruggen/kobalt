@@ -40,6 +40,35 @@ LibrarySettings::LibrarySettings(LibraryView &library, ReaderHostServices servic
     hide();
     SettingsPanelInputs options;
     options.library = true;
+    if (host.diagnostics.applyBooxRefresh) {
+        options.askBooxRefresh = [this] {
+            if (saving || activeModal())
+                return;
+            auto *dialog =
+                    new ui::ChoiceModal(this,
+                                        { strings::get("library.boox_refresh_confirm"),
+                                          strings::get("settings.boox_refresh_title"),
+                                          {},
+                                          "booxRefreshPrompt" },
+                                        { strings::get("common.cancel"), "booxRefreshCancel" },
+                                        { strings::get("common.apply"), "booxRefreshConfirm" });
+            dialog->setObjectName("booxRefresh");
+            dialog->setDimmed(true);
+            dialog->setGeometry(rect());
+            dialog->dismissed = [dialog] {
+                dialog->hide();
+                dialog->deleteLater();
+            };
+            connect(dialog->secondaryButton(), &QPushButton::clicked, this, dialog->dismissed);
+            connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, dialog] {
+                dialog->dismissed();
+                apply(host.diagnostics.applyBooxRefresh);
+            });
+            dialog->show();
+            dialog->raise();
+            dialog->primaryButton()->setFocus();
+        };
+    }
     if (host.display.presentation) {
         const auto presentation = host.display.presentation(this);
         options.sleepScreenSupported = presentation && presentation->supportsSleepScreen();
@@ -207,7 +236,7 @@ void LibrarySettings::finishForOpen(std::function<void(bool)> ready)
     apply();
 }
 
-void LibrarySettings::apply()
+void LibrarySettings::apply(std::function<void()> afterSave)
 {
     if (saving)
         return;
@@ -219,6 +248,8 @@ void LibrarySettings::apply()
     if (next == original) {
         auto ready = std::move(pendingOpen);
         closed();
+        if (afterSave)
+            afterSave();
         if (ready)
             ready(true);
         return;
@@ -228,7 +259,8 @@ void LibrarySettings::apply()
     const bool grayscaleChanged = host.display.setSystemGrayscale
             && next.value(appearance::systemGrayscaleKey)
                     != original.value(appearance::systemGrayscaleKey);
-    save(original, next, [guard = QPointer<LibrarySettings>(this), grayscaleChanged](bool ok) {
+    const QPointer<LibrarySettings> guard(this);
+    save(original, next, [guard, grayscaleChanged, afterSave](bool ok) {
         if (!guard)
             return;
         guard->saving = false;
@@ -238,16 +270,18 @@ void LibrarySettings::apply()
                 guard->host.display.setSystemGrayscale(guard->panel->systemPage.draft().grayscale);
             if (guard)
                 guard->closed();
+            if (afterSave)
+                afterSave();
         } else {
             guard->panel->setEnabled(true);
-            guard->saveFailed();
+            guard->saveFailed(afterSave);
         }
         if (ready)
             ready(ok);
     });
 }
 
-void LibrarySettings::saveFailed()
+void LibrarySettings::saveFailed(std::function<void()> afterSave)
 {
     auto *dialog = new ui::ChoiceModal(
             this,
@@ -263,9 +297,9 @@ void LibrarySettings::saveFailed()
         dialog->deleteLater();
     };
     connect(dialog->secondaryButton(), &QPushButton::clicked, this, closed);
-    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, dialog] {
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, dialog, afterSave] {
         dialog->dismissed();
-        apply();
+        apply(afterSave);
     });
     dialog->show();
     dialog->raise();

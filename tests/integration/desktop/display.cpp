@@ -343,6 +343,25 @@ void DesktopTests::booxMenuDismissalRefresh()
     auto *canvas = fixture.window.findChild<QGraphicsView *>();
     QVERIFY(reader && canvas);
     const QRegion damage(QRect(0, 0, 100, 100));
+    // A retry belongs to one canvas even when both share the same Surface.
+    android::BooxFrameQueue first, second;
+    android::RefreshFrame clean;
+    clean.clean = true;
+    clean.screenPixels = damage;
+    qint64 request = 0;
+    const auto defer = [&](const auto &frame) {
+        request = frame.cleanRequest;
+        return false;
+    };
+    QVERIFY(!first.prepare(clean, defer));
+    const auto id = request;
+    QVERIFY(id != 0);
+    QVERIFY(!first.present(defer));
+    QCOMPARE(request, id);
+    first.reset();
+    QVERIFY(!second.prepare(clean, defer));
+    QVERIFY(request != id);
+
     android::takeRefreshFrame(reader, canvas->viewport(), damage);
     for (int cycle = 0; cycle < 3; ++cycle) {
         QVERIFY(fixture.press("readingPage"));

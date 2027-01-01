@@ -99,6 +99,7 @@ struct SettingsPanelInputs
     bool debugProgressAvailable = false;
     // The Debug tab offers the desktop radio simulator.
     bool radioSimulation = false;
+    std::function<void()> askBooxRefresh;
     bool downloadableDictionaries = true;
     bool sleepScreenSupported = false;
     bool automaticBookOpeningSupported = false;

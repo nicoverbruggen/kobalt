@@ -52,7 +52,11 @@ The Kobo test `pewter.qt5-refresh`, in `tests/pewter/refresh_qt5.cpp`, drives th
 
 ## Android display checks
 
-Use the `KobaltBOOX` log to identify the selected transport and any initialization or submission failure. On BOOX, Qt uses a SurfaceView. Kobalt calls `Surface.addEpdc` before the frame flush. Check REGAL for text, GU for other partial updates and GC for cleaning. Only a physical panel shows whether it flashed. Pending requests retry while the app is active. Pausing the activity or losing focus clears the target surface.
+Use the `KobaltBOOX` log to identify the selected transport and any initialization or submission failure. On BOOX, Qt uses a SurfaceView. Kobalt calls `Surface.addEpdc` before the frame flush. Check REGAL for text, GU for other UI updates and regional GC for Strong page turns. Compare a scheduled full clean with a Strong turn between cleanups. Only the full clean should arm `ViewUpdateHelper.applyGCOnce()`. On a Go 7, check for exactly one full-panel `SDM update_to_display` entry per scheduled clean. Check the retry as well. Submitting full-surface GC again after a successful one-shot call can flash twice. Repeat in HD, Regal and Speed. Only a physical panel shows whether it flashed. Pending requests retry while the app is active. Pausing the activity or losing focus clears the target surface.
+
+On a Go 7 with the default EinkWise profile, open the Library. Choose **Not now** and confirm the profile stays unchanged and the offer does not repeat on relaunch. Check that **Settings > System > Apply Kobalt refresh settings** works with Debug mode off in both the Library and an open book. **Cancel** must leave the profile unchanged. On another fresh installation, test **Apply** from the initial offer.
+
+After **Apply**, reopen Kobalt. Check the reading position and inspect EinkWise before turning pages. The Go 7 should show no refresh profile controls for Kobalt. With Standard and Every chapter selected, turn several pages within one chapter. Check that unchanged headers and footers stay steady. On other Android brands, confirm the prompt and the manual action are absent.
 
 On other Android devices Qt uses a TextureView so the reader can apply its warmth filter. Check the Library after closing a fullscreen book and after rotation. The Library retains the reader frame until the system-bar insets settle or 1.5 seconds elapse, then requests GC. Only the Library draws rules beside the status and navigation bars.
 

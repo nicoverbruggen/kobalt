@@ -8,11 +8,14 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import java.lang.reflect.Method;
+import java.util.concurrent.ForkJoinPool;
 import org.lsposed.hiddenapibypass.HiddenApiBypass;
 
 /** Attach BOOX refresh metadata to the buffer Qt is about to submit. */
 final class BooxRefresh {
     private Method addEpdc;
+    private volatile Method applyGCOnce;
+    private volatile Cleanup pending;
     private int gu, regal, gc;
     private volatile boolean available;
     private volatile Target target;
@@ -37,8 +40,13 @@ final class BooxRefresh {
             gc = modes.getField("UI_GC_MODE").getInt(null);
             if (gu == 0 || regal == 0 || gc == 0 || gu == regal || gu == gc || regal == gc) return;
             addEpdc = Surface.class.getMethod("addEpdc", int[].class);
+            try {
+                applyGCOnce = modes.getMethod("applyGCOnce");
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                Log.i("KobaltBOOX", "One-shot cleanup unavailable, using Surface metadata only");
+            }
             available = true;
-            Log.i("KobaltBOOX", "Refresh uses Surface.addEpdc for GU, REGAL and GC");
+            Log.i("KobaltBOOX", "Refresh uses Surface.addEpdc for regions, full clean via " + (applyGCOnce == null ? "Surface.addEpdc" : "applyGCOnce"));
         } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             Log.w("KobaltBOOX", "Refresh controls unavailable", error);
         }
@@ -67,7 +75,7 @@ final class BooxRefresh {
     }
     // Android UI thread publishes immutable geometry; Qt never reads View state.
     void publish(View root, boolean active) {
-        if (!available || !active) { target = null; return; }
+        if (!available || !active) { cancel(); return; }
         try {
             // Qt may show old and replacement surfaces in the same pre-draw.
             // Wait for a sole target, as when its view is absent.
@@ -82,15 +90,58 @@ final class BooxRefresh {
             Log.w("KobaltBOOX", "Refresh surface unavailable", error);
         }
     }
+    private static final class Cleanup {
+        final Surface surface;
+        final long id;
+        boolean invoked;
+        volatile boolean ready;
+        Cleanup(Surface surface, long id) { this.surface = surface; this.id = id; }
+    }
+
+    // EinkWise can replace a full-surface GC. The optional one-shot call waits
+    // for SurfaceFlinger, so let the existing frame queue retry while it runs.
+    // Only full cleans use it. Strong page turns must stay regional.
+    private boolean cleanupReady(Target current, Method once, long id) {
+        Cleanup previous = pending;
+        if (previous != null && previous.id == id && previous.surface == current.surface) {
+            if (!previous.ready) return false;
+            pending = null;
+            // Qt already flushed the initial paint. Adding Surface GC on
+            // this retry would flash twice when the firmware honors both.
+            if (previous.invoked) return true;
+        }
+        Cleanup request = new Cleanup(current.surface, id);
+        pending = request;
+        ForkJoinPool.commonPool().execute(() -> {
+            try {
+                Target active = target;
+                if (pending == request && active != null && active.surface == request.surface
+                        && request.surface.isValid()) {
+                    once.invoke(null);
+                    request.invoked = true;
+                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                applyGCOnce = null;
+                Log.w("KobaltBOOX", "One-shot cleanup failed, keeping Surface metadata", error);
+            } finally {
+                request.ready = true;
+            }
+        });
+        return false;
+    }
+
     // Qt GUI thread, synchronously before paint/flush. Surface.addEpdc takes its
     // native lock and the firmware consumes this metadata when queuing the buffer.
-    boolean prepare(int[] regions, boolean clean) {
+    boolean prepare(int[] regions, long cleanRequest) {
         Target current = target;
         if (!available || current == null || !current.surface.isValid()) return false;
         if (regions == null || regions.length % 5 != 0) return false;
         try {
             int[] entries;
-            if (clean) {
+            if (cleanRequest != 0) {
+                Method once = applyGCOnce;
+                if (once != null) return cleanupReady(current, once, cleanRequest);
+                pending = null;
                 entries = new int[]{0, 0, current.width, current.height, gc};
             } else {
                 entries = new int[regions.length];
@@ -120,5 +171,5 @@ final class BooxRefresh {
             return false;
         }
     }
-    void cancel() { target = null; }
+    void cancel() { target = null; pending = null; }
 }

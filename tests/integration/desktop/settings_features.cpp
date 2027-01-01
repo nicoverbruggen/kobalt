@@ -155,6 +155,7 @@ void DesktopTests::settingsDebugMode()
     QVERIFY(setDebugMode(true));
     QVERIFY(fixture.press("settingsDebug"));
     QTRY_VERIFY(fixture.visible("settingsDebugEvictCache"));
+    QVERIFY(!fixture.widget("settingsSystemBooxRefresh"));
     // The rows with a caption and a description fit both in their cell.
     for (const auto *name : { "settingsDebugEvictCache", "settingsDebugClearCaches" }) {
         auto *row = fixture.widget(name);

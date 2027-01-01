@@ -40,7 +40,7 @@ int screenDensity();
 int volumeButtons();
 bool refreshAvailable();
 bool prepareRefreshRegions(const QRegion &uiPixels, const QRegion &textPixels,
-                           const QRegion &strongPixels, bool clean);
+                           const QRegion &strongPixels, qint64 cleanRequest);
 bool lightAvailable();
 int lightValue(int operation, int type, int value = 0);
 

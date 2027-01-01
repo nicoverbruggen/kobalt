@@ -73,6 +73,11 @@ void trimBookState(QJsonObject &checkpoint);
 // of the same content. This looks through every record, so stay off the main thread.
 JsonRead readOpeningBookState(const Paths &, const QString &identity,
                               const QByteArray &fingerprint);
+// Match a pre-content-key checkpoint using the old name and the inspected bytes.
+JsonRead recoverDocumentState(const Paths &, const QString &identity, const QByteArray &fingerprint,
+                              JsonRead stored, const QStringList &extensions,
+                              const std::function<QByteArray(const QString &)> &legacyDigest,
+                              bool literalPaths);
 bool writeBookState(const Paths &, const QString &identity, const QJsonObject &,
                     const QString &legacy = {});
 // Reading checkpoints preserve the stored dictionary choice, even when a

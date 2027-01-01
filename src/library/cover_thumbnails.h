@@ -28,7 +28,8 @@ public:
     ~CoverThumbnails() override;
     // Replaces earlier requests. `books` pairs each key with its file.
     // `ready` runs on this object's thread once for each key after checking the current file.
-    void request(const QVector<QPair<QString, QString>> &books, QSize size, Ready ready);
+    void request(const QVector<QPair<QString, QString>> &books, QSize size, Ready ready,
+                 QString profileDirectory = {});
 
 private:
     QString directory;

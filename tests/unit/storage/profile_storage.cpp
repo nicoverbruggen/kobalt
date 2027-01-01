@@ -654,11 +654,12 @@ void movedBook()
                         [&](QSqlDatabase &db) {
                             QSqlQuery query(db);
                             query.prepare("INSERT INTO reading_sessions VALUES(?,?,?,?,'','','',"
-                                          "0,?,1,'','','completed')");
+                                          "?,?,1,'','','completed')");
                             query.addBindValue(identity);
                             query.addBindValue("file-" + QString::fromLatin1(content));
                             query.addBindValue(identity);
                             query.addBindValue(QString::fromLatin1(content));
+                            query.addBindValue(observed - 1);
                             query.addBindValue(observed);
                             return query.exec();
                         }),
@@ -729,6 +730,68 @@ void movedBook()
                             == storage::ReadStatus::Missing
                     && storage::readBookState(paths, shortName).object == full,
             "A failed copy looked like a new book or changed the original record");
+
+    // A copy in another folder can keep its old key while the source still exists.
+    const auto source = root.filePath("Novel.fb2");
+    write(source, "original");
+    const auto originalId = "file://" + source;
+    record(originalId, other, "chapter");
+    const QString copyId = "file:///books/Novel.fb2";
+    const QByteArray copyHash(64, 'c');
+    const auto copied = storage::recoverDocumentState(
+            paths, copyId, copyHash, storage::readOpeningBookState(paths, copyId, copyHash),
+            { "fb2" },
+            [&](const QString &name) { return name == "Novel.fb2" ? other : QByteArray(); }, false);
+    require(copied.object.value("position") == "chapter", "A copy missed its existing original");
+
+    // A long-time favourite was reread and renamed before upgrading.
+    // More recently added books should not displace it.
+    const QString favourite = "file:///books/Favourite #1.fb2";
+    record(favourite, content, "lake");
+    for (int i = 0; i < 12; ++i)
+        record(QString("file:///books/old-%1.fb2").arg(i), other, "old");
+    session(favourite, 30);
+    const auto renamed = QString("file:///books/lake.fb2");
+    const QByteArray stable(64, 'f');
+    const auto verified = storage::recoverDocumentState(
+            paths, favourite, stable, storage::readBookState(paths, favourite), { "fb2" },
+            [&](const QString &name) {
+                return name == "Favourite #1.fb2" ? content : QByteArray();
+            },
+            true);
+    require(verified.object.contains("document_fingerprint"), "Kobo filename lost its literal #");
+    int checks = 0;
+    const auto recover = [&](const QByteArray &legacy) {
+        return storage::recoverDocumentState(
+                paths, renamed, stable, storage::readOpeningBookState(paths, renamed, stable),
+                { "fb2" },
+                [&](const QString &name) {
+                    ++checks;
+                    if (name == "lake.fb2")
+                        return QByteArray(64, '9');
+                    require(name == "Favourite #1.fb2", "Check the last book read first");
+                    return legacy;
+                },
+                true);
+    };
+    require(recover(large).status == storage::ReadStatus::Missing && checks == 1,
+            "A different book triggered repeated content checks");
+    const auto recovered = recover(content);
+    require(recovered.object.value("position") == "lake" && checks == 2
+                    && recovered.object.value("fingerprint") == QString::fromLatin1(content)
+                    && recovered.object.value("document_fingerprint")
+                            == QString::fromLatin1(stable),
+            "A rename lost an older favourite");
+    // Retry before the first checkpoint. The new filename cannot reproduce the old digest.
+    const auto retried = recover(content);
+    require(retried.status == storage::ReadStatus::Ok && retried.object.value("book") == renamed
+                    && retried.object == recovered.object && checks == 2,
+            "Retrying a renamed document lost its verified identity or position");
+    require(storage::writeBookState(paths, renamed, retried.object), "Save after retry");
+    require(storage::readOpeningBookState(paths, "file:///books/boat.fb2", stable)
+                            .object.value("position")
+                    == "lake",
+            "A second rename required the original filename");
     storage::closeProfile();
 }
 

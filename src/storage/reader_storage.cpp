@@ -23,6 +23,7 @@
 #include <QJsonParseError>
 #include <QSaveFile>
 #include <QThread>
+#include <QUrl>
 #include <QCryptographicHash>
 #include <cmath>
 #include <cerrno>
@@ -555,8 +556,9 @@ void trimBookState(QJsonObject &checkpoint)
     }
 }
 
-JsonRead readOpeningBookState(const Paths &paths, const QString &identity,
-                              const QByteArray &fingerprint)
+namespace {
+JsonRead readOrCopyBookState(const Paths &paths, const QString &identity,
+                             const QByteArray &fingerprint, QByteArray key)
 {
     auto stored = readBookState(paths, identity);
     // Other identities belong to an account and do not change with the file.
@@ -574,26 +576,122 @@ JsonRead readOpeningBookState(const Paths &paths, const QString &identity,
                     "reading_sessions.identity=book_state.identity AND book=CAST(? AS TEXT)) "
                     "DESC,rowid DESC"))
             return false;
-        query.addBindValue(fingerprint);
-        query.addBindValue(BookmarkStore::bookKey(identity, fingerprint).toUtf8());
-        if (!query.exec())
+        // A verified document alias points to the original history key.
+        // Look that key up once, using the same index and recency rules.
+        for (;;) {
+            query.bindValue(0, key);
+            query.bindValue(1, BookmarkStore::bookKey(identity, key).toUtf8());
+            if (!query.exec())
+                return false;
+            QByteArray alias;
+            while (query.next()) {
+                const auto parsed = parseJsonObject(query.value(0).toByteArray());
+                auto moved = parsed.object;
+                if (parsed.status != ReadStatus::Ok || moved.value("schema").toDouble(-1) != 1)
+                    continue;
+                const auto hash = moved.value("fingerprint").toString().toLatin1();
+                if (hash != key) {
+                    if (key == fingerprint && alias.isEmpty() && hash.size() == 64
+                        && moved.value("document_fingerprint").toString().toLatin1() == key)
+                        alias = hash;
+                    continue;
+                }
+                query.finish();
+                if (key != fingerprint)
+                    moved["document_fingerprint"] = QString::fromLatin1(fingerprint);
+                moved["book"] = identity;
+                trimBookState(moved);
+                return recordTransaction(paths.directory, "book:" + identity, {}, maxJsonBytes,
+                                         &stored, &moved, &db);
+            }
+            if (query.lastError().isValid() || alias.isEmpty())
+                return !query.lastError().isValid();
+            query.finish();
+            key = alias;
+        }
+    });
+    if (!ok)
+        return { {}, ReadStatus::DatabaseError };
+    return stored;
+}
+} // namespace
+
+JsonRead readOpeningBookState(const Paths &paths, const QString &identity,
+                              const QByteArray &fingerprint)
+{
+    return readOrCopyBookState(paths, identity, fingerprint, fingerprint);
+}
+
+JsonRead recoverDocumentState(const Paths &paths, const QString &identity,
+                              const QByteArray &fingerprint, JsonRead stored,
+                              const QStringList &extensions,
+                              const std::function<QByteArray(const QString &)> &legacyDigest,
+                              bool literalPaths)
+{
+    if (!identity.startsWith("file://") || fingerprint.isEmpty())
+        return stored;
+    // Nickel ContentIDs keep literal #, ? and percent sequences.
+    const auto localPath = [literalPaths](const QString &id) {
+        return literalPaths ? id.mid(7) : QUrl(id).toLocalFile();
+    };
+    const auto name = QFileInfo(localPath(identity)).fileName();
+    if (stored.status == ReadStatus::Ok) {
+        const auto old = stored.object.value("fingerprint").toString().toLatin1();
+        if (!old.isEmpty() && old != fingerprint && !stored.object.contains("document_fingerprint")
+            && legacyDigest(name) == old)
+            stored.object["document_fingerprint"] = QString::fromLatin1(fingerprint);
+        return stored;
+    }
+    if (stored.status != ReadStatus::Missing)
+        return stored;
+
+    // Before the first open after an upgrade we only know the old name.
+    // Check recent sessions and newly saved books (even with history off).
+    // Both lists use an index. Never reread a book for each missing file.
+    QVector<QPair<QString, QByteArray>> candidates;
+    const bool ok = profileTransaction(paths.directory, [&](QSqlDatabase &db) {
+        QSqlQuery query(db);
+        query.setForwardOnly(true);
+        if (!query.exec(
+                    "SELECT CAST(identity AS BLOB),CAST(payload AS BLOB),1 AS priority,started AS recent FROM "
+                    "(SELECT identity,started FROM reading_sessions ORDER BY started DESC LIMIT 8) "
+                    "JOIN book_state USING(identity) WHERE format=1 UNION ALL "
+                    "SELECT CAST(identity AS BLOB),CAST(payload AS BLOB),0,recent FROM "
+                    "(SELECT identity,payload,format,rowid AS recent FROM book_state ORDER BY rowid DESC LIMIT 8) "
+                    "WHERE format=1 ORDER BY priority DESC,recent DESC"))
             return false;
         while (query.next()) {
-            const auto parsed = parseJsonObject(query.value(0).toByteArray());
-            auto moved = parsed.object;
-            if (parsed.status != ReadStatus::Ok || moved.value("schema").toDouble(-1) != 1
-                || moved.value("fingerprint").toString().toLatin1() != fingerprint)
+            const auto id = QString::fromUtf8(query.value(0).toByteArray());
+            if (!id.startsWith("file://"))
                 continue;
-            query.finish();
-            moved["book"] = identity;
-            trimBookState(moved);
-            return recordTransaction(paths.directory, "book:" + identity, {}, maxJsonBytes, &stored,
-                                     &moved, &db);
+            const auto path = localPath(id);
+            const auto suffix = path.endsWith(".fb2.zip", Qt::CaseInsensitive)
+                    ? QString("fb2.zip")
+                    : QFileInfo(path).suffix();
+            if (!extensions.contains(suffix, Qt::CaseInsensitive))
+                continue;
+            const auto record = parseJsonObject(query.value(1).toByteArray()).object;
+            const auto hash = record.value("fingerprint").toString().toLatin1();
+            if (record.value("schema") == 1 && record.value("book") == id && hash.size() == 64
+                && !record.contains("document_fingerprint"))
+                candidates.append(qMakePair(path, hash));
         }
         return !query.lastError().isValid();
     });
     if (!ok)
         return { {}, ReadStatus::DatabaseError };
+    for (const auto &candidate : candidates) {
+        const QFileInfo original(candidate.first);
+        // The original can still be present for a same-name copy.
+        if (original.fileName() != name && original.exists())
+            continue;
+        const auto verified = legacyDigest(original.fileName());
+        if (verified.isEmpty() || (original.fileName() != name && verified != candidate.second))
+            break;
+        // Save the verified alias with the copy. Opening can stop before the first checkpoint.
+        stored = readOrCopyBookState(paths, identity, fingerprint, verified);
+        break;
+    }
     return stored;
 }
 

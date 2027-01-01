@@ -368,6 +368,13 @@ QString Publication::packagePath(const QByteArray &container)
 
 QByteArray Publication::documentPrefix(const QString &name)
 {
+    const auto suffix = QFileInfo(name).suffix().toLower();
+    if (suffix == "md" || suffix == "markdown")
+        return QByteArray("markdown\0", 9);
+    if (suffix == "txt")
+        return QByteArray("txt\0", 4);
+    if (suffix == "fb2" || name.endsWith(".fb2.zip", Qt::CaseInsensitive))
+        return QByteArray("fb2\0", 4);
     return QByteArray("document\0", 9) + name.toUtf8() + QByteArray(1, char(0));
 }
 

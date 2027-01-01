@@ -5,6 +5,7 @@
 #include "whole_book_memory.h"
 #include "support/strings.h"
 #include <QBuffer>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
 #include <utility>
@@ -155,6 +156,16 @@ std::unique_ptr<native::PublicationEndpoint> openDocument(const BookRequest &req
         inspection->size = info.size();
         if (!endpoint)
             inspection->publication = Publication::document(info.fileName(), text);
+        if (format != Format::FictionBook && request.documentInspected) {
+            const auto filenameDigest = [&](const QString &name) {
+                QCryptographicHash hash(QCryptographicHash::Sha256);
+                hash.addData(QByteArray("document\0", 9) + name.toUtf8() + '\0');
+                hash.addData(text);
+                return hash.result().toHex();
+            };
+            inspection->filenameFingerprint = filenameDigest(info.fileName());
+            request.documentInspected(inspection->publication.fingerprint(), filenameDigest);
+        }
     }
     if (endpoint)
         return endpoint;

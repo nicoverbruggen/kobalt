@@ -35,7 +35,7 @@ public:
 
     const QSet<QString> &skippedFonts() const { return skippedFonts_; }
 
-    // For documents, SHA-256 of the name and contents. For archives, SHA-256
+    // For built-in documents, SHA-256 of the format and normalized bytes. For archives, SHA-256
     // of the file length, the ZIP directory and its end record. The
     // directory holds each member's CRC-32 and sizes, so an edit to any member
     // changes it without reading the whole book.

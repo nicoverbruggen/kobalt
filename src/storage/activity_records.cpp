@@ -254,7 +254,11 @@ bool readBooks(QSqlDatabase &db, ActivityRecords *records)
         const auto state = QJsonDocument::fromJson(query.value(1).toByteArray()).object();
         if (identity.startsWith("file://")) {
             const auto key = BookmarkStore::bookKey(
-                    identity, state.value("fingerprint").toString().toLatin1());
+                    identity,
+                    state.value(state.value("uses_document_key").toBool() ? "document_fingerprint"
+                                                                          : "fingerprint")
+                            .toString()
+                            .toLatin1());
             if (!key.isEmpty())
                 records->progressBooks.insert(identity, key);
         }

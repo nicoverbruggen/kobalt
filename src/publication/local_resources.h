@@ -25,6 +25,8 @@ struct BookInspection
     // Why the last inspection refused the file.
     OpeningResult result;
     QByteArray providerCacheKey{};
+    // Local documents also retain the filename-based annotation key.
+    QByteArray filenameFingerprint{};
 };
 
 struct InspectedSource : BookInspection

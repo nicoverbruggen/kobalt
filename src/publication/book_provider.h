@@ -23,6 +23,10 @@ struct BookRequest
     const void *openingContext = nullptr;
     QString cacheDirectory{};
     std::shared_ptr<SourceLease> lease{};
+    // Resolve a previous basename when recovering a renamed book. Hash the
+    // normalized source with the old basename, never a neighbouring file.
+    using LegacyDigest = std::function<QByteArray(const QString &)>;
+    std::function<void(const QByteArray &, const LegacyDigest &)> documentInspected{};
     // Optional worker-side hint for keeping an existing position format.
     std::function<QString(const QByteArray &)> savedPosition{};
     bool migrateKoboCache = false;

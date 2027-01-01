@@ -44,13 +44,16 @@ ReadingBook::ReadingBook(std::unique_ptr<ReaderSession> session, QString statePa
                          storage::Paths paths, QString identity, QByteArray digest,
                          std::unique_ptr<ReadingBridge> bridge, ReadingProgress baseline,
                          ReadingProgress diskBaseline, QString sourceKey,
-                         ReadingHistory::UtcClock utc, ReadingTimer::Clock readingClock)
+                         ReadingHistory::UtcClock utc, ReadingTimer::Clock readingClock,
+                         QByteArray filenameFingerprint)
     : unresolvedNativeImport(session->nativePositionFallback()),
       session_(std::move(session)),
       statePath(std::move(statePath)),
       identity_(std::move(identity)),
       paths_(std::move(paths)),
       digest(std::move(digest)),
+      checkpointFingerprint(QString::fromLatin1(
+              filenameFingerprint.isEmpty() ? this->digest : filenameFingerprint)),
       bridge(std::move(bridge)),
       nativeSync(this->bridge ? this->bridge->nativeSyncPolicy() : NativeSyncPolicy{}),
       baseline(std::move(baseline)),
@@ -74,6 +77,14 @@ ReadingBook::ReadingBook(std::unique_ptr<ReaderSession> session, QString statePa
     if (this->bridge)
         resetNativeUnread(saved, reconciliation.baseline());
     preservedState = saved;
+    preservedState.remove("uses_document_key");
+    if (!filenameFingerprint.isEmpty() && !session_->sourceHash().isEmpty()) {
+        preservedState["document_fingerprint"] = QString::fromLatin1(session_->sourceHash());
+        if (this->digest == session_->sourceHash())
+            preservedState["uses_document_key"] = true;
+    } else {
+        preservedState.remove("document_fingerprint");
+    }
     nativeFailure = saved.value("native_writeback_failure").toObject();
     if (saved.value("book").toString() == identity_) {
         for (const auto &value : saved.value("image_views").toArray()) {

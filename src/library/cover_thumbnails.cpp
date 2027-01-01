@@ -2,11 +2,13 @@
 #include "book_metadata.h"
 #include "publication/publication.h"
 #include "storage/preview_store.h"
+#include "storage/reader_storage.h"
 #include "support/qt_compat.h"
 #include <QCoreApplication>
 #include <QFile>
 #include <QPointer>
 #include <QRunnable>
+#include <QUrl>
 #include <utility>
 
 namespace kobalt::library {
@@ -18,7 +20,7 @@ class CoverReader final : public QRunnable
 public:
     using Done = std::function<void(const QString &key, const QImage &cover, bool missing)>;
     QVector<QPair<QString, QString>> books;
-    QString directory;
+    QString directory, profileDirectory;
     QSize size;
     quint64 ticket = 0;
     std::shared_ptr<std::atomic<quint64>> generation;
@@ -44,6 +46,20 @@ public:
                     missing = preview.result != BookPreview::Result::Ok
                             || (book.first.startsWith("file-")
                                 && book.first.mid(5).toLatin1() != preview.fingerprint);
+                    // Activity retains the old history key after a document rename.
+                    if (missing && preview.result == BookPreview::Result::Ok
+                        && provider->input == BookProvider::Input::Document
+                        && !profileDirectory.isEmpty()) {
+                        const auto id = QUrl::fromLocalFile(book.second).toString();
+                        auto state = storage::readBookState({ profileDirectory }, id);
+                        const auto literal = "file://" + book.second;
+                        if (state.status == storage::ReadStatus::Missing && literal != id)
+                            state = storage::readBookState({ profileDirectory }, literal);
+                        const auto &saved = state.object;
+                        missing = saved.value("fingerprint") != book.first.mid(5)
+                                || saved.value("document_fingerprint")
+                                        != QString::fromLatin1(preview.fingerprint);
+                    }
                     done(book.first, missing ? QImage() : preview.cover, missing);
                     continue;
                 }
@@ -90,7 +106,7 @@ CoverThumbnails::~CoverThumbnails()
 }
 
 void CoverThumbnails::request(const QVector<QPair<QString, QString>> &books, QSize size,
-                              Ready ready)
+                              Ready ready, QString profileDirectory)
 {
     const quint64 ticket = ++*generation;
     if (books.isEmpty())
@@ -100,6 +116,7 @@ void CoverThumbnails::request(const QVector<QPair<QString, QString>> &books, QSi
     reader->books = books;
     reader->size = size;
     reader->directory = directory;
+    reader->profileDirectory = std::move(profileDirectory);
     reader->ticket = ticket;
     reader->generation = generation;
     reader->done = [guard, ticket, ready](const QString &key, const QImage &image, bool missing) {

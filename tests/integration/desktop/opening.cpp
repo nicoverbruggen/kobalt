@@ -1,6 +1,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "library/cover_thumbnails.h"
 #include "publication/local_resources.h"
 #include "publication/whole_book_memory.h"
 #include "reading/reader_session.h"
@@ -504,6 +505,135 @@ void DesktopTests::readerFindsMovedBook()
     QVERIFY(read(renamed, 2) != place);
     QCOMPARE(read(book, 0), place);
 
+    // Keep the passage and its bookmark when a download gets a useful name.
+    const auto renameDocument = [](const QString &suffix, bool legacy, bool contentOnly = false) {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto name = "download." + suffix;
+        QFile file(directory.filePath(name));
+        const auto text = suffix == "fb2"
+                ? "<FictionBook><body><section>"
+                        + QByteArray("<p>The boat drifted slowly across the lake.</p>")
+                                  .repeated(500)
+                        + "</section></body></FictionBook>"
+                : QByteArray("The boat drifted slowly across the lake.\n\n").repeated(500);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(text), text.size());
+        file.close();
+        auto profile = std::make_unique<Fixture>();
+
+        QVERIFY(profile->prepared);
+        QSignalSpy opened(&profile->window, &desktop::Window::bookOpened);
+        profile->window.openBook(file.fileName());
+        QTRY_COMPARE(opened.count(), 1);
+        QTRY_VERIFY(profile->readingReady());
+        const auto start = profile->state().value("position");
+        QVERIFY(profile->turnPage(1));
+        const auto passage = profile->state().value("position").toString();
+        auto *page = static_cast<ReadingPage *>(profile->widget("readingPage"));
+        QVERIFY(page && profile->click(page, page->bookmarkCorner().center()));
+        QTRY_VERIFY(page->bookmarked);
+        profile->window.readerWindow()->close();
+        QTRY_VERIFY(profile->window.idle());
+
+        const auto initialId = QUrl::fromLocalFile(file.fileName()).toString();
+        const auto initial = storage::readBookState(profile->paths, initialId).object;
+        const auto filenameKey =
+                QCryptographicHash::hash(QByteArray("document\0", 9) + name.toUtf8() + '\0' + text,
+                                         QCryptographicHash::Sha256)
+                        .toHex();
+        const auto contentKey = Publication::document(name, text).fingerprint();
+        QVERIFY(filenameKey != contentKey);
+        QCOMPARE(initial.value("fingerprint").toString().toLatin1(), filenameKey);
+        QCOMPARE(initial.value("document_fingerprint").toString().toLatin1(), contentKey);
+
+        if (legacy || contentOnly) {
+            // Simulate records created with only one of the two keys.
+            profile.reset();
+            profile = std::make_unique<Fixture>();
+            const auto identity = QUrl::fromLocalFile(file.fileName()).toString();
+            const auto fingerprint = contentOnly ? contentKey : filenameKey;
+            QVERIFY(storage::writeBookState(
+                    profile->paths, identity,
+                    { { "schema", 1 },
+                      { "book", identity },
+                      { "position", passage },
+                      { "fingerprint", QString::fromLatin1(fingerprint) } }));
+            BookmarkStore bookmarks(profile->paths.annotations(), identity, fingerprint, "Lake",
+                                    profile->paths.database());
+            bookmarks.setBookmarks(
+                    { { passage, {}, "The boat", QDateTime::currentDateTimeUtc() } });
+            QVERIFY(bookmarks.save());
+        }
+        QVERIFY(file.rename(directory.filePath("Lake crossing." + suffix)));
+        QSignalSpy reopened(&profile->window, &desktop::Window::bookOpened);
+        profile->window.openBook(file.fileName());
+        QTRY_COMPARE(reopened.count(), 1);
+        QTRY_VERIFY(profile->readingReady());
+        QCOMPARE(profile->state().value("position").toString(), passage);
+        QTRY_VERIFY(profile->state().value("bookmarked").toBool());
+        profile->window.readerWindow()->close();
+        QTRY_VERIFY(profile->window.idle());
+
+        const auto movedId = QUrl::fromLocalFile(file.fileName()).toString();
+        const auto moved = storage::readBookState(profile->paths, movedId).object;
+        QCOMPARE(moved.value("uses_document_key").toBool(), contentOnly);
+        QCOMPARE(moved.value("fingerprint").toString().toLatin1(),
+                 contentOnly ? QCryptographicHash::hash(
+                                       QByteArray("document\0", 9)
+                                               + QFileInfo(file.fileName()).fileName().toUtf8()
+                                               + '\0' + text,
+                                       QCryptographicHash::Sha256)
+                                       .toHex()
+                             : filenameKey);
+        QCOMPARE(moved.value("document_fingerprint").toString().toLatin1(), contentKey);
+        if (legacy) {
+            const auto identity = movedId;
+            const auto saved = moved;
+            const auto hash = saved.value("fingerprint").toString().toLatin1();
+            const auto key = BookmarkStore::bookKey(identity, hash);
+            bool ready = false;
+            library::CoverThumbnails covers(profile->paths.previews());
+            covers.request(
+                    { { key, file.fileName() } }, { 32, 32 },
+                    [&](const QString &, const QImage &, bool missing) {
+                        ready = true;
+                        QVERIFY(!missing);
+                    },
+                    profile->paths.directory);
+            QTRY_VERIFY(ready);
+        }
+        QFile other(directory.filePath("Other edition." + suffix));
+        QVERIFY(other.open(QIODevice::WriteOnly));
+        QCOMPARE(other.write(QByteArray(text).replace("boat", "raft")), text.size());
+        other.close();
+        profile->window.openBook(other.fileName());
+        QTRY_COMPARE(reopened.count(), 2);
+        QTRY_VERIFY(profile->readingReady());
+        QCOMPARE(profile->state().value("position"), start);
+        QCOMPARE(profile->state().value("bookmark_count").toInt(), 0);
+        if (!legacy)
+            return;
+        profile->window.readerWindow()->close();
+        QTRY_VERIFY(profile->window.idle());
+
+        // Replacing an edition at its own path still adopts the bookmarks,
+        // but the new text must not resume at the previous edition's position.
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(QByteArray(text).replace("boat", "ship")), text.size());
+        file.close();
+        profile->window.openBook(file.fileName());
+        QTRY_COMPARE(reopened.count(), 3);
+        QTRY_VERIFY(profile->readingReady());
+        QCOMPARE(profile->state().value("position"), start);
+        QCOMPARE(profile->state().value("bookmark_count").toInt(), 1);
+    };
+    for (const auto *suffix : { "txt", "md", "fb2" })
+        renameDocument(suffix, false);
+    renameDocument("md", false, true);
+    renameDocument("md", true);
+    renameDocument("fb2", true);
+
     QFile novel(directory.filePath("novel.fb2"));
     QVERIFY(novel.open(QIODevice::WriteOnly));
     const auto text = QByteArray("<FictionBook><body><section>")
@@ -518,7 +648,7 @@ void DesktopTests::readerFindsMovedBook()
     const auto converted = QDir(paths.documentCache()).entryList({ "*.fb2.cr3" }, QDir::Files);
     QCOMPARE(converted.size(), 1);
     QVERIFY(QDir(directory.path()).mkdir("moved"));
-    QVERIFY(novel.rename(directory.filePath("moved/novel.fb2")));
+    QVERIFY(novel.rename(directory.filePath("moved/renamed.fb2")));
     QCOMPARE(read(novel.fileName(), 0), chapter);
     QCOMPARE(QDir(paths.documentCache()).entryList({ "*.fb2.cr3" }, QDir::Files), converted);
 

@@ -301,16 +301,26 @@ void ReaderLifecycleController::begin(BookOpen book)
     current = path;
     lease = std::make_shared<SourceLease>();
     std::shared_ptr<storage::JsonRead> prior;
+    if (provider->input == BookProvider::Input::Document) {
+        prior = std::make_shared<storage::JsonRead>();
+        request.documentInspected =
+                [prior, paths = paths, path, id, extensions = provider->extensions,
+                 literalPaths = bool(identityOf)](const QByteArray &digest,
+                                                  const BookRequest::LegacyDigest &legacy) {
+                    *prior = storage::recoverDocumentState(paths, id, digest,
+                                                           openingState(paths, id, path, digest),
+                                                           extensions, legacy, literalPaths);
+                };
+    }
     if (provider->id == "fb2") {
         request.chapterPassage = openingPosition.contains("/DocFragment");
         request.cacheDirectory =
                 documentCacheDirectory.isEmpty() ? paths.documentCache() : documentCacheDirectory;
         const auto brand = services().hardware.brand;
         request.migrateKoboCache = brand == ReaderBrand::Kobo || brand == ReaderBrand::Tolino;
-        prior = std::make_shared<storage::JsonRead>();
-        request.savedPosition = [prior, paths = paths, path, id](const QByteArray &fingerprint) {
-            *prior = fingerprint.isEmpty() ? storage::readBookState(paths, id)
-                                           : openingState(paths, id, path, fingerprint);
+        request.savedPosition = [prior, paths = paths, id](const QByteArray &fingerprint) {
+            if (fingerprint.isEmpty())
+                *prior = storage::readBookState(paths, id);
             return prior->object.value("position").toString();
         };
     }
@@ -354,9 +364,20 @@ void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input
         retire();
         return;
     }
+    const auto content = input.source->publication.fingerprint();
+    const auto &record = input.state.object;
+    const auto original = record.value("fingerprint").toString().toLatin1();
+    const auto verified = !input.source->filenameFingerprint.isEmpty() && !content.isEmpty()
+            && original.size() == 64
+            && record.value("document_fingerprint") == QString::fromLatin1(content);
+    const auto filename = verified ? original : input.source->filenameFingerprint;
+    // Some profiles started with only a content key. Keep their history,
+    // words and annotations attached to it even after adding the basename key.
+    const bool contentKey =
+            verified ? record.value("uses_document_key").toBool() : original == content;
+    const auto association = filename.isEmpty() || contentKey ? content : filename;
     if (!book.passageFingerprint.isEmpty()
-        && book.passageFingerprint
-                != QString::fromLatin1(input.source->publication.fingerprint())) {
+        && book.passageFingerprint != QString::fromLatin1(association)) {
         emit failed(strings::get("words.passage_missing"));
         retire();
         return;
@@ -370,6 +391,8 @@ void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input
     const auto &identity = input.identity;
     const auto statePath = paths.bookState(identity);
     auto saved = std::move(input.state.object);
+    if (verified)
+        saved["fingerprint"] = QString::fromLatin1(content);
     if (saved.value("book").toString() != identity)
         saved = {};
     const auto settings = appearance::readerPreferences(input.preferences, saved);
@@ -440,7 +463,7 @@ void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input
     }
     opening->open(
             std::move(request),
-            [guard, identity, statePath, pixels, observed, previous,
+            [guard, identity, statePath, pixels, observed, previous, association, filename,
              thumbnail = std::move(book.thumbnail)](const OpeningResult &result) {
                 if (!guard || guard->phase != Phase::Opening)
                     return;
@@ -458,11 +481,11 @@ void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input
                                      { "title", recentText(guard->opening->title()) },
                                      { "author", recentText(guard->opening->author()) } });
                 auto recent = thumbnail.isNull() ? guard->opening->coverThumbnail() : thumbnail;
-                const auto hash = guard->opening->sourceHash();
+                const auto hash = filename.isEmpty() ? guard->opening->sourceHash() : association;
                 auto book = std::make_unique<ReadingBook>(
                         std::move(guard->opening), statePath, guard->paths, identity, hash, nullptr,
                         observed.valid ? observed : previous, observed, guard->currentSourceKey,
-                        ReadingHistory::UtcClock{}, guard->readingClock);
+                        ReadingHistory::UtcClock{}, guard->readingClock, filename);
                 auto services = guard->windowServices(pixels);
                 const auto cancelled = services.lifecycle.exitCancelled;
                 services.lifecycle.exitCancelled = [guard, cancelled] {

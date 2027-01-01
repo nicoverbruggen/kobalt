@@ -19,7 +19,7 @@ Caches hold no reading data. Kobalt can always rebuild them, and rebuilding neve
 
 A large FB2 or FB2.ZIP can have two independent entries in the same 128 MiB cache. One holds generated chapters, images and the mapping from standalone paragraph positions. The other holds the parsed layout if Blaze built one. Replacing a layout keeps the conversion. Clearing the book removes both. The cache uses the same access order and low-space cutoff for both kinds of entry.
 
-Opening checks the normalized source fingerprint and ZIP integrity before reusing a conversion. The conversion checksum covers the resources and their directory, the full provider-specific digest and the directory format version. Corrupt or incompatible conversions are rebuilt. A book remains readable through its open file descriptor even after eviction. Oversized conversions and images replaced because of memory pressure stay temporary.
+Opening checks the normalized source fingerprint and ZIP integrity before reusing a conversion. The conversion checksum covers the resources and their directory, the full provider-specific digest and the directory format version. Directory version 7 records where paragraphs, headings, epigraphs, quotations and verse appear in each generated chapter. Kobalt rebuilds older conversions with incomplete position maps. The generated markup and layout policy are unchanged. Corrupt conversions are also rebuilt. A book remains readable through its open file descriptor even after eviction. Oversized conversions and images replaced because of memory pressure stay temporary.
 
 ## Compatibility keys
 
@@ -80,7 +80,7 @@ Earlier caches can omit whole elements or store incorrect text. The index does n
 
 On opening an older parsed cache, Kobalt updates the optional Gutenberg page-note markers to version 2. Lists and block quotes can continue a labeled note. Source text, IDs and positions do not change.
 
-FictionBook and compressed FictionBook share format 9. Earlier versions lack the layout marks for repeated and adjacent headings and need a fresh parse and page count. Plain text uses format 11 to preserve literal backslashes, separators, trailing hyphens and opening lines. Both formats reset automatic hyphenation for unstyled text. Their fingerprints include the document name and the UTF-8 bytes sent to Blaze.
+FictionBook and compressed FictionBook share format 9. Earlier versions lack the layout marks for repeated and adjacent headings and need a fresh parse and page count. Plain text uses format 11 to preserve literal backslashes, separators, trailing hyphens and opening lines. Both formats reset automatic hyphenation for unstyled text. The [document fingerprint](book-state.md) covers the format and the normalized UTF-8 source.
 
 Markdown format 7 records the generated HTML size for memory checks on reopening. It stores a named document fragment for headings and saved source positions. Only the current Markdown format is accepted.
 

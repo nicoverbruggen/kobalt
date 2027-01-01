@@ -35,7 +35,8 @@ public:
     ReadingBook(std::unique_ptr<ReaderSession> session, QString statePath, storage::Paths paths,
                 QString identity, QByteArray digest, std::unique_ptr<ReadingBridge> bridge,
                 ReadingProgress baseline, ReadingProgress diskBaseline, QString sourceKey = {},
-                ReadingHistory::UtcClock utc = {}, ReadingTimer::Clock readingClock = {});
+                ReadingHistory::UtcClock utc = {}, ReadingTimer::Clock readingClock = {},
+                QByteArray filenameFingerprint = {});
     ~ReadingBook();
 
     bool discardQueuedWrites();
@@ -239,6 +240,7 @@ private:
     QString statePath, identity_, sourceKey_;
     storage::Paths paths_;
     QByteArray digest;
+    QString checkpointFingerprint;
     std::unique_ptr<ReadingBridge> bridge;
     const NativeSyncPolicy nativeSync;
     bool released = false, openingStatusAttempted = false, discardSaves = false;

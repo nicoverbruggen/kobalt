@@ -52,7 +52,7 @@ QJsonObject ReadingBook::checkpointState() const
     state.remove("main_text_first");
     state.remove("main_text_last");
     state["book"] = identity_;
-    state["fingerprint"] = QString::fromLatin1(digest);
+    state["fingerprint"] = checkpointFingerprint;
     for (auto it = layoutPreferences_.begin(); it != layoutPreferences_.end(); ++it)
         state[it.key()] = it.value();
     if (!dictionaryChoice_.isEmpty())
@@ -346,7 +346,7 @@ ReadingBook::hostProgressAcknowledgement(bool final) const
     if (!final)
         guard = alive;
     return [paths = paths_, identity = identity_, path = statePath, guard,
-            fingerprint = QString::fromLatin1(digest)](const ReadingProgress &committed) {
+            fingerprint = checkpointFingerprint](const ReadingProgress &committed) {
         // The firmware assigns the timestamp. Patch only the matching book,
         // keeping a newer local page if another checkpoint ran in the meantime.
         auto saved = storage::readBookState(paths, identity, path);

@@ -82,6 +82,9 @@ int main(int argc, char **argv)
                     && preview.author == "Автор" && preview.series == "Цикл"
                     && preview.seriesIndex == 3,
             "FB2.ZIP metadata");
+    require(inspect(zipped, "renamed.fb2.zip").fingerprint == preview.fingerprint
+                    && inspect(xml, "renamed.fb2").fingerprint == preview.fingerprint,
+            "The same FictionBook changed identity with its outer filename");
     {
         auto large = xml;
         large.insert(large.indexOf("<body>"), "<!--" + QByteArray(10 * 1024 * 1024, 'x') + "-->");
@@ -203,7 +206,12 @@ int main(int argc, char **argv)
             "Write FB2.ZIP");
     fb2Archive.close();
     BookInspection inspectedBook;
-    auto opened = fb2->open(fiction, &inspectedBook, nullptr);
+    auto localFiction = fiction;
+    localFiction.documentInspected = [](const QByteArray &, const BookRequest::LegacyDigest &) { };
+    auto opened = fb2->open(localFiction, &inspectedBook, nullptr);
+    require(inspectedBook.filenameFingerprint.size() == 64
+                    && inspectedBook.filenameFingerprint != preview.fingerprint,
+            "Compressed FictionBook has a separate basename key");
     require(opened && inspectedBook.publication.fingerprint() == preview.fingerprint,
             "ZIP identity");
     auto bookResources = opened->resources(std::make_shared<SourceLease>())({}, {}, {});
@@ -287,6 +295,11 @@ int main(int argc, char **argv)
     BookInspection inspected;
     auto endpoint = markdown->open(note, &inspected, nullptr);
     require(endpoint && endpoint->active() && !endpoint->port(), "open a short UTF-8 note");
+    require(Publication::document("new.md", "# Hi").fingerprint()
+                            == inspected.publication.fingerprint()
+                    && Publication::document("new.txt", "# Hi").fingerprint()
+                            != inspected.publication.fingerprint(),
+            "Use the document format and normalized bytes, independent of the basename");
     auto access = std::make_shared<SourceLease>();
     auto factory = endpoint->resources(access);
     endpoint.reset();

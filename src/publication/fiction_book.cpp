@@ -63,13 +63,17 @@ class Input final : public QIODevice
 {
 public:
     Input(QIODevice &file, const QString &name, const BookRequest &request,
-          const std::atomic_bool *stop)
+          const std::atomic_bool *stop, const QString &legacyName = {})
         : file(file),
           lease(request.lease),
           cancelled(stop),
           zipped(name.endsWith(".fb2.zip", Qt::CaseInsensitive))
     {
-        digest.addData(Publication::documentPrefix(QFileInfo(name).fileName()));
+        digest.addData(Publication::documentPrefix(name));
+        if (!legacyName.isEmpty()) {
+            previous = std::make_unique<QCryptographicHash>(QCryptographicHash::Sha256);
+            previous->addData(QByteArray("document\0", 9) + legacyName.toUtf8() + '\0');
+        }
         if (zipped && !zip.openUnique(file, ".fb2", maxInput))
             return;
         expected = zipped ? zip.size() : file.isSequential() ? -1 : file.size();
@@ -83,6 +87,8 @@ public:
     bool complete() const { return done && !failed && (expected < 0 || count == expected); }
 
     QByteArray fingerprint() const { return digest.result().toHex(); }
+
+    std::unique_ptr<QCryptographicHash> previous;
 
     bool prime() { return fill(); }
 
@@ -173,6 +179,8 @@ private:
         if (QString::fromUtf8(bytes).toUtf8() != bytes)
             return false;
         digest.addData(bytes);
+        if (previous)
+            previous->addData(bytes);
         if (retain && bytes.size() <= retain - small.size())
             small += bytes;
         else {
@@ -406,9 +414,34 @@ BookPreview read(QIODevice &file, const QString &name, QSize maxCover, const Boo
                  const std::atomic_bool *cancelled = nullptr, bool lookup = true)
 {
     BookPreview metadata;
-    Input input(file, name, request, cancelled);
+    const auto basename = request.documentInspected ? QFileInfo(name).fileName() : QString();
+    Input input(file, name, request, cancelled, basename);
     if (!input.isOpen())
         return {};
+    const auto identify = [&] {
+        if (!request.documentInspected)
+            return;
+        const auto current = input.previous->result().toHex();
+        if (inspection)
+            inspection->filenameFingerprint = current;
+        request.documentInspected(metadata.fingerprint, [&](const QString &legacyName) {
+            if (legacyName == basename)
+                return current;
+            if (!input.small.isEmpty()) {
+                QCryptographicHash hash(QCryptographicHash::Sha256);
+                hash.addData(QByteArray("document\0", 9) + legacyName.toUtf8() + '\0');
+                hash.addData(input.small);
+                return hash.result().toHex();
+            }
+            if (!file.seek(0))
+                return QByteArray();
+            Input prior(file, name, request, cancelled, legacyName);
+            if (!prior.isOpen() || !prior.finishFingerprint()
+                || prior.fingerprint() != metadata.fingerprint)
+                return QByteArray();
+            return prior.previous->result().toHex();
+        });
+    };
     const auto budget = documentByteBudget();
     // Bound the standalone path even on a large desktop. Reserve room for
     // the worst-case expansion of a legacy byte before choosing the parser.
@@ -449,6 +482,7 @@ BookPreview read(QIODevice &file, const QString &name, QSize maxCover, const Boo
                 return read(file, name, maxCover, request, inspection, small, endpoint, cancelled,
                             false);
             }
+            identify();
             if (saved.isEmpty() && request.savedPosition)
                 request.savedPosition(metadata.fingerprint);
             metadata.result = BookPreview::Result::Ok;
@@ -469,6 +503,7 @@ BookPreview read(QIODevice &file, const QString &name, QSize maxCover, const Boo
     // small book about to switch back to standalone needs another pass.
     if (request.lease && request.lease->revoked())
         return {};
+    identify();
     if (endpoint && saved.isEmpty() && request.savedPosition) {
         const auto recovered = request.savedPosition(metadata.fingerprint);
         if (simple && recovered.contains("/DocFragment")) {
@@ -476,6 +511,7 @@ BookPreview read(QIODevice &file, const QString &name, QSize maxCover, const Boo
             if (!file.seek(0))
                 return {};
             auto retry = request;
+            retry.documentInspected = {};
             retry.savedPosition = [recovered](const QByteArray &) { return recovered; };
             return read(file, name, maxCover, retry, inspection, small, endpoint);
         }

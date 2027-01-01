@@ -371,10 +371,13 @@ void ActivityController::loadCovers(const QVector<activity::BookTotal> &books, Q
         files.append({ item.book, file });
     }
     QPointer<ActivityController> guard(this);
-    covers->request(files, size, [guard](const QString &key, const QImage &cover, bool missing) {
-        if (guard && guard->isOpen())
-            guard->panel->setCover(key, cover, missing);
-    });
+    covers->request(
+            files, size,
+            [guard](const QString &key, const QImage &cover, bool missing) {
+                if (guard && guard->isOpen())
+                    guard->panel->setCover(key, cover, missing);
+            },
+            book.paths().directory);
 }
 
 void ActivityController::close()

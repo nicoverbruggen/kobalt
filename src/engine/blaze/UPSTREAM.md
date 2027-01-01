@@ -598,6 +598,14 @@ The importer follows `fallback` chains in the manifest until it finds a supporte
 
 **Upstream:** not upstream.
 
+### AVIF and JPEG XL images
+
+**Summary:** Blaze loads static images and the first frame of an animation.
+
+[LVCreateStreamImageSource](crengine/src/lvimg.cpp) recognizes the signatures and creates an [EPUB image source](extensions/epub_image.h). The [shared decoder](../../publication/epub_raster.cpp) limits header reads to 1 MiB, encoded data to 32 MiB and images to 16 Mi pixels. It checks for cancellation and uses one decoding thread. Blaze inverts the alpha channel when it copies the pixels.
+
+**Upstream:** not upstream. The pinned image factory has neither decoder.
+
 ### Paragraph breaks for justified prose
 
 **Summary:** Blaze can move a word to the next line to avoid large gaps several lines later.

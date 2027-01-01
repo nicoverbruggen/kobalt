@@ -72,7 +72,7 @@ To validate the launcher without opening a window, run `cmake --preset linux`, `
 
 ## Mac
 
-Use an installed native Qt 6.11 or newer Qt 6 SDK with Core, Gui, Widgets, Network, Test, GuiPrivate, Sql and its bundled libpng headers and archive. CMake 3.22 or later, Ninja, the Xcode command-line tools, make, patch and pkg-config must be available. The headless tests also use the system `zip` executable to create an offline EPUB fixture. The desktop project supports macOS and Linux.
+Use an installed native Qt 6.11 or newer Qt 6 SDK with Core, Gui, Widgets, Network, Test, GuiPrivate, Sql and its bundled libpng headers and archive. CMake 3.22 or later, Ninja, the Xcode command-line tools, make, patch, Perl and pkg-config must be available. The headless tests also use the system `zip` executable to create an offline EPUB fixture. The desktop project supports macOS and Linux.
 
 Run these commands from the repository root:
 
@@ -190,7 +190,7 @@ Performance measurements use their own RelWithDebInfo directory, `build/desktop-
 
 ## Linux
 
-Use a prepared native Qt 6.11 or newer Qt 6 SDK with Core, Gui, Widgets, Network and Sql. The kobuild Linux image provides one; [GitHub builds](#github-builds-and-tagged-releases) describes how to run the suite in it. Headless checks also need Test, matching GuiPrivate headers, and the minimal platform plugin. Desktop builds use sensorless orientation by default. Set `-DKOBALT_DESKTOP_SENSORS=ON` with a matching Qt Sensors module to run the real sensor adapter and sensor-specific integration assertions. Manual rotation and sensorless lifecycle checks run in the default build. Kobo and Android keep real sensor support. Install CMake 3.22 or later, Ninja, a C/C++ compiler, make, patch, pkg-config, Git, zip, and libpng/zlib development packages. Never build Qt modules as part of the application build. Distribution Qt packages are supported when they meet these requirements; keep all Qt components from the same SDK.
+Use a prepared native Qt 6.11 or newer Qt 6 SDK with Core, Gui, Widgets, Network and Sql. The kobuild Linux image provides one; [GitHub builds](#github-builds-and-tagged-releases) describes how to run the suite in it. Headless checks also need Test, matching GuiPrivate headers, and the minimal platform plugin. Desktop builds use sensorless orientation by default. Set `-DKOBALT_DESKTOP_SENSORS=ON` with a matching Qt Sensors module to run the real sensor adapter and sensor-specific integration assertions. Manual rotation and sensorless lifecycle checks run in the default build. Kobo and Android keep real sensor support. Install CMake 3.22 or later, Ninja, a C/C++ compiler, make, patch, Perl, pkg-config, Git, zip, and libpng/zlib development packages. Never build Qt modules as part of the application build. Distribution Qt packages are supported when they meet these requirements; keep all Qt components from the same SDK.
 
 Run from the repository root:
 
@@ -221,6 +221,8 @@ Keep the shared `ControlIcon` enum stable. Changing it recompiles controls acros
 The build generates `bundled_font_data.inc` in the build directory. The [font generator](../tools/fonts/generate.cpp) checks the staged single-face fonts against the manifest and inspects them with FreeType and Blaze. The engine and Library theme look up faces by verified SHA-256 digest. Unknown files use FreeType discovery. The CJK collection has its own face index list.
 
 Desktop builds and the `kindle-native` preset run the generator before compiling the engine adapter. The [native SDK](#native-sdk) shares a single host generator across device builds. CI uses the Linux test build’s table. Local Android release builds can reuse the host generator. Explicit container builds use the Linux SDK for the table in `build/font-metadata/`.
+
+After changing the generator or its link dependencies, run `cmake --build build/desktop-mac --target check-font-tool` or use `build/desktop-linux` on Linux. This builds the standalone generator in a separate directory with `KOBALT_FONT_TOOL_ONLY=ON` and compares its table with the desktop build. Blaze links its image loader in both builds, so the standalone generator needs the EPUB raster decoder even though it only inspects fonts.
 
 After changing fonts or inspection code, run the following checks on Mac. The test compares the table with the verified bundle and compares compiled registration with dynamic discovery.
 
@@ -444,6 +446,10 @@ cmake -DBUILD=build/desktop-mac -P tools/checks/tidy.cmake src/reading/appearanc
 Pass one or more source paths. The script reports files outside the desktop compilation database, engine sources and vendored code as unchecked. It fails if no files qualify. Review warnings against the supported SDKs, including Qt 5.2. The check never edits files. Normal builds do not need clang-tidy.
 
 ## Dependencies and validation
+
+All targets build the AVIF and JPEG XL decoders from pinned source archives. Install Perl on the build host so libaom can generate its headers. On older Kindle and PocketBook SDKs, the AVIF libraries use the compiler's `_Static_assert` when the C headers lack `static_assert`. The decoders need no image plugins on the device.
+
+Kobalt links `libjxl_dec` to avoid building the JPEG XL encoder, which exceeds the ARM instruction range on Kobo. The Qt 5 build also keeps the SDK's unsized `delete` because its C++ runtime has no sized `delete`.
 
 Kobalt builds Blaze, its hard fork of CREngine, from the source in this repository. Its text/image libraries use the versions and patches recorded in `dependencies/`. Android also builds OpenSSL and downloads the pinned BOOX compatibility JAR. These application dependencies are separate from Qt SDK production. A change to a third-party recipe, patch or source pin selects a new dependency set; application and engine source changes reuse that set.
 

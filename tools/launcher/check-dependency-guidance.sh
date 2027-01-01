@@ -49,6 +49,7 @@ export KOBALT_BUILD_BACKEND=container KOBALT_DEPENDENCY_PROBE_LOG="$scratch/prob
 PATH="$scratch/ready" CONTAINER_ENGINE="$scratch/not-installed" /bin/bash \
     "$root/tools/launcher/check-dependencies.sh" mac > "$scratch/output" 2>&1
 grep -q 'Install Docker Desktop' "$scratch/output"
+grep -q 'Desktop/test builds need additional tools:.* perl' "$scratch/output"
 grep -q 'Continuing' "$scratch/output"
 for mode in stopped ready timeout; do
     PATH="$scratch/ready" CONTAINER_ENGINE="$scratch/engine" KOBALT_PROBE_MODE=$mode /bin/bash \
@@ -86,7 +87,7 @@ cp "$root/cmake/kobuild.sh" "$scratch/export/cmake/"
 mkdir -p "$scratch/export/tools/launcher" "$scratch/qt-missing"
 cp "$root/start.sh" "$scratch/export/start.sh"
 cp "$root/tools/launcher/check-dependencies.sh" "$scratch/export/tools/launcher/"
-for tool in bash dirname uname ninja c++ cc git make patch pkg-config zip sh; do
+for tool in bash dirname uname ninja c++ cc git make patch perl pkg-config zip sh; do
     executable=$(command -v "$tool" || true)
     if [[ -n $executable ]]; then ln -s "$executable" "$scratch/qt-missing/$tool"; fi
 done

@@ -154,7 +154,7 @@ endforeach()
 # Search the same prefixes as the desktop project for CMake-discovered tools.
 # Git and tar are invoked directly, so only the executable search path applies.
 set(CMAKE_PREFIX_PATH "${QT}")
-foreach(tool IN ITEMS ar ranlib ld pkg-config patch make zip git tar)
+foreach(tool IN ITEMS ar ranlib ld pkg-config patch make perl zip git tar)
     unset(program)
     if(tool STREQUAL "git" OR tool STREQUAL "tar")
         find_program(program NAMES "${tool}" PATHS ENV PATH NO_DEFAULT_PATH NO_CACHE REQUIRED)

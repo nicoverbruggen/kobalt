@@ -2469,6 +2469,9 @@ LVImageSourceRef LVCreateDummyImageSource( ldomNode * node, int width, int heigh
     return LVImageSourceRef( new LVDummyImageSource( node, width, height ) );
 }
 
+// Blaze: AVIF and JPEG XL share the bounded decoder used by shelf covers.
+#include "../../extensions/epub_image.h"
+
 LVImageSourceRef LVCreateStreamImageSource( LVStreamRef stream, ldomDocument * doc, ldomNode * node, bool assume_valid )
 {
     LVImageSourceRef ref;
@@ -2485,6 +2488,10 @@ LVImageSourceRef LVCreateStreamImageSource( LVStreamRef stream, ldomDocument * d
 
 
     LVImageSource * img = NULL;
+    // Blaze: keep header probing separate from the first request for pixels.
+    if ( kobalt::raster::format(hdr, bytesRead) != kobalt::raster::Format::Other )
+        img = new blaze::EpubImage( node, stream );
+    else
 #if (USE_LIBPNG==1)
     if ( LVPngImageSource::CheckPattern( hdr, (lUInt32)bytesRead ) )
         img = new LVPngImageSource( node, stream );

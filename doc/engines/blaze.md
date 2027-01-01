@@ -79,6 +79,8 @@ The EPUB importer resolves manifest fallback chains before building chapter frag
 
 Blaze uses libwebp for still images and for the first composited frame of an animation. Layout reads the WebP header. A still-image decoder can produce a smaller raster when the drawing destination accepts one. FreeType uses Brotli for WOFF2. The embedded font cache retains reconstructed single-face fonts so other sizes and chapter windows can share them. Font collections use FreeType’s collection handling.
 
+Blaze and the Library share the AVIF and JPEG XL decoders. They read at most 1 MiB to find the image size. Blaze decodes pixels only when it draws the page, cover or image preview. It accepts files up to 32 MiB and images up to 16,777,216 pixels. libavif uses libaom for AV1. libjxl decodes both the raw codestream and the container format. Both decoders use one thread and stop after the first frame.
+
 ## Memory for large books
 
 CREngine keeps the element and layout records of a document in memory up to a limit for each kind of record. When a book needs more, CREngine drops records and reads them back from the parsed-book cache when it needs them. A lookup from the document root and a page draw both visit every spine item of a whole book. In a book over the limit, each one then reads and inflates most of the dropped records again.

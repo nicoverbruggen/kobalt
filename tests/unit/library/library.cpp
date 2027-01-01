@@ -1,3 +1,4 @@
+#include "epub_images.h"
 #include "hosts/android/library_open.h"
 #include "library/arrangement.h"
 #include "library/book_metadata.h"
@@ -612,6 +613,20 @@ int main(int argc, char **argv)
                 "EPUB 3 title or author is wrong");
         require(three.cover.size() == QSize(240, 360),
                 "The cover was not scaled to the stored size");
+        const auto images = kobalt::test::epubImages();
+        for (auto it = images.cbegin(); it != images.cend(); ++it) {
+            auto files = kobalt::test::imageBook(it.key(), it.value(), true);
+            QVector<QPair<QString, QByteArray>> members{ { "mimetype", files.take("mimetype") } };
+            for (auto file = files.cbegin(); file != files.cend(); ++file)
+                members.append({ file.key(), file.value() });
+            QBuffer book;
+            book.setData(zip(members));
+            book.open(QIODevice::ReadOnly);
+            const auto cover = readBookMetadata(book, QSize(8, 12)).cover;
+            require(cover.size() == QSize(8, 8) && cover.pixel(0, 0) == qRgb(255, 0, 0)
+                            && cover.pixel(7, 0) == qRgb(255, 127, 127),
+                    "AVIF or JPEG XL thumbnail lost dimensions, color or transparency");
+        }
         // A sleep screen asks for a cover the size of the screen.
         QBuffer large;
         large.setData(epub("Persuasion", "Jane Austen", true));

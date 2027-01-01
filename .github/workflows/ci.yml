@@ -108,7 +108,7 @@ jobs:
           key: >-
             fonts-v1-${{ runner.os }}-${{ runner.arch }}-${{
               hashFiles('assets/manifest.json', 'assets/fonts/**', 'assets/CMakeLists.txt',
-                'tools/fonts/**', 'src/assets/font*', 'src/engine/blaze/**',
+                'tools/fonts/**', 'src/assets/font*', 'src/engine/blaze/**', 'src/publication/epub_raster.*',
                 'CMakeLists.txt', 'CMakePresets.json', 'cmake/targets/desktop.cmake',
                 'cmake/sdk-image.sh', 'cmake/dependencies.cmake', 'cmake/build-container.sh',
                 'dependencies/**') }}

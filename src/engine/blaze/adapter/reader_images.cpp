@@ -107,9 +107,10 @@ QImage EngineDocument::imageAt(QPoint point, const QString &resource)
     QImage image(source->GetWidth(), source->GetHeight(), QImage::Format_RGB32);
     if (image.isNull())
         return {};
-    // Keep illustrations in their original colours, also in the dark theme.
-    image.fill(Qt::white);
     LVColorDrawBuf buffer(image.width(), image.height(), image.bits(), 32);
+    // Blaze stores transparency in the high byte. Qt's white (0xffffffff)
+    // would leave translucent pixels unblended when we restore opacity below.
+    buffer.Clear(0x00ffffff);
     buffer.setSmoothScalingImages(true);
     const auto draw = [&] { buffer.Draw(source, 0, 0, image.width(), image.height(), false); };
     if (source_ && source_->resources) {

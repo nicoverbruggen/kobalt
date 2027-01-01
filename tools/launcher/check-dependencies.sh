@@ -6,15 +6,15 @@ host=$1
 setup() {
     if [[ $host == mac ]]; then
         echo '  Install the native compiler: xcode-select --install'
-        echo '  With Homebrew installed: brew install cmake ninja pkg-config make'
+        echo '  With Homebrew installed: brew install cmake ninja pkg-config make perl'
     else
         if [[ -r /etc/os-release ]]; then . /etc/os-release; fi
         case "${ID:-} ${ID_LIKE:-}" in
-            *arch*|*cachyos*) echo '  sudo pacman -S --needed base-devel cmake ninja pkgconf git zip libpng zlib' ;;
+            *arch*|*cachyos*) echo '  sudo pacman -S --needed base-devel cmake ninja pkgconf perl git zip libpng zlib' ;;
             *debian*|*ubuntu*) echo '  sudo apt-get update'
-                echo '  sudo apt-get install build-essential cmake ninja-build pkg-config make patch git zip libpng-dev zlib1g-dev' ;;
-            *fedora*|*rhel*) echo '  sudo dnf install gcc-c++ cmake ninja-build pkgconf-pkg-config make patch git zip libpng-devel zlib-devel' ;;
-            *) echo '  Install CMake >= 3.22, Ninja, a C/C++ compiler, make, patch, pkg-config, Git and zip through your package manager.'
+                echo '  sudo apt-get install build-essential cmake ninja-build pkg-config make patch perl git zip libpng-dev zlib1g-dev' ;;
+            *fedora*|*rhel*) echo '  sudo dnf install gcc-c++ cmake ninja-build pkgconf-pkg-config make patch perl git zip libpng-devel zlib-devel' ;;
+            *) echo '  Install CMake >= 3.22, Ninja, a C/C++ compiler, make, patch, Perl, pkg-config, Git and zip through your package manager.'
                 echo '  Desktop builds also need libpng and zlib development headers.' ;;
         esac
     fi
@@ -48,7 +48,7 @@ if [[ -z ${CXX:-} ]] && ! command -v c++ >/dev/null 2>&1 && ! command -v clang++
 fi
 echo 'Launcher: CMake, Ninja and a native compiler are available. Checking Qt during configuration.'
 missing=''
-for tool in cc git make patch pkg-config zip; do
+for tool in cc git make patch perl pkg-config zip; do
     if ! command -v "$tool" > /dev/null 2>&1; then missing="$missing $tool"; fi
 done
 if [[ -n $missing ]]; then

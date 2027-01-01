@@ -1,9 +1,11 @@
 #include "book_metadata.h"
+#include "publication/epub_raster.h"
 #include "publication/publication.h"
 #include "publication/zip_resource.h"
 #include <QBuffer>
 #include <QDir>
 #include <QImageReader>
+#include <QPainter>
 #include <QUrl>
 #include <QXmlStreamReader>
 
@@ -147,6 +149,28 @@ Package readPackage(const QByteArray &bytes)
 
 QImage decodeCover(const QByteArray &bytes, QSize maxCover)
 {
+    const auto *data = reinterpret_cast<const uint8_t *>(bytes.constData());
+    if (raster::format(data, bytes.size()) != raster::Format::Other) {
+        raster::Size size;
+        if (raster::probe(data, bytes.size(), size) != raster::Status::Ready || size.width > 8192
+            || size.height > 8192)
+            return {};
+        QImage image(int(size.width), int(size.height), QImage::Format_RGBA8888);
+        if (image.isNull() || !raster::decode(data, bytes.size(), size, image.bits()))
+            return {};
+        auto target = image.size();
+        if (target.width() > maxCover.width() || target.height() > maxCover.height())
+            target.scale(maxCover, Qt::KeepAspectRatio);
+        QImage result(target, QImage::Format_RGB32);
+        if (result.isNull())
+            return {};
+        result.fill(Qt::white);
+        QPainter painter(&result);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.drawImage(result.rect(), image);
+        painter.end();
+        return result;
+    }
     QBuffer buffer;
     buffer.setData(bytes);
     buffer.open(QIODevice::ReadOnly);

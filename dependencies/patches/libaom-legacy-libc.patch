@@ -1,0 +1,7 @@
+--- a/aom_util/aom_thread.c
++++ b/aom_util/aom_thread.c
+@@ -46,3 +46,3 @@
+   AVxWorker *const worker = (AVxWorker *)ptr;
+-#ifdef HAVE_PTHREAD_SETNAME_NP
++#if HAVE_PTHREAD_SETNAME_NP
+ #ifdef __APPLE__

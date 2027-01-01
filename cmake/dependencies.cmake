@@ -13,6 +13,7 @@ set(kobalt_freetype_libraries
 
 # Keep static archives in link order between the engine and the system libraries.
 set(kobalt_engine_archives
+    kobalt_epub_raster
     "${prefix}/lib/libharfbuzz.a" "${prefix}/lib/libxxhash.a" "${prefix}/lib/libutf8proc.a"
     "${prefix}/lib/libjpeg.a" "${prefix}/lib/liblunasvg.a" ${kobalt_freetype_libraries}
     "${prefix}/lib/libwebpdemux.a" "${prefix}/lib/libwebpdecoder.a"
@@ -20,9 +21,11 @@ set(kobalt_engine_archives
     "${prefix}/lib/libmd4c-html.a" "${prefix}/lib/libmd4c.a")
 
 function(kobalt_add_native_engine)
-    add_library(kobalt-blaze INTERFACE)
-    target_link_libraries(kobalt-blaze INTERFACE
-        "${CRENGINE_BUILD}/libcrengine.a" ${kobalt_engine_archives} z)
+    # GNU ld needs the raster decoder after the engine, even when publication
+    # also links it. Give CMake the archive's dependency, not just its path.
+    add_library(kobalt-blaze STATIC IMPORTED)
+    set_target_properties(kobalt-blaze PROPERTIES IMPORTED_LOCATION "${CRENGINE_BUILD}/libcrengine.a")
+    target_link_libraries(kobalt-blaze INTERFACE ${kobalt_engine_archives} z)
     # The engine and Qt must keep separate FreeType glyph implementations.
     if(APPLE)
         target_link_options(kobalt-blaze INTERFACE "LINKER:-force_load,${KOBALT_TEST_DEPENDENCIES}/lib/libfreetype.a")
@@ -75,7 +78,7 @@ function(kobalt_add_core_modules qt)
     # Link these archives before the host's Qt libraries. Otherwise CMake
     # can move Network and Sql after their consumers and change load order.
     set(kobalt_modules ${compiled} kobalt_model PARENT_SCOPE)
-    set(kobalt_compiled_modules ${compiled} kobalt_app kobalt_ui PARENT_SCOPE)
+    set(kobalt_compiled_modules ${compiled} kobalt_app kobalt_ui kobalt_epub_raster PARENT_SCOPE)
     # Include the same objects in the host and the Kobo test archive.
     set(kobalt_widget_objects $<TARGET_OBJECTS:kobalt_app> $<TARGET_OBJECTS:kobalt_ui> PARENT_SCOPE)
     # Device builds use quoted includes to avoid shadowing SDK headers.

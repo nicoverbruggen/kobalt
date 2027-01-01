@@ -21,6 +21,13 @@ ImageHeader inspectImageHeader(const QByteArray &data)
     const auto *bytes = reinterpret_cast<const uchar *>(data.data());
     if (data.size() < 8)
         return {};
+    if (raster::format(bytes, data.size()) != raster::Format::Other) {
+        raster::Size size;
+        const auto status = raster::probe(bytes, data.size(), size);
+        if (status == raster::Status::More)
+            return {};
+        return dimensions(size.width, size.height);
+    }
     if (std::memcmp(bytes, "\x89PNG\r\n\x1a\n", 8) == 0) {
         if (data.size() < 33)
             return {};
@@ -86,7 +93,8 @@ bool imageFileName(const QString &name)
 {
     const auto suffix = name.mid(name.lastIndexOf('.') + 1).toLower();
     return suffix == "png" || suffix == "jpg" || suffix == "jpeg" || suffix == "gif"
-            || suffix == "svg" || suffix == "webp";
+            || suffix == "svg" || suffix == "webp" || suffix == "avif" || suffix == "avifs"
+            || suffix == "jxl";
 }
 
 QByteArray imagePlaceholder(QSize original, const QString &systemFont)

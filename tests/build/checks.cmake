@@ -2,6 +2,19 @@ add_test(NAME build.nativeParity COMMAND "${CMAKE_COMMAND}"
     "-DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/native-parity-test"
     -P "${KOBALT_ROOT}/tests/build/test-native-parity.cmake")
 set_tests_properties(build.nativeParity PROPERTIES LABELS "fast;build" TIMEOUT 30)
+
+# The device build needs a generator that links without the reader modules.
+# Keep this opt-in because it builds a second copy of Blaze.
+set(font_tool_build "${CMAKE_BINARY_DIR}/font-tool-check")
+add_custom_target(check-font-tool
+    COMMAND "${CMAKE_COMMAND}" --preset "${KOBALT_DESKTOP_PLATFORM}" -B "${font_tool_build}"
+        -DBUILD_TESTING=OFF -DKOBALT_FONT_TOOL_ONLY=ON "-DQt6_DIR=${Qt6_DIR}"
+        "-DKOBALT_DEPENDENCY_CACHE=${KOBALT_DEPENDENCY_CACHE}" "-DKOBALT_DEPENDENCY_JOBS=${KOBALT_DEPENDENCY_JOBS}"
+        "-DKOBALT_SOURCE_ARCHIVES=${KOBALT_SOURCE_ARCHIVES}" "-DKOBALT_SDK_ID=${KOBALT_SDK_ID}"
+    COMMAND "${CMAKE_COMMAND}" --build "${font_tool_build}" --target kobalt-font-metadata --parallel "${KOBALT_DEPENDENCY_JOBS}"
+    COMMAND "${CMAKE_COMMAND}" -E compare_files "${font_tool_build}/bundled_font_data.inc" "${CMAKE_BINARY_DIR}/bundled_font_data.inc"
+    DEPENDS kobalt-font-metadata WORKING_DIRECTORY "${KOBALT_ROOT}" USES_TERMINAL VERBATIM)
+
 add_test(NAME build.koboSyntaxTargets COMMAND "${CMAKE_COMMAND}"
     "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}"
     -P "${KOBALT_ROOT}/tests/build/test-kobo-syntax-targets.cmake")

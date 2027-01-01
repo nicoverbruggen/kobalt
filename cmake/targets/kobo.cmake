@@ -204,6 +204,7 @@ endif()
 target_link_options(kobalt PRIVATE -Wl,--no-undefined)
 target_link_options(kobalt PRIVATE
     "LINKER:--whole-archive,${prefix}/lib/libfreetype.a,--no-whole-archive"
+    "LINKER:--exclude-libs,libavif.a:libaom.a:libjxl_dec.a:libjxl_cms.a:libhwy.a"
     "LINKER:--exclude-libs,libharfbuzz.a:libjpeg.a:libwebpdecoder.a:libwebpdemux.a:libbrotlidec.a:libbrotlicommon.a:liblunasvg.a:libutf8proc.a:libfribidi.a:libunibreak.a:libfreetype.a:libmd4c-html.a:libmd4c.a")
 
 set(qrc "<RCC><qresource prefix=\"/kobalt\">")

@@ -1,5 +1,6 @@
 #include "check.h"
 #include "engine_fixtures.h"
+#include "epub_images.h"
 #include "reader_inputs.h"
 #include "reading/opening_job.h"
 #include "engine/blaze/adapter/column_view.h"
@@ -10,6 +11,7 @@
 #include "publication/xhtml_scan.h"
 #include "support/diagnostics.h"
 #include <QTemporaryDir>
+#include "koblaze.h"
 #include "lvimg.h"
 #include "lvxml.h"
 #include "lvtinydom.h"
@@ -1722,6 +1724,96 @@ void checkSvgAlpha()
     require(!source.isNull() && source->Decode(&pixels) && pixels.rows == 1, "Missing SVG pixels");
 }
 
+// Check still and animated AVIF and JPEG XL images through layout and raster decoding.
+void checkEpubImages()
+{
+    const auto images = test::epubImages();
+    auto largeAvif = images.value("art.avif");
+    const auto dimensions = largeAvif.indexOf("ispe");
+    require(dimensions > 0, "Missing AVIF dimensions");
+    largeAvif.replace(dimensions + 8, 8, QByteArray::fromHex("0000100100001000"));
+    // Two 16 x 16 frames on a 4097 x 4096 canvas. The pixel budget applies
+    // to the entire canvas even when the first frame covers only a corner.
+    const auto largeJxl = QByteArray::fromBase64(
+            "AAAADEpYTCANCocKAAAAFGZ0eXBqeGwgAAAAAGp4bCAAAABCanhscAAAAAD/Cvp/CAAKmgDAmgiAAAAABBAAkgEA"
+            "eABLGIsVANSIF4OkC4gA0Eng3eLfT0F0xZWQ+YdApwMAAAA7anhscIAAAAEIgAAAAAQQAJIFAIgASxiLFQAcEC/G"
+            "eJG8C4gAoEZcAKBA5I8BIOwfJwzR+hCnAA==");
+    require(inspectImageHeader(largeAvif).action == ImageHeader::Replace
+                    && inspectImageHeader(largeJxl).action == ImageHeader::Replace,
+            "The image header exceeded the pixel budget");
+    for (auto it = images.cbegin(); it != images.cend(); ++it) {
+        auto bytes = it.value();
+        const auto header = inspectImageHeader(bytes);
+        require(header.action == ImageHeader::Keep && header.size == QSize(16, 16)
+                        && imageFileName(it.key().toUpper()),
+                "Missing AVIF or JPEG XL layout dimensions");
+        require(inspectImageHeader(bytes.left(8)).action == ImageHeader::More
+                        || inspectImageHeader(bytes.left(8)).size == header.size,
+                "A short image header bypassed deferred loading");
+        auto source =
+                LVCreateStreamImageSource(LVCreateMemoryStream(bytes.data(), bytes.size(), false));
+
+        struct Pixels : LVImageDecoderCallback
+        {
+            int rows = 0;
+
+            void OnStartDecode(LVImageSource *) override { }
+
+            bool OnLineDecoded(LVImageSource *, int, lUInt32 *row) override
+            {
+                require(row[0] == 0x00ff0000 && row[15] == 0x7fff0000,
+                        "Expected a red first frame with straight, inverted alpha");
+                ++rows;
+                return true;
+            }
+
+            void OnEndDecode(LVImageSource *, bool errors) override
+            {
+                require(!errors, "Image decode failed");
+            }
+        } pixels;
+
+        require(!source.isNull() && source->GetWidth() == 16 && source->GetHeight() == 16
+                        && source->Decode(&pixels) && pixels.rows == 16,
+                "Missing AVIF or JPEG XL rows");
+        bool stopped = false;
+        koblazeSetCancelCheck([](void *) { return true; }, nullptr);
+        try {
+            source->Decode(&pixels);
+        } catch (const KoblazeRenderCancelled &) {
+            stopped = true;
+        }
+        koblazeSetCancelCheck(nullptr, nullptr);
+        require(stopped && pixels.rows == 16, "Cancelled image still emitted rows");
+        if (it.key().startsWith("art.")) {
+            auto truncated = bytes.chopped(2);
+            auto broken = LVCreateStreamImageSource(
+                    LVCreateMemoryStream(truncated.data(), truncated.size(), false));
+            require(!broken.isNull() && broken->GetWidth() == 16 && !broken->Decode(&pixels),
+                    "Layout needs only the header, drawing needs complete pixels");
+        }
+
+        EngineDocument model(test::readerFonts());
+        openPublication(model, test::imageBook(it.key(), bytes, true));
+        const auto page = model.image(0);
+        bool red = false;
+        for (int y = 0; y < page.height() && !red; ++y)
+            for (int x = 0; x < page.width() && !red; ++x) {
+                const auto pixel = page.pixel(x, y);
+                red = qRed(pixel) > 200 && qGreen(pixel) < 30 && qBlue(pixel) < 30;
+            }
+        require(red, "Missing AVIF or JPEG XL illustration on page");
+        const auto blended = [&](const QImage &image) {
+            return image.size() == header.size && image.pixel(2, 2) == qRgb(255, 0, 0)
+                    && qGreen(image.pixel(14, 2)) >= 126 && qGreen(image.pixel(14, 2)) <= 128;
+        };
+        require(blended(model.imageAt({}, it.key())),
+                "The image viewer lost the original size, color or alpha");
+        require(blended(model.coverImage(header.size)),
+                "The book cover lost the original size, color or alpha");
+    }
+}
+
 void checkCodecs()
 {
     checkSvgAlpha();
@@ -1933,6 +2025,7 @@ int main(int argc, char **argv)
     checkSavedMainTextBoundaries();
     checkBoxedMainTextBoundaries();
     checkRecoveryDiagnostics();
+    checkEpubImages();
     checkUnresolvedSpineFallbacks();
     checkNcxPageListWithNavContents();
     checkNavigation(false);

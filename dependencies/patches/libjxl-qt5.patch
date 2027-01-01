@@ -1,0 +1,8 @@
+--- a/lib/CMakeLists.txt
++++ b/lib/CMakeLists.txt
+@@ -118,4 +118,4 @@
+   else()  # WIN32
+     list(APPEND JPEGXL_INTERNAL_FLAGS
+-      -fsized-deallocation
++      # Keep the Kobo SDK's unsized delete. Its libstdc++ 4.9 has no sized delete.
+       -fno-exceptions

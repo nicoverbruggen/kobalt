@@ -77,6 +77,8 @@ endif()
 add_subdirectory("${KOBALT_ROOT}/assets" "${CMAKE_CURRENT_BINARY_DIR}/assets")
 kobalt_add_native_engine()
 if(KOBALT_FONT_TOOL_ONLY)
+    # Blaze links its image loader even in the standalone font generator.
+    include("${KOBALT_ROOT}/src/publication/epub_raster.cmake")
     return()
 endif()
 string(REGEX REPLACE "^v([0-9]+\\.[0-9]+(\\.[0-9]+)?).*$" "\\1" KOBALT_BUNDLE_VERSION "${KOBALT_VERSION}")

@@ -73,6 +73,31 @@
     "sha256": "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564",
     "directory": "libwebp-1.6.0"
   },
+  "libavif": {
+    "url": "https://codeload.github.com/AOMediaCodec/libavif/tar.gz/refs/tags/v1.4.2",
+    "sha256": "2b645287340ba5a631d268b551dc2d72bd73ac33335962dd36dcdb6d8366921d",
+    "directory": "libavif-1.4.2"
+  },
+  "libaom": {
+    "url": "https://storage.googleapis.com/aom-releases/libaom-3.15.3.tar.gz",
+    "sha256": "12c01dc731ed7b5a999e28120b45bf58a002ba3435a4ba2cfbc1e084a27c9c04",
+    "directory": "libaom-3.15.3"
+  },
+  "libjxl": {
+    "url": "https://codeload.github.com/libjxl/libjxl/tar.gz/refs/tags/v0.13.0",
+    "sha256": "24d18c9af2d1f5a17730b3f8d3f70a5c16e5ac303f5d9d5fe9dc00cf7ca82af2",
+    "directory": "libjxl-0.13.0"
+  },
+  "highway": {
+    "url": "https://codeload.github.com/google/highway/tar.gz/457c891775a7397bdb0376bb1031e6e027af1c48",
+    "sha256": "5124b0501c98d9930dbb065bfa1a5bbbd59ce0f12facb7e1e33aaef01a5f1f1a",
+    "directory": "highway-457c891775a7397bdb0376bb1031e6e027af1c48"
+  },
+  "skcms": {
+    "url": "https://codeload.github.com/google/skcms/tar.gz/96d9171c94b937a1b5f0293de7309ac16311b722",
+    "sha256": "9bb4b5bba0b7c04f6c2bce9ff713d61e23c9a20c4945161ae16290498ad74627",
+    "directory": "skcms-96d9171c94b937a1b5f0293de7309ac16311b722"
+  },
   "brotli": {
     "url": "https://codeload.github.com/google/brotli/tar.gz/refs/tags/v1.2.0",
     "sha256": "816c96e8e8f193b40151dad7e8ff37b1221d019dbcb9c35cd3fadbfe6477dfec",

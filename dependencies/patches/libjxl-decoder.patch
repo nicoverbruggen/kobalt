@@ -1,0 +1,20 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -511,2 +511,2 @@
+-# Binary tools
+-add_subdirectory(tools)
++# The tools directory builds encoder helpers even with JPEGXL_ENABLE_TOOLS off.
++add_subdirectory(tools EXCLUDE_FROM_ALL)
+--- a/lib/jxl.cmake
++++ b/lib/jxl.cmake
+@@ -271,4 +271,3 @@
+-# Only install libjxl public library. The libjxl_dec is not installed since it
+-# contains symbols also in libjxl which would conflict if programs try to use
+-# both.
+-install(TARGETS jxl
++# Build and install only the public decoder and its dependencies.
++set_target_properties(jxl jxl-internal jxl_enc-obj PROPERTIES EXCLUDE_FROM_ALL TRUE)
++install(TARGETS jxl_dec
+@@ -296,1 +295,1 @@
+-set(JPEGXL_LIBRARY_MAIN jxl)
++set(JPEGXL_LIBRARY_MAIN jxl_dec)

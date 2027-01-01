@@ -1734,8 +1734,8 @@ QImage EngineDocument::coverImage(QSize maximumSize, const QString &preferredPat
         if (image.isNull()) {
             return {};
         }
-        image.fill(Qt::white);
         PageDrawBuffer buffer(image, false, true, false);
+        buffer.Clear(0x00ffffff); // Opaque white in Blaze's inverted alpha format.
         buffer.Draw(cover, 0, 0, size.width(), size.height(), false);
         // CREngine leaves the high byte unused; Qt RGB32 requires opaque pixels.
         const int width = image.width(), height = image.height();

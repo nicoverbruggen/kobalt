@@ -145,7 +145,14 @@ if(KOBALT_KINDLE)
 endif()
 
 kobalt_source(freetype PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/patches/freetype-woff2-size.patch")
-foreach(name brotli libwebp harfbuzz fribidi utf8proc libjpeg-turbo xxhash libunibreak md4c koreader-base)
+kobalt_source(libaom PATCHES "${CMAKE_CURRENT_SOURCE_DIR}/patches/libaom-legacy-libc.patch")
+set(jxl_patches "${CMAKE_CURRENT_SOURCE_DIR}/patches/libjxl-decoder.patch")
+if(KOBALT_QT_MAJOR EQUAL 5)
+    list(APPEND jxl_patches "${CMAKE_CURRENT_SOURCE_DIR}/patches/libjxl-qt5.patch")
+endif()
+kobalt_source(libjxl PATCHES ${jxl_patches})
+foreach(name brotli libwebp libavif highway skcms
+        harfbuzz fribidi utf8proc libjpeg-turbo xxhash libunibreak md4c koreader-base)
     kobalt_source(${name})
 endforeach()
 set(svg_patches "${koreader-base_source}/thirdparty/lunasvg")
@@ -170,6 +177,32 @@ else()
 endif()
 file(CONFIGURE OUTPUT "${prefix}/lib/pkgconfig/zlib.pc" CONTENT "Name: zlib\nDescription: SDK zlib\nVersion: 1\nLibs: -lz\n" @ONLY)
 kobalt_library(brotli ARCHIVE libbrotlidec.a OPTIONS -DBROTLI_BUILD_TOOLS=OFF)
+# Older Kindle and PocketBook headers omit the C11 alias. Keep the checks in both decoders.
+include(CheckCSourceCompiles)
+check_c_source_compiles("#include <assert.h>
+    static_assert(1, \"\");
+    int main(void) { return 0; }" KOBALT_HAVE_STATIC_ASSERT)
+if(NOT KOBALT_HAVE_STATIC_ASSERT)
+    set(avif_c_flags "-DCMAKE_C_FLAGS=${CMAKE_C_FLAGS} -Dstatic_assert=_Static_assert")
+endif()
+# Use the portable AV1 decoder. The x86 assembler is optional on build hosts.
+kobalt_library(libaom ARCHIVE libaom.a OPTIONS ${avif_c_flags} -DAOM_TARGET_CPU=generic -DCONFIG_AV1_ENCODER=0
+    -DCONFIG_AV1_HIGHBITDEPTH=1 -DENABLE_TESTS=OFF -DENABLE_DOCS=OFF -DENABLE_TOOLS=OFF
+    -DENABLE_EXAMPLES=OFF -DCONFIG_RUNTIME_CPU_DETECT=0 -DCONFIG_PIC=1 -DCONFIG_SIZE_LIMIT=1
+    -DDECODE_HEIGHT_LIMIT=32768 -DDECODE_WIDTH_LIMIT=32768)
+kobalt_library(libavif ARCHIVE libavif.a DEPENDS dep-libaom OPTIONS ${avif_c_flags} -DAVIF_LIBYUV=OFF
+    -DAVIF_CODEC_AOM=SYSTEM -DAVIF_CODEC_AOM_ENCODE=OFF -DAVIF_CODEC_AOM_DECODE=ON
+    -DAVIF_BUILD_APPS=OFF -DAVIF_BUILD_TESTS=OFF)
+# libjxl's release archive omits its submodules. Use the pins in its deps.sh.
+file(COPY "${highway_source}/" DESTINATION "${libjxl_source}/third_party/highway")
+file(COPY "${skcms_source}/" DESTINATION "${libjxl_source}/third_party/skcms")
+# The reader only decodes images. The unused encoder exceeds ARM's literal range on Kobo.
+kobalt_library(libjxl ARCHIVE libjxl_dec.a DEPENDS dep-brotli OPTIONS -DJPEGXL_ENABLE_TOOLS=OFF
+    -DJPEGXL_ENABLE_DOXYGEN=OFF -DJPEGXL_ENABLE_MANPAGES=OFF -DJPEGXL_ENABLE_BENCHMARK=OFF
+    -DJPEGXL_ENABLE_EXAMPLES=OFF -DJPEGXL_ENABLE_JNI=OFF -DJPEGXL_ENABLE_SJPEG=OFF
+    -DJPEGXL_ENABLE_OPENEXR=OFF -DJPEGXL_ENABLE_TCMALLOC=OFF -DJPEGXL_ENABLE_SKCMS=ON
+    -DJPEGXL_FORCE_SYSTEM_BROTLI=ON -DJPEGXL_ENABLE_TRANSCODE_JPEG=OFF -DJPEGXL_ENABLE_BOXES=OFF
+    -DBUILD_TESTING=OFF -DCMAKE_DISABLE_FIND_PACKAGE_PNG=ON -DCMAKE_DISABLE_FIND_PACKAGE_JPEG=ON)
 kobalt_library(libwebp ARCHIVE libwebpdecoder.a OPTIONS -DWEBP_BUILD_ANIM_UTILS=OFF
     -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF -DWEBP_BUILD_GIF2WEBP=OFF
     -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF -DWEBP_BUILD_WEBPINFO=OFF

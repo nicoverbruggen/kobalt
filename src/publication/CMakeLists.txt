@@ -1,3 +1,5 @@
+include(epub_raster.cmake)
+
 add_library(kobalt_publication STATIC
     book_provider.cpp
     image_policy.cpp
@@ -13,5 +15,5 @@ add_library(kobalt_publication STATIC
 set_target_properties(kobalt_publication PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(kobalt_publication
     PUBLIC ${qt_gui} ${qt}::Network kobalt_model kobalt_platform kobalt_support
-    PRIVATE "${prefix}/lib/libwebpdecoder.a" ${kobalt_freetype_libraries} ${kobalt_zlib})
+    PRIVATE kobalt_epub_raster "${prefix}/lib/libwebpdecoder.a" ${kobalt_freetype_libraries} ${kobalt_zlib})
 target_include_directories(kobalt_publication SYSTEM PRIVATE "${prefix}/include" "${prefix}/include/freetype2")

@@ -60,12 +60,54 @@ int offset(kobalt::EngineDocument &model)
             "Continuation lines have different indentation");
     return rectangles[0].left() - rectangles[1].left();
 }
+
+void wrapperIndent(const QSize &size, bool readingDefault)
+{
+    const auto data = kobalt::test::epub(
+            { { "chapter.xhtml",
+                "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>"
+                "body{text-align:left}.outer{text-indent:2em}.reset{text-indent:0}"
+                "</style></head><body><p style='text-indent:0'>Baseline</p>"
+                "<p style='text-indent:1.2em'>Reference</p>"
+                "<div style='text-indent:0em'><div><p>Standalone</p></div></div>"
+                "<p>Ordinary</p><div class='outer'><p>Inherited</p>"
+                "<div class='reset'><div><p>Nested</p></div>"
+                "<p style='text-indent:1em'>Direct</p></div></div></body></html>" } },
+            { "Wrapper indentation" });
+    kobalt::EngineDocument model(kobalt::test::readerFonts());
+    // Kobalt uses html5.css. Also exercise the optional paragraph rule from Blaze's epub.css.
+    if (readingDefault)
+        model.setUserStyleSheet("p { text-indent:1.2em; -cr-hint:default-text-indent; }");
+    QString error;
+    const auto settings = kobalt::qt::object(
+            { { "font_pixels", 50 }, { "paragraph_indent", -1 }, { "text_alignment", "left" } });
+    require(model.openResources(kobalt::test::memoryResources(data),
+                                kobalt::test::resourceSizes(data), size, settings, &error),
+            qPrintable(error));
+    const auto left = [&](const QString &word) {
+        const auto hits = model.searchPage(word, 0).hits;
+        require(hits.size() == 1, qPrintable("Missing or repeated word: " + word));
+        const auto rects = model.rangeRects(hits.first().start, hits.first().end);
+        require(!rects.isEmpty(), qPrintable("Missing bounds for " + word));
+        return rects.first().left();
+    };
+    const int baseline = left("Baseline");
+    require(left("Reference") > baseline, "The 1.2em reference must be indented");
+    require(left("Ordinary") == (readingDefault ? left("Reference") : baseline),
+            "Unstyled paragraph lost the reader default");
+    require(left("Inherited") == baseline + 100, "Outer 2em indent did not inherit");
+    require(left("Direct") == baseline + 50, "Wrapper replaced a direct paragraph indent");
+    require(left("Nested") == baseline, "Zero wrapper did not reset the outer indent");
+    require(left("Standalone") == baseline, "Reader default replaced a zero wrapper indent");
+}
 } // namespace
 
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     const QSize size(1072, 1800);
+    wrapperIndent(size, false);
+    wrapperIndent(size, true);
     const int originalPpi = kobalt::readingPpi.load();
     QString error;
     for (int ppi : { 212, 300 }) {

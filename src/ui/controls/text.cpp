@@ -224,9 +224,11 @@ QVector<QPair<int, int>> lineRanges(const QVector<QPair<int, int>> &ranges, int 
     return result;
 }
 
+enum class BreakDirection { KeepBlock, StartParagraph };
+
 QVector<ExcerptLine>
 privateExcerptLines(const QTextDocument &document, const QFont &font, int width,
-                    int maximumLines = 0, bool *overflow = nullptr,
+                    BreakDirection breakDirection, int maximumLines = 0, bool *overflow = nullptr,
                     qreal maximumHeight = std::numeric_limits<qreal>::infinity())
 {
     if (overflow)
@@ -259,15 +261,17 @@ privateExcerptLines(const QTextDocument &document, const QFont &font, int width,
         int start = 0;
         int separator = -1;
         int limit = -1;
-        auto direction = Qt::LeftToRight;
+        auto direction = text.isRightToLeft() ? Qt::RightToLeft : Qt::LeftToRight;
         do {
-            // An authored break starts a new paragraph. Soft wraps keep
-            // the direction used to measure the paragraph's first line.
+            // Plain notes treat authored breaks as paragraph boundaries.
+            // Rich excerpts retain the block direction across <br>.
             if (start > limit) {
                 separator = text.indexOf(QChar::LineSeparator, start);
                 limit = separator < 0 ? text.size() : separator;
-                direction = text.mid(start, limit - start).isRightToLeft() ? Qt::RightToLeft
-                                                                           : Qt::LeftToRight;
+                if (breakDirection == BreakDirection::StartParagraph) {
+                    direction = text.mid(start, limit - start).isRightToLeft() ? Qt::RightToLeft
+                                                                               : Qt::LeftToRight;
+                }
             }
             int end = fittingTextEnd(
                     ends, start, limit, qMax(1, width),
@@ -358,7 +362,8 @@ WrappedLines wrappedInterfaceLines(const QString &text, const QFont &font, int w
     document.setDocumentMargin(0);
     document.setHtml(interfaceHtml(text));
     WrappedLines result;
-    result.lines = privateExcerptLines(document, font, width, maximumLines, &result.overflow);
+    result.lines = privateExcerptLines(document, font, width, BreakDirection::StartParagraph,
+                                       maximumLines, &result.overflow);
     if (!key.isEmpty())
         cache.insert(key, new WrappedLines(result));
     return result;
@@ -541,7 +546,8 @@ namespace {
 qreal excerptHeight(QTextDocument &document, const QFont &font, int width, qreal maximum)
 {
     if (privateExcerptNeeded(document, font)) {
-        const auto lines = privateExcerptLines(document, font, width, 0, nullptr, maximum);
+        const auto lines = privateExcerptLines(document, font, width, BreakDirection::KeepBlock, 0,
+                                               nullptr, maximum);
         return lines.isEmpty() ? 0 : lines.last().top + lines.last().height;
     }
     if (document.textWidth() != width)
@@ -669,7 +675,8 @@ void paintWholeLines(QLabel *label)
     document.setDocumentMargin(0);
     document.setHtml(label->text());
     if (privateExcerptNeeded(document, label->font())) {
-        const auto lines = privateExcerptLines(document, label->font(), label->width());
+        const auto lines = privateExcerptLines(document, label->font(), label->width(),
+                                               BreakDirection::KeepBlock);
         qreal bottom = 0;
         for (const auto &line : lines) {
             if (line.top + line.height <= label->height()) {

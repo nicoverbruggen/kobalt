@@ -762,7 +762,9 @@ Blaze also records [landmarks](crengine/src/epubfmt.cpp) separately, so a reader
 
 **Summary:** user agent styles can set a paragraph indent and a page break rule that the book's own styles override.
 
-`default-text-indent` sets an indent for unstyled prose that gives way to an indent the book sets on an ancestor. `-cr-avoid-normal-block` asks the page splitter to avoid breaks inside plain blocks as a reader default. The `hr` border width scales with the screen DPI.
+`default-text-indent` sets an indent for unstyled prose that gives way to an indent the book sets on an ancestor. The [indentation test](../../../tests/unit/engine/indentation.cpp) reproduced a paragraph taking an outer 2em indent through a wrapper with `text-indent: 0` when the default rule from `epub.css` was active. Blaze skips the root style's zero in screen pixels and respects a CSS zero on the wrapper. Kobalt's standard `html5.css` leaves paragraphs flush left by default.
+
+`-cr-avoid-normal-block` asks the page splitter to avoid breaks inside plain blocks as a reader default. The `hr` border width scales with the screen DPI.
 
 **Code:** `DEFAULT_TEXT_INDENT` and `avoid_normal_block` in [cssdef.h](crengine/include/cssdef.h), [lvstsheet.cpp](crengine/src/lvstsheet.cpp) and [lvrend.cpp](crengine/src/lvrend.cpp).
 

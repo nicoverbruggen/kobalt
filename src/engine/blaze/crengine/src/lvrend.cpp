@@ -4285,13 +4285,13 @@ void renderFinalBlock( ldomNode * enode, LFormattedText * txform, RenderRectAcce
             // below, and get rid of it in AddSourceLine())
             css_length_t paragraph_text_indent = style->text_indent;
             if ( rm == erm_final && STYLE_HAS_CR_HINT(style, DEFAULT_TEXT_INDENT) ) {
-                // Blaze: A reading default is not authored document geometry. Keep it
-                // for unstyled prose, but let an authored non-initial value on
-                // a containing block inherit into this paragraph.
+                // Blaze: The root style starts at zero screen pixels. A CSS zero
+                // retains its unit (unitless 0 parses as px) on the declaring
+                // ancestor, even if a descendant inherits 0em as zero screen pixels.
                 for ( ldomNode * ancestor = enode->getParentNode(); ancestor;
                         ancestor = ancestor->getParentNode() ) {
                     css_length_t inherited_indent = ancestor->getStyle()->text_indent;
-                    if ( inherited_indent.value != 0 ) {
+                    if ( inherited_indent.value != 0 || inherited_indent.type != css_val_screen_px ) {
                         paragraph_text_indent = inherited_indent;
                         break;
                     }

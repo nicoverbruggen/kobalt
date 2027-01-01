@@ -22,6 +22,7 @@ private slots:
     void settingsChoicePopupDismissal();
     void pageSwipes_data();
     void pageSwipes();
+    void tapHeaderFooter();
     void menuGesture_data();
     void menuGesture();
     void tapZonesLayout();

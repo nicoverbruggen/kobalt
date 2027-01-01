@@ -59,7 +59,7 @@ Saving a highlight immediately before sleep finishes the accepted save before ha
 
 - Bookmark is the default. While charging or fully charged, it shows the battery percentage and icon above the status label. The status label, reading progress and remaining time stay in place as the battery row appears or disappears.
 - Bookmark, Card and Cover use Kobo's full-screen cached cover if available, then the cover embedded in the book. On Tolino, these designs try the embedded cover first because the cached image can show the title page. The image fits without cropping and empty space is black. If no cover is usable, Kobalt uses the reading page.
-- Reading page dims the current page. An unavailable or changing page uses Kobo's sleep screen. Menus and dialogs are omitted and clock slots show a lock icon.
+- Reading page dims the current page. An unavailable or changing page uses Kobo's sleep screen. Menus and dialogs are omitted. If you [tap to hide the header and footer](navigation.md), their text stays hidden. Visible clocks show a lock icon.
 - **Stock** uses the device’s built-in sleep image.
 
 - Seal, Stamp, Pill and Caption add status information to the full-screen cover. Pill omits the reading percentage when it is unavailable.

@@ -48,6 +48,7 @@ inline constexpr auto disableReaderStandbyKey = "disable_reader_standby";
 inline constexpr auto systemGrayscaleKey = "system_grayscale";
 inline constexpr auto systemGrayscaleConfirmedKey = "system_grayscale_confirmed";
 inline constexpr auto softerDividersKey = "softer_dividers";
+inline constexpr auto tapHeaderFooterKey = "tap_header_footer";
 inline constexpr auto disableWarmthSwipesKey = "disable_warmth_swipes";
 inline constexpr auto immediatelySaveHighlightKey = "immediately_save_highlight";
 // The Text panel offers quarter-point text sizes and line spacing below 100%.

@@ -183,6 +183,7 @@ void NitpicksPage::build(QWidget *page, bool lightSupported, bool warmthSupporte
                                    });
     menuGestureButton->setIconVisible(true);
     ui::buttonIcon(menuGestureButton, ui::ControlIcon::Swipe);
+    addPreferenceCheck(page, rows, PreferenceCheck::TapHeaderFooter);
     if (lightSupported) {
         swipeLimitsButton = listAction(page, rows, "settingsSwipeLimits",
                                        strings::get("settings.swipe_limits"), [this] {

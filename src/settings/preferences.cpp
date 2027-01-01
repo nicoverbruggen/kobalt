@@ -121,6 +121,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
                              systemGrayscaleConfirmedKey,
                              "edge_light_gestures",
                              "show_light_gesture_feedback",
+                             tapHeaderFooterKey,
                              disableWarmthSwipesKey,
                              "show_opening_cover",
                              sleep::followOrientationKey,

@@ -9,6 +9,7 @@
 namespace kobalt::reader {
 
 enum class PreferenceCheck : std::size_t {
+    TapHeaderFooter,
     DisableWarmthSwipes,
     ImmediatelySaveHighlight,
     IgnoreInactiveReadingTime,
@@ -42,6 +43,10 @@ inline constexpr std::size_t preferenceCheckCount =
         static_cast<std::size_t>(PreferenceCheck::Count);
 
 inline constexpr std::array<PreferenceCheckSpec, preferenceCheckCount> preferenceCheckSpecs{ {
+        { PreferenceCheck::TapHeaderFooter, appearance::tapHeaderFooterKey, false,
+          PreferenceCheckRestore::ResetToDefault, "settingsTapHeaderFooter",
+          strings::key("settings.tap_header_footer"),
+          strings::key("settings.tap_header_footer_description"), ui::ControlIcon::TextTSlash },
         { PreferenceCheck::DisableWarmthSwipes, appearance::disableWarmthSwipesKey, false,
           PreferenceCheckRestore::Keep, "settingsDisableWarmthSwipes",
           strings::key("settings.disable_warmth_swipes"),

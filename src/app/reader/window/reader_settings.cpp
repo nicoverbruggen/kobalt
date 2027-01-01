@@ -818,6 +818,8 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
     }
     navigation->setStatusVisible(!hideNativeStatus());
     selectChrome();
+    if (!preferences.value(appearance::tapHeaderFooterKey).toBool())
+        page->setStripTextHidden(false);
     syncChromeControls();
     applyEdgeLight();
     if (chapterGraph.built())

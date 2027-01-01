@@ -70,6 +70,11 @@ public:
 
     bool stripsHidden() const { return stripsBlank; }
 
+    // Independent of the Zen menu, which also covers the progress bar and ribbon.
+    void setStripTextHidden(bool hidden);
+
+    bool stripTextHidden() const { return hideStripText; }
+
     const QImage &footerImage() const { return footerPixels; }
 
     // What the header and footer show. `notice`, such as an error, replaces
@@ -281,6 +286,7 @@ private:
                     bool sleeping = false) const;
     bool panelBelowHeader = false;
     bool stripsBlank = false;
+    bool hideStripText = false;
     int cornerTop = 0, cornerBottom = 0;
     HeaderState headerState;
     FooterState footerState;

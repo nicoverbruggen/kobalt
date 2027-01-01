@@ -1264,6 +1264,8 @@
 "settings.menu_gesture_swipe_up" = "Swipe up";
 "settings.menu_gesture_swipe_down" = "Swipe down";
 "settings.menu_gesture_tap_or_swipe" = "Tap or swipe (both)";
+"settings.tap_header_footer" = "Tap to hide header and footer";
+"settings.tap_header_footer_description" = "Tap either one to hide or show both without changing the page layout.";
 "settings.disable_warmth_swipes" = "Disable warmth swipes";
 "settings.disable_warmth_swipes_description" = "Swiping along the right edge no longer changes warmth.";
 "settings.swipe_limits" = "Edge swipe limits";
@@ -1300,7 +1302,7 @@
 "settings.swipe_direction" = "Swipe Direction";
 "settings.reverse_swipe_direction" = "Reverse swipe direction";
 "settings.reverse_swipe_direction_hint" = "Applies when page swipes are enabled. Does not change taps or buttons.";
-"settings.navigation_menu_hint" = "Open the menu from the middle of the page or tap the title.";
+"settings.navigation_menu_hint" = "Open the menu from the middle of the page.";
 "settings.sleep_overlay_description" = "Dims the page and draws your PNG below the sleep indicator. Add transparent PNGs to .adds/kobalt/screensaver or .adds/screensaver.";
 "sleep.sleeping" = "Sleeping";
 "sleep.powered_off" = "Powered off";

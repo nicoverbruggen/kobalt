@@ -203,6 +203,9 @@ QString ReadingPage::headerText() const
 
 ReadingPage::Slots ReadingPage::stripSlots(bool footer) const
 {
+    // Cache only visible content. The live slots keep updating while hidden.
+    if (hideStripText)
+        return {};
     const int first = footer ? 3 : 0;
     return { slotContents[first], slotContents[first + 1], slotContents[first + 2] };
 }
@@ -1268,6 +1271,14 @@ void ReadingPage::paintBody(QPainter &painter, QWidget *illustrationTarget) cons
     painter.restore();
 }
 
+void ReadingPage::setStripTextHidden(bool hidden)
+{
+    if (hideStripText == hidden)
+        return;
+    hideStripText = hidden;
+    refreshStrips();
+}
+
 void ReadingPage::setStripsHidden(bool hidden)
 {
     if (stripsBlank == hidden)
@@ -1492,6 +1503,8 @@ QImage ReadingPage::renderStrip(int height, const std::function<void(QPainter &)
 void ReadingPage::paintSlots(QPainter &painter, const QRect &bounds, bool footer,
                              bool sleeping) const
 {
+    if (hideStripText)
+        return;
     const int first = footer ? 3 : 0;
     const QFont font = painter.font();
     int widths[3];

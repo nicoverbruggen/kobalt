@@ -197,6 +197,91 @@ void DesktopTests::pageSwipes()
     QTRY_VERIFY(relaunched.idle());
 }
 
+void DesktopTests::tapHeaderFooter()
+{
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, 1);
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(book);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(page);
+    const auto menuVisible = [&] { return fixture.visible("readingMenuControlsTop"); };
+    const auto center = page->rect().center();
+    const auto header = page->headerTextRect();
+    const auto footer = page->footerTextRect();
+    QVERIFY(!header.isEmpty() && !footer.isEmpty());
+    const auto changeOption = [&](bool enable) {
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsSystem"));
+        QVERIFY(revealNitpick(fixture, "settingsTapHeaderFooter"));
+        auto *option = qobject_cast<QCheckBox *>(fixture.widget("settingsTapHeaderFooter"));
+        QVERIFY(option && option->isChecked() != enable);
+        QVERIFY(fixture.press("settingsTapHeaderFooter"));
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_VERIFY(!fixture.visible("settingsPanel"));
+        QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("tap_header_footer"),
+                     QJsonValue(enable));
+        if (menuVisible())
+            QVERIFY(fixture.click(page, center));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    };
+
+    // The title opens the menu until the reader opts in.
+    QVERIFY(fixture.click(page, header.center()));
+    QTRY_VERIFY(menuVisible());
+    changeOption(true);
+    const auto before = page->snapshot();
+    const auto body = page->bodyImage().cacheKey();
+    const auto number = fixture.state().value("page");
+    QVERIFY(fixture.click(page, footer.center()));
+    QVERIFY(!menuVisible());
+    QCOMPARE(page->headerTextRect(), header);
+    QCOMPARE(page->footerTextRect(), footer);
+    QCOMPARE(page->bodyImage().cacheKey(), body);
+    QCOMPARE(fixture.state().value("page"), number);
+    const auto hidden = page->snapshot();
+    const auto hiddenAsleep = page->snapshot(true);
+    for (const auto &band : { header, footer }) {
+        auto blank = before.copy(band);
+        blank.fill(blank.pixel(0, 0));
+        QVERIFY(before.copy(band) != blank);
+        QCOMPARE(hidden.copy(band), blank);
+        QCOMPARE(hiddenAsleep.copy(band), blank);
+    }
+    QVERIFY(fixture.click(page, center));
+    QTRY_VERIFY(menuVisible());
+    QVERIFY(fixture.click(page, center));
+    QTRY_VERIFY(!menuVisible());
+    QCOMPARE(page->snapshot(), hidden);
+    QVERIFY(fixture.click(page, header.center()));
+    const auto shown = page->snapshot();
+    const auto shownAsleep = page->snapshot(true);
+    QVERIFY(shown.copy(header) != hidden.copy(header));
+    QVERIFY(shown.copy(footer) != hidden.copy(footer));
+    QVERIFY(shownAsleep.copy(header) != hiddenAsleep.copy(header));
+    QVERIFY(shownAsleep.copy(footer) != hiddenAsleep.copy(footer));
+    QVERIFY(fixture.click(page, header.center()));
+    QCOMPARE(page->snapshot(), hidden);
+    test::skipPageTurnWindow();
+    QVERIFY(fixture.click(page, QPoint(page->width() * 5 / 6, center.y())));
+    QTRY_COMPARE(fixture.state().value("page").toInt(), number.toInt() + 1);
+    QTRY_VERIFY(!fixture.state().value("busy").toBool());
+    const auto next = page->snapshot();
+    QCOMPARE(next.copy(header), hidden.copy(header));
+    QCOMPARE(next.copy(footer), hidden.copy(footer));
+    test::skipPageTurnWindow();
+    QVERIFY(fixture.click(page, center));
+    QTRY_VERIFY(menuVisible());
+    changeOption(false);
+    QVERIFY(!page->stripTextHidden());
+    QVERIFY(page->snapshot().copy(footer) != hidden.copy(footer));
+    QVERIFY(fixture.click(page, header.center()));
+    QTRY_VERIFY(menuVisible());
+}
+
 void DesktopTests::menuGesture_data()
 {
     QTest::addColumn<QString>("choice");
@@ -275,6 +360,7 @@ void DesktopTests::menuGesture()
             rowNames.append(row->objectName());
     const QStringList expectedRows{ "settingsNitpicksControlsHeading",
                                     "settingsMenuGesture",
+                                    "settingsTapHeaderFooter",
                                     "settingsSwipeLimits",
                                     "settingsDisableWarmthSwipes",
                                     "settingsImmediatelySaveHighlight",

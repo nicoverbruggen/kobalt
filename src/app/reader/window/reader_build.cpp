@@ -2273,6 +2273,11 @@ void Reader::tapPage(QPoint point, quint32 sourceTime, bool checkLinks)
         toggleBookmark();
         return;
     }
+    if ((page->headerTextRect().contains(point) || page->footerTextRect().contains(point))
+        && preferences.value(appearance::tapHeaderFooterKey).toBool()) {
+        page->setStripTextHidden(!page->stripTextHidden());
+        return;
+    }
     const auto menuTap = pageNavigation::menuTap(pageNavigation::menuGesture(preferences));
     // The centered title opens the menu in every tap-zone layout.
     if ((!devicePreview || tapZones::inMenuSwipeZone(x)) && point.y() < page->topHeight()) {

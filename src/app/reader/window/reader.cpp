@@ -1473,7 +1473,7 @@ void Reader::placeOverlays()
 {
     const auto safe = safeArea();
     if (navigation) {
-        navigation->setSafeArea(safe.top, safe.bottom);
+        navigation->setSafeArea(safe);
         navigation->updateStatusLayout(size(), recentBooksEnabled());
     }
     annotationOverlays.resize(rect());

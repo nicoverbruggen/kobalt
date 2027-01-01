@@ -17,14 +17,14 @@ QPointer<QObject> owner;
 kobalt::android::BookOpened bookOpened;
 std::function<void(int, int)> volumeButton;
 std::function<void(QString, QString)> chosenFolder;
-std::function<void(QSize, QMargins, int)> resizedSurface;
+std::function<void(QSize, QMargins, kobalt::SafeArea)> resizedSurface;
 std::atomic<bool> pageButtonsAvailable{ false };
 } // namespace
 
 namespace kobalt::android {
 void setCallbacks(QObject *receiver, BookOpened openBook, std::function<void(int, int)> turnPage,
                   std::function<void(QString, QString)> folderChosen,
-                  std::function<void(QSize, QMargins, int)> surfaceResized)
+                  std::function<void(QSize, QMargins, SafeArea)> surfaceResized)
 {
     pageButtonsAvailable.store(false);
     owner = receiver;
@@ -254,15 +254,16 @@ Java_org_kobalt_android_KobaltActivity_openBook(JNIEnv *, jobject activity, jstr
 
 extern "C" JNIEXPORT void JNICALL Java_org_kobalt_android_KobaltActivity_surfaceResized(
         JNIEnv *, jobject, jint width, jint height, jint left, jint top, jint right, jint bottom,
-        jint corner)
+        jint corner, jint cutoutLeft, jint cutoutRight)
 {
     const QSize pixels(width, height);
     if (pixels.isEmpty())
         return;
     const QMargins safe(left, top, right, bottom);
-    QMetaObject::invokeMethod(qApp, [pixels, safe, corner] {
+    const kobalt::SafeArea readerArea{ top, bottom, corner, cutoutLeft, cutoutRight };
+    QMetaObject::invokeMethod(qApp, [pixels, safe, readerArea] {
         if (owner && resizedSurface)
-            resizedSurface(pixels, safe, corner);
+            resizedSurface(pixels, safe, readerArea);
     });
 }
 

@@ -11,10 +11,13 @@ struct SafeArea
 {
     int top = 0, bottom = 0;
     int cornerRadius = 0;
+    // Optional horizontal exclusion [left, right) for the split reader toolbar.
+    int cutoutLeft = 0, cutoutRight = 0;
 
     bool operator==(const SafeArea &other) const
     {
-        return top == other.top && bottom == other.bottom && cornerRadius == other.cornerRadius;
+        return top == other.top && bottom == other.bottom && cornerRadius == other.cornerRadius
+                && cutoutLeft == other.cutoutLeft && cutoutRight == other.cutoutRight;
     }
 
     bool operator!=(const SafeArea &other) const { return !(*this == other); }

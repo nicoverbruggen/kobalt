@@ -100,8 +100,7 @@ public:
                       services.display.safeArea = [this](QSize) {
                           if (!readingInsets)
                               return SafeArea{};
-                          return SafeArea{ surfaceInsets.top(), surfaceInsets.bottom(),
-                                           surfaceCorner };
+                          return readerArea;
                       };
                       return services;
                   },
@@ -294,11 +293,11 @@ public:
                 [this](const QString &uri, const QString &label) {
                     store.addFolder({ uri, label });
                 },
-                [this](QSize pixels, QMargins safe, int corner) {
-                    const bool safeAreaChanged = surfaceInsets != safe || surfaceCorner != corner;
+                [this](QSize pixels, QMargins safe, SafeArea area) {
+                    const bool safeAreaChanged = surfaceInsets != safe || readerArea != area;
                     surfacePixels = pixels;
                     surfaceInsets = safe;
-                    surfaceCorner = corner;
+                    readerArea = area;
                     fitInsets();
                     if (safeAreaChanged)
                         if (auto *reader = controller.window())
@@ -457,7 +456,7 @@ private:
     // system bars, so it keeps every inset.
     QSize surfacePixels;
     QMargins surfaceInsets;
-    int surfaceCorner = 0;
+    SafeArea readerArea;
     bool readingInsets = false;
     bool libraryReady = false;
     std::function<void()> pendingRefreshOffer;

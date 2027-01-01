@@ -100,6 +100,7 @@ public class KobaltActivity extends QtActivity {
     private volatile long libraryContentSize;
     private int surfaceWidth, surfaceHeight;
     private int surfaceLeft, surfaceTop, surfaceRight, surfaceBottom, surfaceCorner;
+    private int cameraLeft, cameraRight;
     private native void openBook(String path, long request, long generation, String sourceName);
 
     // Qt checks the generation again when its queued open reaches the reader.
@@ -113,7 +114,8 @@ public class KobaltActivity extends QtActivity {
     private int volumeButtons;
     public int volumeButtons() { return volumeButtons; }
     private native void folderChosen(String uri, String label);
-    private native void surfaceResized(int width, int height, int left, int top, int right, int bottom, int corner);
+    private native void surfaceResized(int width, int height, int left, int top, int right, int bottom, int corner,
+                                       int cutoutLeft, int cutoutRight);
     private final HashSet<Integer> pageKeys = new HashSet<>();
 
     @Override public void setRequestedOrientation(int orientation) {
@@ -252,6 +254,7 @@ public class KobaltActivity extends QtActivity {
             boolean hidden = false;
             boolean libraryBarsVisible = false;
             int left = 0, top = 0, right = 0, bottom = 0, corner = 0;
+            int cutoutLeft = 0, cutoutRight = 0;
             if (insets != null) {
                 // Android 12 reports rounded screen corners; footer text keeps clear of them.
                 if (Build.VERSION.SDK_INT >= 31) {
@@ -281,6 +284,18 @@ public class KobaltActivity extends QtActivity {
                         restoreLibraryBars(insets, decor);
                     android.graphics.Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                     left = safe.left; top = safe.top; right = safe.right; bottom = safe.bottom;
+                    // Only the fullscreen reader can place controls beside a top cutout.
+                    android.view.DisplayCutout cutout = insets.getDisplayCutout();
+                    if (reading && hidden && width < height && left == 0 && right == 0
+                            && cutout != null && top > 0 && top == cutout.getSafeInsetTop()
+                            && insets.getInsets(WindowInsets.Type.systemBars()).top == 0
+                            && cutout.getWaterfallInsets().top == 0) {
+                        android.graphics.Rect bounds = cutout.getBoundingRectTop();
+                        if (!bounds.isEmpty() && bounds.bottom <= top) {
+                            cutoutLeft = bounds.left;
+                            cutoutRight = bounds.right;
+                        }
+                    }
                 } else {
                     left = insets.getSystemWindowInsetLeft(); top = insets.getSystemWindowInsetTop();
                     right = insets.getSystemWindowInsetRight(); bottom = insets.getSystemWindowInsetBottom();
@@ -303,10 +318,11 @@ public class KobaltActivity extends QtActivity {
             if (!keyboardOverBook) fullscreenPage = reading && hidden;
             if (picker.ready() && !keyboardOverBook && width > 0 && height > 0 && (width != surfaceWidth || height != surfaceHeight
                     || left != surfaceLeft || top != surfaceTop || right != surfaceRight || bottom != surfaceBottom
-                    || corner != surfaceCorner)) {
+                    || corner != surfaceCorner || cameraLeft != cutoutLeft || cameraRight != cutoutRight)) {
                 surfaceWidth = width; surfaceHeight = height;
                 surfaceLeft = left; surfaceTop = top; surfaceRight = right; surfaceBottom = bottom; surfaceCorner = corner;
-                surfaceResized(width, height, left, top, right, bottom, corner);
+                cameraLeft = cutoutLeft; cameraRight = cutoutRight;
+                surfaceResized(width, height, left, top, right, bottom, corner, cutoutLeft, cutoutRight);
             }
             readingGeometryReady = reading && hidden && barAnimations.isEmpty();
             libraryGeometryReady = !reading && libraryBarsVisible && barAnimations.isEmpty();

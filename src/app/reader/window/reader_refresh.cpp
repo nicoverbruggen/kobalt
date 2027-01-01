@@ -851,7 +851,8 @@ void Reader::updateMenuSession()
         hold > 0 && countingPages() && !cachedCountShown.isActive())
         cachedCountShown.start(int(hold));
     menuSession->setCountingPages(counting, publisherPagesEnabled());
-    if (!counting && features::enabled(preferences, features::Stats)) {
+    if (!counting && !services.display.phoneLayout
+        && features::enabled(preferences, features::Stats)) {
         const auto mode = preferences.value(appearance::menuReadingTimeKey).toString();
         const bool today = mode == "today";
         if (mode != "off") {

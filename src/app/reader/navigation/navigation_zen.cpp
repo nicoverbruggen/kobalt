@@ -90,7 +90,7 @@ void Navigation::placeZenBar(QSize size, int height, bool zenView)
     // A centered group, as wide as its visible tabs.
     const int width = bar->zenTabCount() * bar->zenCellWidth(size.width())
             + 2 * (ZenFrame::outset() + int(chrome::heavyRule));
-    bar->setGeometry((size.width() - width) / 2, size.height() - safeBottom - height, width,
+    bar->setGeometry((size.width() - width) / 2, size.height() - safe.bottom - height, width,
                      height);
     // Attached, the group is square from the view's rule down. Above
     // that rule, the view shows.

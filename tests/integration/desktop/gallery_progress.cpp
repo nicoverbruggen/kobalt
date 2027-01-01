@@ -130,7 +130,11 @@ void ScreenshotTests::recentBooks()
     }
     auto *session = qobject_cast<QLabel *>(fixture.widget("menuSession"));
     QVERIFY(session);
-    QTRY_COMPARE(session->text(), strings::get("reader.session_minutes").arg(12));
+    const auto expected =
+            phonePreset(preset) ? QString() : strings::get("reader.session_minutes").arg(12);
+    QTRY_COMPARE(session->text(), expected);
+    if (phonePreset(preset))
+        QTRY_VERIFY(session->isHidden());
     if (preset == 1) {
         QVERIFY(session->isVisible());
         QVERIFY(session->width() >= session->sizeHint().width());
@@ -139,7 +143,7 @@ void ScreenshotTests::recentBooks()
         QVERIFY(session->geometry().bottom() < recent->y());
     }
     QVERIFY(capture(fixture, name + "-recent-books"));
-    QCOMPARE(session->text(), strings::get("reader.session_minutes").arg(12));
+    QCOMPARE(session->text(), expected);
     // Exercise the same lock on both the plain cover and the thumbnail layouts.
     auto *reader = fixture.window.readerWindow();
     const auto request = reader->recentBooks;

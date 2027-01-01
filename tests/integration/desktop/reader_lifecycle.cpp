@@ -534,10 +534,12 @@ void DesktopTests::readerReadingClock()
     QVERIFY(storage::updatePreferences(paths.preferences(), {},
                                        { { "menu_reading_time", "session" } }));
     qint64 boot = 100000;
+    SafeArea area{ 110, 0, 80 };
     ReaderLifecycleController controller(
             paths, fixtureFonts(), fixturePlaceholder(),
-            [] {
+            [&area] {
                 auto services = desktop::readerHostServices();
+                services.display.safeArea = [&area](QSize) { return area; };
                 services.lifecycle.suspended = [] { return false; };
                 services.display.devicePreview = [] { return true; };
                 return services;
@@ -551,7 +553,7 @@ void DesktopTests::readerReadingClock()
     });
     connect(&controller, &ReaderLifecycleController::opened, &controller,
             [&] { controller.window()->show(); });
-    controller.open(book, QSize(600, 800));
+    controller.open(book, QSize(800, 1600));
     QTRY_VERIFY_WITH_TIMEOUT(controller.reading() && controller.window()->readyForPresentation(),
                              10000);
     auto *reader = controller.window();
@@ -573,8 +575,9 @@ void DesktopTests::readerReadingClock()
     auto *message = reader->findChild<QLabel *>("menuSession");
     QVERIFY(page && message);
     QTest::mouseClick(page, Qt::LeftButton, {}, page->rect().center());
-    QTRY_VERIFY(message->isVisible()
-                && message->text() == strings::get("reader.session_minutes").arg(6));
+    QTRY_VERIFY(reader->findChild<QWidget *>("readingMenuControlsTop")->isVisible());
+    QVERIFY(message->isHidden());
+    QVERIFY(message->text().isEmpty());
     boot += 60000;
     QCOMPARE(elapsed(), 6 * 60000 + 1000);
 
@@ -609,7 +612,7 @@ void DesktopTests::readerReadingClock()
         QVERIFY(recent);
         QCOMPARE(recent->isVisible(), enabled);
         if (enabled) {
-            // At 600 by 800, Library sits above five actions without manual sync.
+            // On a phone, Library sits above five actions without manual sync.
             auto *back = reader->findChild<QWidget *>("readingMenuReturn");
             auto *search = reader->findChild<QPushButton *>("readingMenuSearchOpen");
             QVERIFY(back && back->isVisible() && search && search->isVisible());
@@ -620,28 +623,63 @@ void DesktopTests::readerReadingClock()
             QCOMPARE(search->y(), recent->y());
             auto *battery = reader->findChild<QWidget *>("menuBattery");
             QVERIFY(battery && battery->isVisible());
-            QVERIFY(message->x() > back->geometry().right());
+            QCOMPARE(back->y(), area.top);
+            const auto body = page->geometry();
+            const auto initial = recent->y();
+            area.cutoutLeft = 360;
+            area.cutoutRight = 440;
+            reader->refreshHostPresentation();
+            QTRY_VERIFY(back->y() < area.top);
+            QVERIFY(back->geometry().right() < area.cutoutLeft);
+            QVERIFY(battery->x() >= area.cutoutRight);
+            QVERIFY(recent->y() >= area.top && recent->y() < initial);
+            QCOMPARE(page->geometry(), body);
+            const auto fullBack = back->geometry();
+            const auto fullBattery = battery->geometry();
+            const auto actions = recent->geometry();
+            area.cutoutLeft = 32;
+            area.cutoutRight = 112;
+            reader->refreshHostPresentation();
+            QTRY_COMPARE(back->geometry(), fullBack.translated(area.cutoutRight, 0));
+            QCOMPARE(battery->geometry(), fullBattery);
+            QCOMPARE(recent->geometry(), actions);
+
+            area.cutoutLeft = 688;
+            area.cutoutRight = 768;
+            reader->refreshHostPresentation();
+            QTRY_COMPARE(back->geometry(), fullBack);
+            QCOMPARE(battery->geometry(), fullBattery.translated(-112, 0));
+            QCOMPARE(recent->geometry(), actions);
+
+            area.cutoutLeft = 184;
+            area.cutoutRight = 616;
+            reader->refreshHostPresentation();
+            QTRY_VERIFY(back->width() < fullBack.width());
+            QCOMPARE(back->y(), fullBack.y());
+            QVERIFY(back->geometry().right() < area.cutoutLeft);
+            QVERIFY(battery->width() < fullBattery.width());
+            QVERIFY(battery->x() >= area.cutoutRight);
+            QVERIFY(message->x() >= area.cutoutRight);
             QVERIFY(message->geometry().right() < battery->x());
-            QVERIFY(message->geometry().bottom() < recent->y());
-            // In this narrow layout there is no room for the full sentence.
-            QVERIFY(message->width() < message->sizeHint().width());
-            const auto paintsTime = [message] {
-                const auto text = message->text();
-                const auto withTime = message->grab().toImage();
-                message->clear();
-                const auto blank = message->grab().toImage();
-                message->setText(text);
-                return withTime != blank;
-            };
-            const QSize narrow = message->size();
-            QVERIFY(!paintsTime());
-            message->resize(message->sizeHint().width(), narrow.height());
-            QVERIFY(paintsTime());
-            message->resize(narrow);
-            QVERIFY(!paintsTime());
+            QCOMPARE(recent->geometry(), actions);
+            QCOMPARE(page->geometry(), body);
+            // The back arrow still has a divider when its label disappears.
+            const auto cell = back->grab().toImage();
+            const int y = cell.height() / 2;
+            QVERIFY(cell.pixel(cell.width() - 1, y) != cell.pixel(cell.width() - 5, y));
+
+            // Even the icons would be covered. Restore the labels below the notch.
+            area.cutoutLeft = 35;
+            area.cutoutRight = 765;
+            reader->refreshHostPresentation();
+            QTRY_COMPARE(back->y(), area.top);
+            QCOMPARE(back->width(), fullBack.width());
+            QCOMPARE(battery->width(), fullBattery.width());
+            QCOMPARE(recent->y(), initial);
+            QCOMPARE(page->geometry(), body);
         }
-        QVERIFY(message->isVisible());
-        QCOMPARE(message->text(), strings::get("reader.session_minutes").arg(6));
+        QVERIFY(message->isHidden());
+        QVERIFY(message->text().isEmpty());
         QCOMPARE(elapsed(), 6 * 60000 + 1000);
         QCOMPARE(storage::readJson(paths.preferences()).value("menu_reading_time"),
                  QJsonValue("session"));

@@ -1,5 +1,6 @@
 #pragma once
 #include "return_button.h"
+#include "platform/api/safe_area.h"
 #include "bottom_navigation.h"
 #include "navigation_destination.h"
 
@@ -130,11 +131,7 @@ public:
 
     // A camera band at the top holds the status line when it is tall enough.
     // Otherwise the status line and the actions start below the band.
-    void setSafeArea(int top, int bottom)
-    {
-        safeTop = top;
-        safeBottom = bottom;
-    }
+    void setSafeArea(SafeArea area) { safe = area; }
 
     // Keep panel offsets and toolbar placement in agreement during rotation.
     void updateStatusLayout(QSize size, bool recentBooks);
@@ -145,13 +142,13 @@ public:
         const int status = statusVisible && (!inlineStatus || (includeZenGroup && zenTop))
                 ? int(ui::metrics::chrome::statusHeight)
                 : 0;
-        return safeTop >= status ? safeTop : safeTop + status;
+        return safe.top >= status ? safe.top : safe.top + status;
     }
 
     int toolbarHeight() const
     {
         if (splitToolbar)
-            return safeTop + 2 * int(ui::metrics::chrome::actionHeight);
+            return splitTop + 2 * int(ui::metrics::chrome::actionHeight);
         return statusHeight() + ui::metrics::chrome::actionHeight
                 + (zenTop && zenStatsShown ? int(ui::metrics::chrome::zenStatsHeight) : 0);
     }
@@ -176,7 +173,7 @@ public:
 
     int contentBottom(QSize size) const
     {
-        return size.height() - safeBottom - BottomNavigation::barHeight();
+        return size.height() - safe.bottom - BottomNavigation::barHeight();
     }
 
 private:
@@ -197,7 +194,10 @@ private:
     ZenStatsPanel *zenStatsPanel;
     bool inlineStatus = false;
     bool splitToolbar = false;
-    int safeTop = 0, safeBottom = 0;
+    SafeArea safe;
+    int splitTop = 0;
+    int splitLeft = 0, splitRight = 0;
+    bool compactStatus = false;
     BottomNavigation *bar;
     ui::Panel *toolbar;
     QLayout *toolbarRows;

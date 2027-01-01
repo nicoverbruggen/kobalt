@@ -83,8 +83,9 @@ QFont batteryTextFont(QFont font, qreal bodyHeight, int weight)
 
 void BatteryIndicator::paintEvent(QPaintEvent *event)
 {
-    const bool privateText = needsPrivateText(text(), font());
-    if (!privateText)
+    const bool showText = width() > int(metrics::panel::batteryIconSize);
+    const bool privateText = showText && needsPrivateText(text(), font());
+    if (showText && !privateText)
         InterfaceLabel::paintEvent(event);
     QPainter painter(this);
     if (privateText) {

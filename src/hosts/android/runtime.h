@@ -1,4 +1,5 @@
 #pragma once
+#include "platform/api/safe_area.h"
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -25,7 +26,7 @@ using BookOpened = std::function<void(QString, qint64, PendingImport)>;
 // Book opens have a Library copy request ID, or zero for a document picked or shared externally.
 void setCallbacks(QObject *owner, BookOpened openBook, std::function<void(int, int)> turnPage,
                   std::function<void(QString, QString)> folderChosen = {},
-                  std::function<void(QSize, QMargins, int corner)> surfaceResized = {});
+                  std::function<void(QSize, QMargins, SafeArea)> surfaceResized = {});
 QString syncFilename(const QString &path);
 void supersedeBookRequest();
 bool cancelPendingImport();

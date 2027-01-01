@@ -1,6 +1,7 @@
 #pragma once
 #include <QDateTime>
 #include <QJsonObject>
+#include <QPair>
 #include <QString>
 #include <QVector>
 #include <functional>
@@ -19,11 +20,18 @@ struct Bookmark
     // SQLite identity survives a position edit. It is not part of bookmark content.
     QString localId = {};
 
+    // A note character may appear at several citations and in the source chapter.
+    QString noteReference = {};
+
+    using Anchor = QPair<QString, QString>;
+
+    Anchor anchor() const { return { position, noteReference }; }
+
     bool pinned() const { return !icon.isEmpty(); }
 
     bool operator==(const Bookmark &other) const
     {
-        return position == other.position && chapter == other.chapter && excerpt == other.excerpt
+        return anchor() == other.anchor() && chapter == other.chapter && excerpt == other.excerpt
                 && created == other.created && name == other.name && icon == other.icon;
     }
 };
@@ -71,7 +79,7 @@ public:
     // Merge unnamed, unpinned bookmarks on the same page at the page start
     // with the oldest creation date. Keep named, pinned and unresolved positions.
     // Returns whether anything changed.
-    bool merge(const std::function<int(const QString &)> &page,
+    bool merge(const std::function<int(const Bookmark &)> &page,
                const std::function<Bookmark(int page, const QDateTime &created)> &atPage);
 
 private:

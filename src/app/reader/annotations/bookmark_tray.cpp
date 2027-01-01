@@ -45,6 +45,7 @@ void BookmarkTray::clearBook()
         button->setAccessibleName({});
         button->setToolTip({});
         button->setProperty("bookmark_position", {});
+        button->setProperty("bookmark_note_reference", {});
     }
 }
 

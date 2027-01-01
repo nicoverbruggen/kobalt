@@ -47,10 +47,11 @@ The reader keeps the list of conflicting values in memory for the open book. A c
 - An unknown icon keeps its stored value and shows a star.
 - Named and pinned bookmarks keep their exact anchors when reflow puts several bookmarks on one page. Only unnamed, unpinned bookmarks merge. CrossPoint annotation sync disables merging for the book.
 - Kobalt loads existing SQLite bookmark IDs with the bookmark, including the IDs derived from position, creation time and occurrence in beta 12. New reader bookmarks get a UUID before the first save. Moving an existing bookmark keeps its ID.
-- SQLite stores pin data in a format-1 `profile_state` record named `bookmark-pins:<book-key>`, keyed by bookmark row ID.
+- An optional `note_reference` identifies the citation for a bookmark on a footnote continuation. When absent or empty, the position refers to the source text.
+- SQLite stores pin data and the optional citation in a format-1 `profile_state` record named `bookmark-pins:<book-key>`, keyed by bookmark row ID.
 - The bookmark transaction reads and writes that record with the list and checks the list revision. A failed pin write rolls back the whole bookmark edit.
 - Import and changed-file adoption keep pins.
-- Older builds do not show or maintain pins. Editing pinned bookmarks with an older build is not supported.
+- Older builds can drop pin or citation data when editing bookmarks. They open bookmarks without citation support at the source text.
 
 ### Custom pin icons
 

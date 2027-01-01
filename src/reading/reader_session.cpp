@@ -999,13 +999,15 @@ void ReaderSession::bookmarkPageLabels(QStringList positions,
 void ReaderSession::bookmarkLocations(QStringList positions,
                                       std::function<void(BookmarkLocations)> finished,
                                       bool rangeEndpoints, bool sourceOrder,
-                                      std::shared_ptr<std::atomic_bool> cancelled, bool wantPrinted)
+                                      std::shared_ptr<std::atomic_bool> cancelled, bool wantPrinted,
+                                      const QHash<int, QString> &noteReferences)
 {
     markupQueries.bookmarkLocations(std::move(positions), std::move(finished), rangeEndpoints,
-                                    sourceOrder, std::move(cancelled), wantPrinted);
+                                    sourceOrder, std::move(cancelled), wantPrinted, noteReferences);
 }
 
-void ReaderSession::pageSummary(int page, std::function<void(PageSummary)> finished)
+void ReaderSession::pageSummary(int page, std::function<void(PageSummary)> finished,
+                                const QString &noteReference)
 {
     const bool pairedWindow =
             frame.state.contains("book_fraction") && frame.state.value("columns").toInt() == 2;
@@ -1015,20 +1017,30 @@ void ReaderSession::pageSummary(int page, std::function<void(PageSummary)> finis
     const auto lease = scheduler.lease();
     const bool ready = layoutReady_;
     scheduler.query<PageSummary>(
-            [page, job, latest, lease, ready, shown, pairedWindow,
+            [page, job, latest, lease, ready, shown, pairedWindow, noteReference,
              printed = usePublisherPageNumbers](Engine &engine) {
                 PageSummary summary;
                 if (!ready || latest->load() != job || !lease || lease->revoked())
                     return summary;
-                const int local = shown.isEmpty() ? page : engine.pagesOf({ shown }).value(0, -1);
+                summary.start = shown.isEmpty() ? engine.pageStart(page) : shown;
+                // Reflow can put a note beside body text. Only a page starting
+                // inside this citation needs its reference to find it again.
+                const int continuation = noteReference.isEmpty()
+                        ? -1
+                        : engine.continuationPage(summary.start, noteReference);
+                const int local = continuation >= 0 ? continuation
+                        : shown.isEmpty()           ? page
+                                                    : engine.pagesOf({ shown }).value(0, -1);
                 if (local < 0)
-                    return summary;
-                summary.start = shown.isEmpty() ? engine.pageStart(local) : shown;
+                    return PageSummary{};
+                if (continuation >= 0)
+                    summary.noteReference = noteReference;
                 summary.excerpt = engine.pageExcerpt(local);
+                const auto &body = continuation >= 0 ? noteReference : summary.start;
                 if (printed)
-                    summary.printedPage = engine.printedPageLabel(summary.start);
+                    summary.printedPage = engine.printedPageLabel(body);
                 // Bookmark storage refuses longer titles.
-                summary.chapter = storage::boundedText(engine.chapterTitle(summary.start), 512);
+                summary.chapter = storage::boundedText(engine.chapterTitle(body), 512);
                 if (pairedWindow && engine.fullDocumentReady() && !summary.start.isEmpty())
                     summary.bookPage = qMax(-1, engine.bookPages({ summary.start }).value(0) - 1);
                 return summary;

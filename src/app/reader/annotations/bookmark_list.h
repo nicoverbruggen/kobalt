@@ -41,7 +41,7 @@ struct BookmarkRow
     bool hasNote = false;
     QString note = {};
     QString printedPage = {}, printedEnd = {};
-    QString localId = {}; // Bookmark actions only. Navigation uses position.
+    QString localId = {}, noteReference = {};
 };
 
 // The Bookmarks list covers the header's action row with its own bar, like
@@ -111,7 +111,8 @@ public:
     std::function<void()> wordsLayoutRequested;
 
     std::function<void(bool)> tabRequested;
-    std::function<void(const QString &)> selected, removeRequested;
+    std::function<void(const BookmarkRow &)> selected;
+    std::function<void(const QString &)> removeRequested;
     std::function<void()> back;
     std::function<void()> actionsRequested;
     std::function<void()> loadingCancelled;

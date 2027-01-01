@@ -188,7 +188,8 @@ public:
                                  QVector<int> *sourceOrder = nullptr,
                                  std::function<bool()> current = {}) const = 0;
     // The start position of a page and its first words.
-    virtual QString pageStart(int page) const = 0;
+    // A continuation starts in the note, but takes its label from the citation.
+    virtual QString pageStart(int page, QString *citation = nullptr) const = 0;
     virtual QString pageExcerpt(int page) const = 0;
     virtual WordSelection wordAt(QPoint point) = 0;
     virtual QImage imageAt(QPoint point, const QString &resource = {}) = 0;

@@ -891,7 +891,7 @@ private:
     bool openLink(QPoint point, bool direct = false, quint32 sourceTime = 0);
     void presentLink(const LinkDetails &details, QRect bounds, ui::PanelTiming &timing);
     void goToPassage(const QString &target, bool pinnedShortcut = false,
-                     QAbstractButton *source = nullptr);
+                     QAbstractButton *source = nullptr, const QString &noteReference = {});
     std::unique_ptr<DictionaryWordController> dictionaryWords;
 
     void dismissLookup(bool keepGesture = false);

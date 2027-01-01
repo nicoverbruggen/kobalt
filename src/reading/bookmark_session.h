@@ -101,7 +101,7 @@ public:
     // Local and whole-book pages in stored order, empty while resolving.
     BookmarkLocations locations() const;
 
-    QString printedPage(const QString &position) const { return printedPages_.value(position); }
+    QString printedPage(const Bookmark &mark) const { return printedPages_.value(mark.anchor()); }
 
     // The page of the bookmark at `position` in the current layout, or -1.
     int pageOf(const QString &position) const;
@@ -173,8 +173,8 @@ private:
     // pages_[i] is the page of store->bookmarks()[i] in layout_. While
     // layout_ is set, pages_ has one entry per bookmark.
     QVector<int> pages_;
-    QHash<QString, int> bookPages_;
-    QHash<QString, QString> printedPages_;
+    QHash<Bookmark::Anchor, int> bookPages_;
+    QHash<Bookmark::Anchor, QString> printedPages_;
     QString layout_, lookup_;
     quint64 layoutRevision_ = 0, lookupRevision_ = 0, lookupRequest_ = 0, lookupGeneration_ = 0;
     // Changes with every edit of the list, so an older page lookup is repeated.
@@ -193,7 +193,7 @@ private:
     QVector<Bookmark> retryBookmarks;
     AnnotationPairings retryPairings;
     bool retryPending = false;
-    QHash<QString, int> restore;
+    QHash<Bookmark::Anchor, int> restore;
     QString restoreLayout;
     quint64 restoreRevision = 0, posted = 0, reported = 0;
     // Counts errors, so a save clears only errors set before it was posted.

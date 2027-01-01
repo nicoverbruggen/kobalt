@@ -1453,7 +1453,8 @@ void Reader::buildPinnedBookmarks()
     for (auto *button : tray->buttons()) {
         connect(button, &QPushButton::clicked, this, [this, button] {
             if (button->isEnabled())
-                goToPassage(button->property("bookmark_position").toString(), true);
+                goToPassage(button->property("bookmark_position").toString(), true, nullptr,
+                            button->property("bookmark_note_reference").toString());
         });
     }
     dictionaryWords->buildFeedback(*this);
@@ -1486,13 +1487,13 @@ QWidget *Reader::buildBookmarkList()
     };
     bookmarkList->setSortOrder(preferences.value("marks_sort").toString("position"));
     bookmarkList->sortRequested = [this](const QString &order) { saveMarksSort(order); };
-    bookmarkList->selected = [this](const QString &position) {
+    bookmarkList->selected = [this](const BookmarkRow &row) {
         auto *source = bookmarkList->activatedButton();
         if (bookmarkList->annotationsShown()) {
-            if (const auto *item = highlights->find(position))
+            if (const auto *item = highlights->find(row.position))
                 goToPassage(item->start, false, source);
         } else {
-            goToPassage(position, false, source);
+            goToPassage(row.position, false, source, row.noteReference);
         }
     };
     bookmarkList->tabRequested = [this](bool annotations) {

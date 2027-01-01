@@ -77,7 +77,7 @@ public:
     // previews keep a guarded pointer to the original scrubber only.
     void detachControls();
 
-    bool goToPassage(const QString &target, bool pinnedShortcut);
+    bool goToPassage(const QString &target, bool pinnedShortcut, const QString &noteReference = {});
     bool goToContents(const QString &value, bool auxiliary);
     bool passageFrame() const;
     void finishPassage();

@@ -216,6 +216,8 @@ QJsonObject bookmarkJson(const Bookmark &bookmark)
         object["name"] = bookmark.name;
     if (!bookmark.icon.isEmpty())
         object["icon"] = bookmark.icon;
+    if (!bookmark.noteReference.isEmpty())
+        object["note_reference"] = bookmark.noteReference;
     return object;
 }
 
@@ -229,12 +231,14 @@ bool bookmarkFromJson(const QJsonObject &object, Bookmark *bookmark)
     bookmark->excerpt = storage::boundedText(object.value("excerpt").toString(), 512);
     bookmark->created =
             QDateTime::fromString(object.value("created").toString(), Qt::ISODate).toUTC();
-    for (const auto &key : { "name", "icon" })
+    for (const auto &key : { "name", "icon", "note_reference" })
         if (object.contains(key) && !object.value(key).isString())
             return false;
     bookmark->name = object.value("name").toString();
     bookmark->icon = object.value("icon").toString();
-    if (bookmark->name.size() > 128 || bookmark->icon.size() > 64)
+    bookmark->noteReference = object.value("note_reference").toString();
+    if (bookmark->name.size() > 128 || bookmark->icon.size() > 64
+        || bookmark->noteReference.size() > 4096)
         return false;
     return true;
 }
@@ -399,7 +403,7 @@ bool BookmarkStore::save(QString *error)
     int pins = 0;
     for (const auto &bookmark : bookmarks_) {
         if (bookmark.name.size() > 128 || bookmark.icon.size() > 64
-            || (bookmark.pinned() && ++pins > maxPins)) {
+            || bookmark.noteReference.size() > 4096 || (bookmark.pinned() && ++pins > maxPins)) {
             if (error)
                 *error = "invalid-bookmark-pins";
             return false;
@@ -503,13 +507,13 @@ QString excerptAfterChapter(const QString &excerpt, const QString &chapter)
     return text.mid(title.size() + 1);
 }
 
-bool BookmarkStore::merge(const std::function<int(const QString &)> &page,
+bool BookmarkStore::merge(const std::function<int(const Bookmark &)> &page,
                           const std::function<Bookmark(int, const QDateTime &)> &atPage)
 {
     QMap<int, QVector<Bookmark>> pages;
     QVector<Bookmark> retained;
     for (const auto &bookmark : bookmarks_) {
-        const int number = page(bookmark.position);
+        const int number = page(bookmark);
         // A synced name can belong to a bookmark without a local shortcut.
         if (number < 0 || bookmark.pinned() || !bookmark.name.isEmpty())
             retained.append(bookmark);
@@ -528,10 +532,9 @@ bool BookmarkStore::merge(const std::function<int(const QString &)> &page,
             if (bookmark.created.isValid() && (!oldest.isValid() || bookmark.created < oldest))
                 oldest = bookmark.created;
         const auto replacement = atPage(it.key(), oldest);
-        // Position identifies rows in the session and editor.
         const bool occupied =
                 std::any_of(retained.cbegin(), retained.cend(), [&](const Bookmark &bookmark) {
-                    return bookmark.position == replacement.position;
+                    return bookmark.anchor() == replacement.anchor();
                 });
         if (!occupied)
             result.append(replacement);

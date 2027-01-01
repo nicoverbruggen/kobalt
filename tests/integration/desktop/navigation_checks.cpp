@@ -479,8 +479,17 @@ void inpageFootnotesTour(Fixture &fixture, const QString &name, bool screenshots
     QVERIFY(fixture.turnPage(1));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QVERIFY(scene("continuation"));
+    // A continuation bookmark must survive closing and keep its own citation.
+    const auto continuation = fixture.state();
+    const auto position = continuation.value("position");
+    if (!screenshots) {
+        QVERIFY(!continuation.value("note_reference").toString().isEmpty());
+        auto *page = static_cast<ReadingPage *>(paper);
+        QVERIFY(fixture.click(page, page->bookmarkCorner().center()));
+        QTRY_VERIFY(page->bookmarked);
+        QTRY_COMPARE(fixture.stored("bookmarks.json", "bookmarks").size(), 1);
+    }
     // Reopening the publication keeps the global choice and reading anchor.
-    const auto position = fixture.state().value("position");
     fixture.window.readerWindow()->close();
     QTRY_VERIFY(fixture.window.idle());
     opened.clear();
@@ -489,6 +498,22 @@ void inpageFootnotesTour(Fixture &fixture, const QString &name, bool screenshots
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     QVERIFY(fixture.state().value("inpage_footnotes").toBool());
     QCOMPARE(fixture.state().value("position"), position);
+    if (!screenshots) {
+        QTRY_VERIFY(fixture.state().value("bookmarked").toBool());
+        QVERIFY(fixture.turnPage(1));
+        QTRY_VERIFY(!fixture.state().value("busy").toBool());
+        QVERIFY(!fixture.state().value("bookmarked").toBool());
+        QVERIFY(fixture.press("readingPage"));
+        QVERIFY(fixture.press("readingMenuBookmarks"));
+        QVERIFY(fixture.press("bookmark0"));
+        QTRY_VERIFY(!fixture.visible("bookmarkList") && !fixture.state().value("busy").toBool());
+        const auto landed = fixture.state();
+        QCOMPARE(landed.value("page"), continuation.value("page"));
+        QCOMPARE(landed.value("chapter_title"), continuation.value("chapter_title"));
+        QCOMPARE(landed.value("position"), position);
+        QCOMPARE(landed.value("note_reference"), continuation.value("note_reference"));
+        QVERIFY(landed.value("bookmarked").toBool());
+    }
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuSettings"));
     QVERIFY(fixture.press("settingsStyling"));

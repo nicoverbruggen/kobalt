@@ -59,6 +59,19 @@ struct PageTextRange
     ldomXPointerEx start, end;
 };
 
+PageTextRange noteTextRange(ColumnView &view, const LVPageFootNoteInfo &note)
+{
+    auto *doc = view.getDocument();
+    ldomXPointerEx start(
+            doc->createXPointer(lvPoint(0, note.start), PT_DIR_SCAN_FORWARD_LOGICAL_FIRST));
+    ldomXPointerEx end(
+            doc->createXPointer(lvPoint(view.columnWidth(), note.start + note.height - 1),
+                                PT_DIR_SCAN_BACKWARD_LOGICAL_LAST));
+    if (end.isText() && end.getOffset() < end.getNode()->getText().length())
+        end.setOffset(end.getOffset() + 1);
+    return { start, end };
+}
+
 QVector<PageTextRange> pageTextRanges(ColumnView &view)
 {
     auto *doc = view.getDocument();
@@ -76,15 +89,8 @@ QVector<PageTextRange> pageTextRanges(ColumnView &view)
     for (int column = 0; column < view.columnCount(current); ++column) {
         const auto &page = *view.getPageList()->operator[](view.firstColumn(current) + column);
         for (int i = 0; i < page.footnotes.length(); ++i) {
-            const auto &note = page.footnotes[i];
-            ldomXPointerEx start(
-                    doc->createXPointer(lvPoint(0, note.start), PT_DIR_SCAN_FORWARD_LOGICAL_FIRST));
-            ldomXPointerEx end(
-                    doc->createXPointer(lvPoint(view.columnWidth(), note.start + note.height - 1),
-                                        PT_DIR_SCAN_BACKWARD_LOGICAL_LAST));
-            if (end.isText() && end.getOffset() < end.getNode()->getText().length())
-                end.setOffset(end.getOffset() + 1);
-            append(start, end);
+            const auto range = noteTextRange(view, page.footnotes[i]);
+            append(range.start, range.end);
         }
     }
     std::sort(ranges.begin(), ranges.end(), [](const PageTextRange &a, const PageTextRange &b) {
@@ -406,18 +412,38 @@ QVector<int> EngineDocument::pagesOf(const QStringList &positions, bool rangeEnd
     return current && !current() ? QVector<int>() : pages;
 }
 
-QString EngineDocument::pageStart(int page) const
+QString EngineDocument::pageStart(int page, QString *citation) const
 {
+    if (citation)
+        citation->clear();
     if (!engine_ || page < 0 || page >= pages())
         return {};
-    return qstring(engine_->readingBookmark(page).toString());
+    ldomXPointer reference;
+    auto start = engine_->readingBookmark(page, citation ? &reference : nullptr);
+    if (citation && !reference.isNull())
+        *citation = qstring(reference.toString());
+    return qstring(start.toString());
 }
 
 QString EngineDocument::pageExcerpt(int page) const
 {
     if (!engine_ || page < 0 || page >= pages())
         return {};
-    auto excerpt = qstring(engine_->getPageText(false, page)).simplified().left(200);
+    const auto &first = *engine_->getPageList()->get(engine_->firstColumn(page));
+    QString excerpt;
+    if (!first.height && first.footnotes.length()) {
+        // A continuation can share a spread with the next page of prose.
+        // Begin at the visible note fragment, not the next body paragraph.
+        for (int i = 0; i < first.footnotes.length() && excerpt.size() < 200; ++i) {
+            auto span = noteTextRange(*engine_, first.footnotes[i]);
+            if (span.start.isNull() || span.end.isNull() || span.start.compare(span.end) >= 0)
+                continue;
+            excerpt += ' ';
+            excerpt += qstring(ldomXRange(span.start, span.end).getRangeText());
+        }
+    } else
+        excerpt = qstring(engine_->getPageText(false, page));
+    excerpt = excerpt.simplified().left(200);
     // Half a surrogate pair cannot be stored.
     if (!excerpt.isEmpty() && excerpt.at(excerpt.size() - 1).isHighSurrogate())
         excerpt.chop(1);

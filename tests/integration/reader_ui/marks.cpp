@@ -171,7 +171,7 @@ void ReaderUiTests::marksSortingAndAnnotationRows()
     QCOMPARE(sortCaption->text(), strings::get("marks.sort_newest"));
     list.setSortOrder("position");
     QString selected, changed;
-    list.selected = [&](const QString &id) { selected = id; };
+    list.selected = [&](const BookmarkRow &row) { selected = row.position; };
     list.sortRequested = [&](const QString &value) { changed = value; };
     owner.show();
     list.showAnnotations({ c, b, a });
@@ -444,7 +444,7 @@ void ReaderUiTests::marksSortingAndAnnotationRows()
         QStringList result;
         QString activated;
         QSet<QString> seen;
-        panel.selected = [&](const QString &id) { activated = id; };
+        panel.selected = [&](const BookmarkRow &row) { activated = row.position; };
         panel.hide();
         panel.showAnnotations(entries);
         for (int turn = 0; turn < entries.size() && seen.size() < entries.size(); ++turn) {
@@ -554,7 +554,7 @@ void ReaderUiTests::annotationDetailsOnlyLoadVisiblePage()
         return !fail;
     };
     QString selected, removed;
-    list.selected = [&](const QString &id) { selected = id; };
+    list.selected = [&](const BookmarkRow &row) { selected = row.position; };
     list.removeRequested = [&](const QString &id) { removed = id; };
     list.showAnnotations(compact);
     QVERIFY(requests.isEmpty()); // The parent has not been shown.

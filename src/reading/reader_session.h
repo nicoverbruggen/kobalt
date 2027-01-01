@@ -27,6 +27,7 @@ struct PageSummary
     QString start, excerpt, chapter, printedPage;
     // Whole-book spread index for a prepared two-column chapter, or -1.
     int bookPage = -1;
+    QString noteReference = {};
 };
 
 // Where a passage is in the current layout.
@@ -303,16 +304,18 @@ public:
 
     // Bookmark lookups on the engine thread. They report nothing when the
     // layout changed before they finished; the caller asks again.
+    // Note references are keyed by row because the same position can recur.
     void bookmarkLocations(QStringList positions, std::function<void(BookmarkLocations)> finished,
                            bool rangeEndpoints = false, bool sourceOrder = true,
                            std::shared_ptr<std::atomic_bool> cancelled = {},
-                           bool wantPrinted = true);
+                           bool wantPrinted = true, const QHash<int, QString> &noteReferences = {});
     // My Words needs the book page even if Hybrid adopts a prepared layout
     // during the lookup. Retry on the same open book when its pages are ready.
     void bookmarkPages(QStringList positions, std::function<void(QVector<int>)> finished);
     void bookmarkPageLabels(QStringList positions, std::function<void(BookmarkLocations)> finished,
                             bool wantPrinted = true);
-    void pageSummary(int page, std::function<void(PageSummary)> finished);
+    void pageSummary(int page, std::function<void(PageSummary)> finished,
+                     const QString &noteReference = {});
     // Renders a bounded thumbnail with saved highlights without moving the reading position. Only
     // the latest request can finish; navigation, reflow and cancellation drop it.
     void previewPage(int page, QSize bounds, std::function<void(QImage)> finished);
@@ -864,7 +867,7 @@ private:
         void bookmarkLocations(QStringList positions,
                                std::function<void(BookmarkLocations)> finished, bool rangeEndpoints,
                                bool sourceOrder, std::shared_ptr<std::atomic_bool> cancelled,
-                               bool wantPrinted);
+                               bool wantPrinted, const QHash<int, QString> &noteReferences = {});
         void intersectingRanges(const QString &start, const QString &end,
                                 QVector<QPair<QString, QString>> ranges,
                                 std::function<void(QVector<int>)> finished);

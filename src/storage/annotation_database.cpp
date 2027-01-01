@@ -91,6 +91,7 @@ bool same(const Highlight &a, const Highlight &b)
 {
     return a.id == b.id && a.start == b.start && a.end == b.end && a.text == b.text
             && a.chapter == b.chapter && a.detailsLoaded == b.detailsLoaded
+            && a.bookmarkNoteReference == b.bookmarkNoteReference
             && a.bookmarkName == b.bookmarkName && a.bookmarkIcon == b.bookmarkIcon
             && a.created == b.created && a.color == b.color && a.style == b.style
             && a.note == b.note && a.chosenStart == b.chosenStart && a.chosenEnd == b.chosenEnd
@@ -115,7 +116,7 @@ void validate(const QVector<Highlight> &rows, int kind, bool allowCompact = fals
         } else
             check(!h.start.isEmpty() && h.start.size() <= 4096 && h.chapter.size() <= 512
                           && h.text.size() <= 512 && h.bookmarkName.size() <= 128
-                          && h.bookmarkIcon.size() <= 64,
+                          && h.bookmarkIcon.size() <= 64 && h.bookmarkNoteReference.size() <= 4096,
                   "invalid-bookmark");
     }
 }
@@ -150,6 +151,7 @@ QVector<Highlight> normalized(const QVector<Bookmark> &marks)
         h.created = b.created;
         h.bookmarkName = b.name;
         h.bookmarkIcon = b.icon;
+        h.bookmarkNoteReference = b.noteReference;
         rows.append(h);
     }
     return rows;
@@ -177,8 +179,11 @@ QJsonObject readPins(Connection &c, const QString &key)
     int count = 0;
     for (auto it = pins.begin(); it != pins.end(); ++it) {
         const auto pin = it.value().toObject();
-        check(it.value().isObject() && pin.value("name").isString() && pin.value("icon").isString()
-                      && pin.value("name").toString().size() <= 128
+        const auto reference = pin.value("note_reference");
+        check((reference.isUndefined()
+               || (reference.isString() && reference.toString().size() <= 4096))
+                      && it.value().isObject() && pin.value("name").isString()
+                      && pin.value("icon").isString() && pin.value("name").toString().size() <= 128
                       && (pin.value("icon").toString().isEmpty()
                           || ++count <= BookmarkStore::maxPins)
                       && pin.value("icon").toString().size() <= 64,
@@ -192,9 +197,13 @@ void writePins(Connection &c, const QString &key, const QVector<Highlight> &rows
     const auto old = readPins(c, key);
     QJsonObject pins;
     for (const auto &row : rows)
-        if (!row.bookmarkIcon.isEmpty() || !row.bookmarkName.isEmpty())
-            pins[row.id] =
-                    qt::object({ { "name", row.bookmarkName }, { "icon", row.bookmarkIcon } });
+        if (!row.bookmarkIcon.isEmpty() || !row.bookmarkName.isEmpty()
+            || !row.bookmarkNoteReference.isEmpty()) {
+            auto pin = qt::object({ { "name", row.bookmarkName }, { "icon", row.bookmarkIcon } });
+            if (!row.bookmarkNoteReference.isEmpty())
+                pin["note_reference"] = row.bookmarkNoteReference;
+            pins[row.id] = pin;
+        }
     check(std::count_if(rows.cbegin(), rows.cend(),
                         [](const Highlight &row) { return !row.bookmarkIcon.isEmpty(); })
                   <= BookmarkStore::maxPins,
@@ -409,6 +418,7 @@ QVector<Highlight> readRows(Connection &c, const QString &key, int kind,
             const auto pin = pins.value(row.id).toObject();
             row.bookmarkName = pin.value("name").toString();
             row.bookmarkIcon = pin.value("icon").toString();
+            row.bookmarkNoteReference = pin.value("note_reference").toString();
         }
     }
     *state = loaded;
@@ -1112,7 +1122,7 @@ bool AnnotationDatabase::load(const AnnotationBook &book, QVector<Bookmark> *row
         QVector<Bookmark> bookmarks;
         for (const auto &h : result)
             bookmarks.append({ h.start, h.chapter, h.text, h.created, h.bookmarkName,
-                               h.bookmarkIcon, h.id });
+                               h.bookmarkIcon, h.id, h.bookmarkNoteReference });
         *rows = std::move(bookmarks);
         *state = loaded;
     });

@@ -1840,11 +1840,12 @@ void Reader::presentLink(const LinkDetails &details, QRect bounds, ui::PanelTimi
     }
 }
 
-void Reader::goToPassage(const QString &target, bool pinnedShortcut, QAbstractButton *source)
+void Reader::goToPassage(const QString &target, bool pinnedShortcut, QAbstractButton *source,
+                         const QString &noteReference)
 {
     if (pendingJumpDismiss != PendingJumpDismiss::None)
         return;
-    if (!navigationController->goToPassage(target, pinnedShortcut))
+    if (!navigationController->goToPassage(target, pinnedShortcut, noteReference))
         return;
     finishJump(false, source);
 }

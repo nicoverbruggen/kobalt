@@ -775,7 +775,6 @@ void Reader::askRemoveBookmark(const QString &localId)
         }
     if (index < 0)
         return;
-    const auto &position = list[index].position;
     const int number = bookmarks->bookPage(index);
     // One line of the page's first words, cut at a word. The row's excerpt
     // leaves out the chapter title, as in the list.
@@ -784,10 +783,10 @@ void Reader::askRemoveBookmark(const QString &localId)
     const auto excerpt =
             elideBookmarkExcerpt(excerptAfterChapter(list[index].excerpt, chapter), 40, 80);
     const auto label = locationPageLabel(
-            number, publisherPagesEnabled() ? bookmarks->printedPage(position) : QString(),
+            number, publisherPagesEnabled() ? bookmarks->printedPage(list[index]) : QString(),
             pageLabel());
     const auto detail = !label.isEmpty()
-            ? strings::get(publisherPagesEnabled() && bookmarks->printedPage(position).isEmpty()
+            ? strings::get(publisherPagesEnabled() && bookmarks->printedPage(list[index]).isEmpty()
                                    ? "bookmarks.remove_screen_detail"
                                    : "bookmarks.remove_detail")
                       .arg(label, excerpt)
@@ -1032,11 +1031,12 @@ QVector<kobalt::BookmarkRow> Reader::bookmarkRows() const
                                  locations.bookPages.value(i, -1),
                                  page >= 0 && page == current };
         if (printed)
-            row.printedPage = bookmarks->printedPage(row.position);
+            row.printedPage = bookmarks->printedPage(list[i]);
         row.pagePending = pagePending;
         row.pinName = list[i].name;
         row.pinIcon = list[i].icon;
         row.localId = list[i].localId;
+        row.noteReference = list[i].noteReference;
         rows.append(row);
     }
     std::stable_sort(rows.begin(), rows.end(),
@@ -1154,6 +1154,7 @@ void Reader::syncPinnedBookmarks()
         button->setAccessibleName(name);
         button->setToolTip(name);
         button->setProperty("bookmark_position", pin.position);
+        button->setProperty("bookmark_note_reference", pin.noteReference);
         button->setEnabled(bookmarks->bookPage(pins[i]) >= 0
                            || (session->state().contains("book_fraction")
                                && session->state().value("rough_pages").toInt() <= 0));

@@ -1,5 +1,6 @@
 #include "engine_fixtures.h"
 #include "reader_inputs.h"
+#include "reading/opening_job.h"
 #include "engine/blaze/adapter/column_view.h"
 #include "engine/blaze/adapter/reader_source.h"
 #include "book_fixtures.h"
@@ -319,6 +320,11 @@ void repeatedFootnotePosition()
     files["OEBPS/second.xhtml"].replace(
             "</body>",
             "<p>Again <a role='doc-noteref' href='Notes/foot%20notes.xhtml#long'>same note</a>.</p></body>");
+    files["OEBPS/nav.xhtml"].replace("</body>",
+                                     "<nav epub:type=\"page-list\"><ol>"
+                                     "<li><a href=\"second.xhtml#destination\">24</a></li>"
+                                     "<li><a href=\"Notes/foot%20notes.xhtml#long\">301</a></li>"
+                                     "</ol></nav></body>");
     const auto resources = test::memoryResources(files);
     const auto sizes = test::resourceSizes(files);
     const auto open = [&](EngineDocument &document, const QJsonObject &settings) {
@@ -330,6 +336,7 @@ void repeatedFootnotePosition()
     open(document, { { "inpage_footnotes", true }, { "font_pixels", 32 } });
     auto *pages = ReaderFootnoteProbe::view(document).getPageList();
     QMap<QString, int> continuations;
+    QString firstReference;
     int second = -1;
     QStringList failures;
     for (int page = 0; page < pages->length(); ++page) {
@@ -338,6 +345,8 @@ void repeatedFootnotePosition()
             continue;
         require(document.go(page), "Cannot visit a continuation");
         const auto chapter = document.chapterProgress();
+        if (chapter.title == "References" && firstReference.isEmpty())
+            firstReference = document.state().value("note_reference").toString();
         if (chapter.title == "Passages" && second < 0)
             second = page;
         ++continuations[chapter.title];
@@ -360,7 +369,18 @@ void repeatedFootnotePosition()
     const auto saved = document.state();
     const int spreadWidth = 2 * (800 - saved.value("margin_pixels").toInt())
             + saved.value("column_spacing").toInt();
-    if (document.linkDetails(saved.value("note_reference").toString()).label != "same note")
+    const auto reference = saved.value("note_reference").toString();
+    const auto frame = capture(document, {}, false, {}, 0, true);
+    const auto row = captureBookmarkLocations(document, { position }, false, false, {}, true,
+                                              { { 0, reference } });
+    require(row.printedPages.value(0) == "24" && document.printedPageLabel(position) == "301",
+            "Distinguish the citation from its Notes source");
+    require(frame.printedPage == row.printedPages.value(0) && frame.printedPosition == "24"
+                    && frame.pageStart == position,
+            "Label the continuation with the citing page and keep the note position");
+    require(document.pageExcerpt(second).contains("Note paragraph"),
+            "The bookmark excerpt must come from the visible note");
+    if (document.linkDetails(reference).label != "same note")
         failures << "Missing exact link to the second citation";
     for (const auto size : { QSize(800, 1600), QSize(spreadWidth, 900) }) {
         EngineDocument reflowed(test::readerFonts());
@@ -407,7 +427,15 @@ void repeatedFootnotePosition()
     if (notes.page() != hit.page || notes.position() != hit.start
         || notes.chapterProgress().title != "Notes")
         failures << "Reopening Notes followed a citation";
-    const auto reference = saved.value("note_reference").toString();
+    // Resolve the same character at both citations and at its source while
+    // the reader is away from either continuation.
+    const auto marks =
+            captureBookmarkLocations(document, { hit.start, hit.start, hit.start }, false, false,
+                                     {}, false, { { 0, firstReference }, { 1, reference } });
+    require(marks.pages.size() == 3 && marks.pages[0] >= 0 && marks.pages[0] < marks.pages[1]
+                    && marks.pages[1] < marks.pages[2] && marks.pages[2] == hit.page
+                    && marks.bookPages == marks.pages,
+            "Bookmarks confused repeated citations with the source note");
     if (document.continuationPage(position, reference) != second
         || !document.goTo(position, reference) || document.page() != second
         || document.chapterProgress().title != "Passages")

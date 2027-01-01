@@ -1200,7 +1200,7 @@ void BookmarkList::redraw()
             if (buttons[row]->isEnabled() && index < items.size()
                 && (items[index].page >= 0 || items[index].pagePending) && selected) {
                 activated = buttons[row];
-                selected(items[index].position);
+                selected(items[index]);
             }
         });
         connect(remove, &QPushButton::clicked, this, [this, row] {

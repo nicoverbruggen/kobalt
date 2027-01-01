@@ -128,12 +128,13 @@ void pinnedBookmarks()
     BookmarkStore store(root.path(), identity, fingerprint, "Book");
     require(store.load() && store.bookmarks().first() == pinned, "Import lost pin metadata");
     auto second = pinned;
-    second.position = "another anchor";
+    // A pin on a continuation can share its character with a source bookmark.
+    second.noteReference = "/body/DocFragment[1]/body/p/a.0";
     second.name = "Second";
     second.icon = "future-icon";
     store.setBookmarks({ pinned, second });
     require(store.save(), "Cannot add second pin");
-    require(!store.merge([](const QString &) { return 1; },
+    require(!store.merge([](const Bookmark &) { return 1; },
                          [](int, const QDateTime &) { return bookmark(); }),
             "Reflow merged pinned anchors");
     auto ordinaryA = bookmark();
@@ -142,7 +143,7 @@ void pinnedBookmarks()
     ordinaryB.position = "ordinary B";
     BookmarkStore merging = store;
     merging.setBookmarks({ pinned, ordinaryA, ordinaryB });
-    require(merging.merge([](const QString &) { return 1; },
+    require(merging.merge([](const Bookmark &) { return 1; },
                           [](int, const QDateTime &) { return bookmark(); })
                     && merging.bookmarks() == QVector<Bookmark>({ pinned }),
             "Ordinary merge duplicated a pinned anchor");
@@ -153,6 +154,7 @@ void pinnedBookmarks()
         "CREATE TRIGGER deny_pin BEFORE INSERT ON profile_state WHEN NEW.name LIKE 'bookmark-pins:%' BEGIN SELECT RAISE(ABORT,'injected'); END");
     auto edited = pinned;
     edited.name = "Changed";
+    edited.noteReference = second.noteReference;
     store.setBookmarks({ edited });
     require(!store.save(), "Pin write unexpectedly succeeded");
     require(again.load() && again.bookmarks() == QVector<Bookmark>({ pinned, second }),
@@ -168,7 +170,8 @@ void pinnedBookmarks()
     require(store.save(), "Unpin failed");
     stale.setBookmarks({ pinned });
     require(!stale.save(), "Stale pin writer replaced newer data");
-    require(again.load() && !again.bookmarks().first().pinned(), "Unpin did not persist");
+    require(again.load() && again.bookmarks().first() == edited,
+            "An unpinned continuation lost its citation");
     QVector<Bookmark> many;
     for (int i = 0; i < 9; ++i) {
         auto b = pinned;

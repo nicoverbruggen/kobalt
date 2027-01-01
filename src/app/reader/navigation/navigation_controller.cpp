@@ -247,12 +247,13 @@ NavigationController::LinkVisit NavigationController::currentVisit(bool pinnedSh
              session.state().value("note_reference").toString() };
 }
 
-bool NavigationController::goToPassage(const QString &target, bool pinnedShortcut)
+bool NavigationController::goToPassage(const QString &target, bool pinnedShortcut,
+                                       const QString &noteReference)
 {
     if (target.isEmpty() || session.busy() || inactive())
         return false;
     const auto origin = currentVisit(pinnedShortcut);
-    if (!session.goTo(target))
+    if (!session.goTo(target, false, noteReference))
         return false;
     pendingPassage = origin;
     return true;

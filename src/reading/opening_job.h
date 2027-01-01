@@ -115,7 +115,8 @@ void captureChapters(ReaderFrame &result, Engine &engine,
 BookmarkLocations captureBookmarkLocations(Engine &engine, const QStringList &positions,
                                            bool rangeEndpoints, bool sourceOrder,
                                            const std::function<bool()> &current = {},
-                                           bool printed = false);
+                                           bool printed = false,
+                                           const QHash<int, QString> &noteReferences = {});
 // `times` gets the milliseconds of each step, for the diagnostics of a slow
 // page turn.
 ReaderFrame capture(Engine &engine, const PositionCodec &positions, bool neighbours = true,

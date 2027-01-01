@@ -407,8 +407,12 @@ QString ReaderSession::DocumentNavigator::navigationPrintedPage(int index, bool 
             const auto links = engine->chapters();
             if (index < links.size())
                 position = engine->chapterBoundaryPosition(links, index);
-        } else
-            position = engine->pageStart(index);
+        } else {
+            QString citation;
+            position = engine->pageStart(index, &citation);
+            if (!citation.isEmpty())
+                position = citation;
+        }
         bool deferred = position.isEmpty();
         const auto label = engine->printedPageLabel(position, false, &deferred);
         EngineScheduler::deliver([guard, lease, layout, window, chapter, index, label, deferred] {

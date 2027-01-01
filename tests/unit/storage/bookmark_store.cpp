@@ -36,6 +36,20 @@ int main()
 {
     // These cases obstruct legacy JSON files; SQLite behavior has its own database regressions.
     qputenv("KOBALT_ANNOTATIONS_SQLITE", "0");
+    // Optional citations survive JSON round trips. Older rows still address the source.
+    {
+        auto source = mark("note", "2026-09-20T10:00:00Z");
+        auto cited = source;
+        cited.noteReference = "citation";
+        Bookmark loaded;
+        require(kobalt::bookmarkFromJson(kobalt::bookmarkJson(cited), &loaded) && loaded == cited,
+                "Bookmark lost its note reference");
+        require(kobalt::bookmarkFromJson(kobalt::bookmarkJson(source), &loaded) && loaded == source,
+                "Legacy bookmark inherited a note reference");
+        auto invalid = kobalt::bookmarkJson(cited);
+        invalid["note_reference"] = 42;
+        require(!kobalt::bookmarkFromJson(invalid, &loaded), "Invalid note reference accepted");
+    }
     // Reject the complete list instead of silently keeping only valid rows.
     {
         const auto valid = kobalt::bookmarkJson(mark("preserved", "2026-09-20T10:00:00Z"));
@@ -404,7 +418,8 @@ int main()
         store.setBookmarks(
                 { mark("p10", "2026-09-22T10:00:00Z"), mark("p11", "2026-09-20T10:00:00Z"),
                   mark("p40", "2026-09-23T10:00:00Z"), mark("gone", "2026-09-19T10:00:00Z") });
-        const auto page = [](const QString &position) {
+        const auto page = [](const Bookmark &bookmark) {
+            const auto &position = bookmark.position;
             if (position == "p10" || position == "p11")
                 return 5;
             return position == "p40" ? 12 : -1;
@@ -427,7 +442,7 @@ int main()
         first.name = "Index";
         auto second = mark("p12", "2026-09-21T10:00:00Z");
         second.name = "Glossary";
-        const auto shared = [](const QString &) { return 5; };
+        const auto shared = [](const Bookmark &) { return 5; };
         const QVector<Bookmark> named{ first, second };
         store.setBookmarks(named);
         require(!store.merge(shared, atPage) && store.bookmarks() == named,

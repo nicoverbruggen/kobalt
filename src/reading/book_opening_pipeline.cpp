@@ -109,12 +109,16 @@ ReaderFrame capture(Engine &engine, const PositionCodec &positions, bool neighbo
     took("position_ms");
     captureChapters(result, engine);
     took("chapters_ms");
-    result.pageStart = engine.pageStart(engine.page());
-    if (printed && !result.printedPages.isEmpty()) {
-        result.printedPage = engine.printedPageLabel(result.pageStart);
-        const auto position = result.state.value("position").toString();
-        result.printedPosition = position == result.pageStart ? result.printedPage
-                                                              : engine.printedPageLabel(position);
+    QString citation;
+    const bool showLabels = printed && !result.printedPages.isEmpty();
+    result.pageStart = engine.pageStart(engine.page(), showLabels ? &citation : nullptr);
+    if (showLabels) {
+        const auto &label = citation.isEmpty() ? result.pageStart : citation;
+        result.printedPage = engine.printedPageLabel(label);
+        const auto position = result.state.value("note_reference")
+                                      .toString(result.state.value("position").toString());
+        result.printedPosition =
+                position == label ? result.printedPage : engine.printedPageLabel(position);
     }
     took("page_start_ms");
     capturePageCoordinates(result.state, engine);

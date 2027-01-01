@@ -157,7 +157,7 @@ public:
                          QVector<int> *sourceOrder = nullptr,
                          std::function<bool()> current = {}) const override;
     // The start position of a page and its first words.
-    QString pageStart(int page) const override;
+    QString pageStart(int page, QString *citation = nullptr) const override;
     QString pageExcerpt(int page) const override;
     WordSelection wordAt(QPoint point) override;
     QImage imageAt(QPoint point, const QString &resource = {}) override;

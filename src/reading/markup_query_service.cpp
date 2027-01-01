@@ -52,7 +52,8 @@ ReaderMarkupFrame captureFrameMarkup(Engine &engine, const ReaderMarkupRequest &
 
 BookmarkLocations captureBookmarkLocations(Engine &engine, const QStringList &positions,
                                            bool rangeEndpoints, bool sourceOrder,
-                                           const std::function<bool()> &current, bool printed)
+                                           const std::function<bool()> &current, bool printed,
+                                           const QHash<int, QString> &noteReferences)
 {
     BookmarkLocations result;
     result.pages = engine.pagesOf(positions, rangeEndpoints, sourceOrder ? &result.order : nullptr,
@@ -63,13 +64,31 @@ BookmarkLocations captureBookmarkLocations(Engine &engine, const QStringList &po
         for (int &page : result.bookPages)
             page = page > 0 ? page - 1 : -1;
     }
-    for (const auto &position : positions) {
+    if (result.pages.size() != positions.size() || result.bookPages.size() != positions.size())
+        return {};
+    for (int i = 0; i < positions.size(); ++i) {
         if (current && !current())
             return {};
-        result.chapters.append(engine.chapterTitle(position));
+        const auto &position = positions.at(i);
+        // Keep the source fallback used by goTo when notes are off or the
+        // citation is gone. Two rows can cite the very same note character.
+        const auto reference = noteReferences.value(i);
+        const int screen = reference.isEmpty() ? -1 : engine.continuationPage(position, reference);
+        if (screen >= 0) {
+            result.pages[i] = screen;
+            result.bookPages[i] = screen;
+            if (engine.partOfBook()) {
+                const int body =
+                        engine.pagesOf({ reference }, false, nullptr, current).value(0, -1);
+                const int page = engine.bookPages({ reference }, current).value(0);
+                result.bookPages[i] = body >= 0 && page > 0 ? page - 1 + screen - body : -1;
+            }
+        }
+        const auto &label = screen >= 0 ? reference : position;
+        result.chapters.append(engine.chapterTitle(label));
         if (printed)
-            result.printedPages.append(engine.printedPageLabel(
-                    position, rangeEndpoints && result.printedPages.size() % 2 == 1));
+            result.printedPages.append(
+                    engine.printedPageLabel(label, rangeEndpoints && i % 2 == 1));
     }
     return result;
 }
@@ -109,7 +128,8 @@ void ReaderSession::MarkupQueryService::bookmarkPageLabels(
 
 void ReaderSession::MarkupQueryService::bookmarkLocations(
         QStringList positions, std::function<void(BookmarkLocations)> finished, bool rangeEndpoints,
-        bool sourceOrder, std::shared_ptr<std::atomic_bool> cancelled, bool wantPrinted)
+        bool sourceOrder, std::shared_ptr<std::atomic_bool> cancelled, bool wantPrinted,
+        const QHash<int, QString> &noteReferences)
 {
     const auto latest = session.scheduler.layouts();
     const auto job = latest->load();
@@ -117,14 +137,16 @@ void ReaderSession::MarkupQueryService::bookmarkLocations(
     const bool ready = session.layoutReady_;
     session.scheduler.query<BookmarkLocations>(
             [positions, job, latest, lease, ready, rangeEndpoints, sourceOrder, cancelled,
+             noteReferences,
              printed = wantPrinted && session.usePublisherPageNumbers](Engine &engine) {
                 const auto current = [latest, job, lease, ready, cancelled] {
                     return ready && latest->load() == job && lease && !lease->revoked()
                             && (!cancelled || !cancelled->load());
                 };
-                return current() ? captureBookmarkLocations(engine, positions, rangeEndpoints,
-                                                            sourceOrder, current, printed)
-                                 : BookmarkLocations{};
+                return current()
+                        ? captureBookmarkLocations(engine, positions, rangeEndpoints, sourceOrder,
+                                                   current, printed, noteReferences)
+                        : BookmarkLocations{};
             },
             [job, lease, cancelled](ReaderSession &owner) {
                 return owner.scheduler.currentLayout(job, lease)

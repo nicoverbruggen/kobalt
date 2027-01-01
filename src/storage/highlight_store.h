@@ -23,7 +23,7 @@ struct Highlight
     // Whether the omitted note is empty. Full records use `note` instead.
     bool compactNote = false;
     // Bookmark-only metadata carried by the shared annotation transaction.
-    QString bookmarkName = {}, bookmarkIcon = {};
+    QString bookmarkName = {}, bookmarkIcon = {}, bookmarkNoteReference = {};
 };
 
 struct HighlightExcerpt

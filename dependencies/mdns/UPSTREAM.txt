@@ -1,0 +1,8 @@
+The single-header mDNS library by Mattias Jansson is vendored unchanged from
+https://github.com/mjansson/mdns/tree/a569c4759bd47e0f2a7bfc4d4c19620445782806
+
+mdns.h SHA-256 e4ea21d627178f6b5501a608aceccd0cd6ac4e9f20922d42c0de140468479405
+LICENSE SHA-256 88d9b4eb60579c191ec391ca04c16130572d7eedc4a86daa58bf28c6e14c9bcd
+
+The upstream public domain dedication (The Unlicense) is in assets/notices/mdns.
+Update that file and assets/acknowledgments.json together with the header.

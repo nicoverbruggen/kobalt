@@ -861,7 +861,7 @@ private:
                     transfer::Hostname hostname;
                     const QHostAddress ip(address);
                     if ((ip.toIPv4Address() >> 24) != 127 && !cancelled.load()) {
-                        hostname.start(ip.toString(), [&](bool published) {
+                        hostname.start(ip.toIPv4Address(), [&](bool published) {
                             const auto url = published
                                     ? transfer::url(QStringLiteral("kobalt.local"),
                                                     listener.serverPort())

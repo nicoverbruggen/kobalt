@@ -1,5 +1,6 @@
 #include "library/transfer_server.h"
 #include "library/transfer_endpoint.h"
+#include "library/transfer_hostname.h"
 #include "library/book_metadata.h"
 #include "publication/whole_book_memory.h"
 #include "support/main_thread.h"
@@ -111,13 +112,90 @@ void transferAddresses()
                     && !matches(fallback, "kobalt.local", &pinOrigin)
                     && !matches(url("192.168.1.3", 80), "192.168.1.3", &pinOrigin),
             "Only the advertised host and port may pair, including on port 80");
-    require(publication("Established under name 'kobalt.local'") == Publication::Published
-                    && publication("Name collision, picking new name 'kobalt-2.local'.")
-                            == Publication::Withdrawn
-                    && publication("Established under name 'kobalt-2.local'")
-                            == Publication::Withdrawn
-                    && publication("Starting") == Publication::Waiting,
-            "Do not announce an unconfirmed or renamed host");
+}
+
+void transferHostname()
+{
+    using namespace transfer::mdns;
+    constexpr quint32 local = 0xc0a80103;
+    const auto question = QByteArray::fromHex("000000000001000000000000"
+                                              "064b4f42414c54056c6f63616c00"
+                                              "00010001");
+    require(inspect(question, local, false) == Action::Ignore
+                    && inspect(question, local, true) == Action::Answer,
+            "Answer case-insensitive A queries only after probing");
+    auto direct = question;
+    direct[direct.size() - 2] = char(0x80);
+    require(inspect(direct, local, true) == Action::Unicast,
+            "Recognize a request for a unicast response");
+    const auto proposed = probe(local);
+    require(proposed
+                    == QByteArray::fromHex("000000000001000000010000"
+                                           "066b6f62616c74056c6f63616c00"
+                                           "00ff0001"
+                                           "c00c00010001000000780004c0a80103"),
+            "Probe for all types with the proposed address in the authority section");
+    require(inspect(proposed, local, false) == Action::Ignore
+                    && inspect(proposed, local - 1, false) == Action::Conflict
+                    && inspect(proposed, local + 1, false) == Action::Ignore
+                    && inspect(proposed, local - 1, true) == Action::Defend,
+            "Break ties between simultaneous probes and defend an established address");
+    const auto defense = inspect(proposed, local - 1, true);
+    require(replyDelay(defense, 0) == 250 && replyDelay(defense, 240) == 10
+                    && replyDelay(defense, 250) == 0 && replyDelay(Action::Answer, 250) == 750,
+            "A defense brings the scheduled announcement forward before the third probe");
+    const auto active = announcement(local);
+    const auto goodbye = announcement(local, true);
+    require(active
+                            == QByteArray::fromHex("000084000000000100000000"
+                                                   "066b6f62616c74056c6f63616c00"
+                                                   "00018001000000780004c0a80103")
+                    && goodbye
+                            == QByteArray::fromHex("000084000000000100000000"
+                                                   "066b6f62616c74056c6f63616c00"
+                                                   "00018001000000000004c0a80103"),
+            "Publish only the selected A record and withdraw it with zero lifetime");
+    require(inspect(active, local, true) == Action::Ignore
+                    && inspect(active, local, false) == Action::Conflict
+                    && inspect(active, local + 1, true) == Action::Conflict
+                    && inspect(goodbye, local + 1, false) == Action::Ignore,
+            "Respect preexisting ownership and stop on a conflicting live answer");
+    auto ipv6 = active.left(26);
+    ipv6 += QByteArray::fromHex("001c8001000000780010fe800000000000000000000000000001");
+    require(inspect(ipv6, local, true) == Action::Conflict,
+            "Yield to an IPv6 owner of the same host name");
+    auto known = proposed;
+    known[7] = 1;
+    known[9] = 0;
+    require(inspect(known, local, true) == Action::Ignore,
+            "Suppress replies when the requester already knows the address");
+    auto legacy = question;
+    legacy[0] = 1;
+    legacy[1] = 2;
+    require(legacyAnswer(legacy, local)
+                    == QByteArray::fromHex("010284000001000100000000"
+                                           "064b4f42414c54056c6f63616c00"
+                                           "00010001"
+                                           "066b6f62616c74056c6f63616c00"
+                                           "000100010000000a0004c0a80103"),
+            "Echo the one-shot query with a ten-second answer and no cache flush");
+    auto both = legacy;
+    both[5] = 2;
+    both += QByteArray::fromHex("c00c001c0001");
+    require(inspect(both, local, true) == Action::Answer
+                    && legacyAnswer(both, local)
+                            == QByteArray::fromHex("010284000002000100000000"
+                                                   "064b4f42414c54056c6f63616c00"
+                                                   "00010001c00c001c0001"
+                                                   "066b6f62616c74056c6f63616c00"
+                                                   "000100010000000a0004c0a80103"),
+            "Preserve both questions in a compressed one-shot A and AAAA lookup");
+    require(legacyAnswer(both.chopped(1), local).isEmpty(), "Never echo an incomplete question");
+    auto other = question;
+    other[13] = 'X';
+    require(inspect(other, local, true) == Action::Ignore
+                    && inspect(proposed.chopped(1), local, true) == Action::Ignore,
+            "Ignore unrelated names and incomplete packets");
 }
 
 QByteArray readFile(const QString &path)
@@ -138,6 +216,7 @@ int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     transferAddresses();
+    transferHostname();
     require(argc == 2, "Expected a test EPUB");
     const auto book = readFile(QString::fromLocal8Bit(argv[1]));
     QTemporaryDir directory;

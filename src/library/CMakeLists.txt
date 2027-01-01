@@ -6,6 +6,7 @@ add_library(kobalt_library STATIC
     library_index.cpp
     library_store.cpp
     scanner.cpp
+    transfer_hostname.cpp
     transfer_server.cpp)
 set_target_properties(kobalt_library PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(kobalt_library

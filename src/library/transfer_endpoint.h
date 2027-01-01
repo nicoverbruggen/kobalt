@@ -22,16 +22,4 @@ inline bool matches(const QString &url, const QByteArray &host, const QByteArray
         return false;
     return !origin || *origin == base || (standard && *origin == base + ":80");
 }
-
-enum class Publication { Waiting, Published, Withdrawn };
-
-inline Publication publication(const QByteArray &line)
-{
-    if (line == "Established under name 'kobalt.local'")
-        return Publication::Published;
-    if (line.startsWith("Name collision") || line.startsWith("Failed")
-        || line.startsWith("Established under name"))
-        return Publication::Withdrawn;
-    return Publication::Waiting;
-}
 } // namespace kobalt::library::transfer

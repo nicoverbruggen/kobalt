@@ -24,6 +24,17 @@
   },
   {
     "group": "kobalt",
+    "name": "mdns",
+    "version": "a569c475",
+    "description": "Local hostname discovery during Wi-Fi book transfers. By Mattias Jansson.",
+    "license": "Public domain (The Unlicense)",
+    "url": "https://github.com/mjansson/mdns",
+    "notices": [
+      "mdns"
+    ]
+  },
+  {
+    "group": "kobalt",
     "name": "QR Code generator",
     "version": "1.8.0",
     "description": "QR codes for local book transfers. Copyright Project Nayuki.",

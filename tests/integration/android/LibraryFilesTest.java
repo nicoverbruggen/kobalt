@@ -34,6 +34,28 @@ public final class LibraryFilesTest {
                 "A nameless reimport duplicated an EPUB3");
         check(books.list().length == 1 && fresh.list().length == 1, "Duplicate private EPUB");
 
+        for (String suffix : new String[]{".md", ".markdown"}) {
+            File legacy = root.resolve("legacy" + suffix).toFile();
+            byte[] notes = "# Reading Notes\n\nA **chapter** about gardening.\n"
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            LibraryFiles.Source share = () -> new ByteArrayInputStream(notes);
+            File saved = LibraryFiles.importBook(legacy, "Reading.Notes" + suffix, null, null,
+                    share, () -> true).file;
+            LibraryFiles.Import reopened = LibraryFiles.importBook(legacy, "Reading.Notes.txt",
+                    null, "text/markdown", share, () -> true);
+            check(saved.equals(reopened.file) && legacy.list().length == 1, "Reuse prior Markdown share");
+            reopened.discard();
+            check(saved.isFile(), "Keep the original on cancellation");
+            File plain = LibraryFiles.importBook(legacy, "Reading.Notes.txt", "text/plain", null,
+                    share, () -> true).file;
+            check(plain.getName().endsWith(".txt") && !plain.equals(saved), "Keep plain text separate");
+            check(saved.equals(LibraryFiles.importBook(legacy, "Reading.Notes.TXT", "text/x-markdown",
+                    null, share, () -> true).file), "Provider MIME selects the matching Markdown copy");
+            File changed = LibraryFiles.importBook(legacy, "Reading.Notes.txt", "text/markdown", null,
+                    () -> new ByteArrayInputStream(new byte[]{65}), () -> true).file;
+            check(changed.getName().endsWith(".txt") && !changed.equals(plain), "Keep changed text distinct");
+        }
+
         // Check the limits without writing a gigabyte to the test directory.
         check(LibraryFiles.MAX_IMPORT_BYTES == (1L << 30), "Allow imports up to 1 GiB");
 
@@ -79,6 +101,13 @@ public final class LibraryFilesTest {
                 () -> new ByteArrayInputStream(large), () -> true) && Files.size(folderNote) == large.length,
                 "Folder Markdown truncated");
         PickerDelivery picker = new PickerDelivery();
+        check(LibraryFiles.importExtension("book.FB2", "text/xml").equals(".fb2"), "XML provider");
+        LibraryFiles.Import rejected = LibraryFiles.importBook(books, "Bad.fb2", "application/octet-stream",
+                null, () -> new ByteArrayInputStream(new byte[]{1, 2, 3}), () -> true);
+        long rejection = picker.beginImport();
+        check(picker.stageImport(rejection, () -> { throw new AssertionError("Accepted invalid book"); },
+                rejected::discard) && picker.finishBook(rejection, false) && !rejected.file.exists(),
+                "Failed validation discards the new private copy");
         String[] syncName = { "book.epub" };
         long direct = picker.beginImport();
         check(picker.stageImport(direct, () -> syncName[0] = "book.epub3", reused::discard), "Stage reimport");

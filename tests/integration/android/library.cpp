@@ -1,5 +1,7 @@
 #include "hosts/android/library_files.h"
 #include "hosts/android/library_open.h"
+#include "publication/publication.h"
+#include "publication/whole_book_memory.h"
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -9,6 +11,48 @@ class LibraryTests final : public QObject
 {
     Q_OBJECT
 private slots:
+
+    void rejectedImport_data()
+    {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<QString>("expected");
+        const QString license = "META-INF/license.lcpl";
+        auto loan = Publication::document(license, "{}");
+        QString error;
+        QVERIFY(loan.append(license, "{}", &error));
+        QTest::newRow("protected") << loan.finish(&error) << strings::get("opening.protected");
+        QFile book(KOBALT_TEST_BOOK);
+        QVERIFY(book.open(QIODevice::ReadOnly));
+        QTest::newRow("truncated") << book.read(1024) << strings::get("opening.damaged");
+        const QString container = "META-INF/container.xml";
+        auto incomplete = Publication::document(container, "<container/>");
+        QVERIFY(incomplete.append(container, "<container/>", &error));
+        QTest::newRow("no-inspection-error")
+                << incomplete.finish(&error) << strings::get("error.cannot_read_the_publication");
+    }
+
+    void rejectedImport()
+    {
+        QFETCH(QByteArray, bytes);
+        QFETCH(QString, expected);
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QFile copy(root.filePath("copy.epub"));
+        QVERIFY(copy.open(QIODevice::WriteOnly));
+        QCOMPARE(copy.write(bytes), bytes.size());
+        copy.close();
+        library::Store store(root.filePath("profile"), std::make_shared<library::LocalSource>());
+        QList<bool> decisions;
+        const auto finish = [&](bool accept) {
+            decisions.append(accept);
+            return true;
+        };
+        QString error;
+        QVERIFY(!android::acceptImport(store, copy.fileName(), { "Loan.epub", finish }, error));
+        QCOMPARE(decisions, QList<bool>{ false });
+        QVERIFY(store.index().books.isEmpty());
+        QCOMPARE(error, expected);
+    }
 
     void markdownCopies()
     {
@@ -29,7 +73,26 @@ private slots:
         QVERIFY(copy.write("# Morning\n") > 0);
         copy.close();
         library::Store store(root.filePath("profile"), std::make_shared<library::LocalSource>());
-        QVERIFY(store.addBook(copy.fileName(), "Morning.MD"));
+        bool accepted = false;
+        QVERIFY(!store.addBook(copy.fileName(), "Morning.MD", [] { return false; }));
+        QVERIFY(!store.index().books.contains(copy.fileName()));
+        QFile invalid(root.filePath("bad.fb2"));
+        QVERIFY(invalid.open(QIODevice::WriteOnly));
+        QVERIFY(invalid.write("invalid") > 0);
+        invalid.close();
+        const auto claim = [&] {
+            accepted = true;
+            return true;
+        };
+        QVERIFY(!store.addBook(invalid.fileName(), "Invalid.fb2", claim));
+        QVERIFY(!accepted && !store.index().books.contains(invalid.fileName()));
+        setMemorySampleProvider([] { return MemorySample{ 500000, 100000 }; });
+        const bool importedUnderPressure = store.addBook(copy.fileName(), "Morning.MD", claim);
+        setMemorySampleProvider({});
+        QVERIFY(!importedUnderPressure && !accepted
+                && !store.index().books.contains(copy.fileName()));
+        QVERIFY(store.addBook(copy.fileName(), "Morning.MD", claim));
+        QVERIFY(accepted);
         QCOMPARE(store.index().books.value(copy.fileName()).displayTitle(), "Morning");
         QVERIFY(store.addBook(copy.fileName(), "Evening"));
         QCOMPARE(store.index().books.value(copy.fileName()).displayTitle(), "Evening");

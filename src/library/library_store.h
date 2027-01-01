@@ -7,6 +7,10 @@
 #include <atomic>
 #include <utility>
 
+namespace kobalt {
+struct BookInspection;
+}
+
 namespace kobalt::library {
 // The library a host shows: its index file, the cover folder and the scanner.
 // Every change saves the index shortly afterwards and calls `changed`.
@@ -80,9 +84,12 @@ public:
     void addFolder(const Folder &folder);
     void addFolders(const QVector<Folder> &folders);
     void removeFolder(const QString &key);
-    // Adds a local file opened on its own. Returns false for a file that is
-    // not an unprotected EPUB.
-    bool addBook(const QString &path, const QString &sourceName = {});
+    // Adds a local file opened on its own. A direct importer can request
+    // the failed EPUB inspection to explain a rejection.
+    // An importer can still cancel while metadata is being read. Claim its
+    // copy only after validation, before publishing the entry.
+    bool addBook(const QString &path, const QString &sourceName = {},
+                 const std::function<bool()> &accept = {}, BookInspection *failure = nullptr);
     void removeBook(const QString &key);
     void setMark(const QString &key, Book::Mark mark);
     void setOpened(const QString &key);

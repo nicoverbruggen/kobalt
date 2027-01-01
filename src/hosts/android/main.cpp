@@ -254,18 +254,18 @@ public:
         qApp->installEventFilter(this);
         android::setCallbacks(
                 this,
-                [this](const QString &path, qint64 request, android::FinishImport finish) {
+                [this](const QString &path, qint64 request, android::PendingImport pending) {
                     if (!request) {
                         if (path.isEmpty()) {
                             cancelSupersededCopy();
                             return;
                         }
                         libraryOpen.cancel();
-                        const auto open = [this, path, finish = std::move(finish)](bool ok) {
+                        const auto open = [this, path, pending = std::move(pending)](bool ok) {
                             if (ok)
-                                openBook(path, {}, shell::StartScreen::Origin::Direct, finish);
-                            else if (finish)
-                                finish(false);
+                                openBook(path, {}, shell::StartScreen::Origin::Direct, pending);
+                            else if (pending.finish)
+                                pending.finish(false);
                         };
                         start->finishSettingsForOpen(open);
                         return;
@@ -372,14 +372,9 @@ public:
             // frame. Restore the Library only on exit, cancellation or failure.
             const auto recent = controller.takeRecentBook(store);
             if (!replacementPath.isEmpty()) {
-                auto finish = std::exchange(replacementImport, {});
-                if (finish && !finish(true)) {
-                    replacementPath.clear();
-                    returnToLibrary();
-                    return;
-                }
                 openBook(std::exchange(replacementPath, {}), {},
-                         shell::StartScreen::Origin::HeldFrame);
+                         shell::StartScreen::Origin::HeldFrame,
+                         std::exchange(replacementImport, {}));
                 return;
             }
             if (!recent.isEmpty() && store.index().books.contains(recent)) {
@@ -435,7 +430,7 @@ private:
     QString openingPath;
     // Open With waits for an interactive save before replacing the reader.
     QString replacementPath;
-    android::FinishImport replacementImport;
+    android::PendingImport replacementImport;
     shell::WidgetCanvas *canvas;
     shell::SurfaceHandoff surfaceHandoff{ *this };
     android::CanvasRefresh *libraryRefresh = nullptr;
@@ -583,8 +578,9 @@ private:
 
     void openBook(const QString &path, const android::LibraryOpen::Selection &selection = {},
                   shell::StartScreen::Origin origin = shell::StartScreen::Origin::Direct,
-                  android::FinishImport finish = {})
+                  android::PendingImport pending = {})
     {
+        const auto &finish = pending.finish;
         if (closing) {
             if (finish)
                 finish(false);
@@ -605,29 +601,37 @@ private:
         // start only the latest request once the old engine has drained.
         if (!replacementPath.isEmpty()) {
             discardReplacement();
-            replacementImport = std::move(finish);
+            replacementImport = std::move(pending);
             replacementPath = path;
             return;
         }
         if (controller.reading() && !start->openingCanvas() && selection.key.isEmpty()) {
             android::setPageButtonsAvailable(false);
             discardReplacement();
-            replacementImport = std::move(finish);
+            replacementImport = std::move(pending);
             replacementPath = path;
             // A text size change can be closing the reader already.
             controller.cancelReload();
             controller.window()->close();
             return;
         }
-        if (finish && !finish(true))
-            return;
         QString key = selection.key;
         const bool openingPrepared = !key.isEmpty();
         if (!openingPrepared) {
             // Document picking and Android Open With use the same library path.
             key = QFileInfo(path).absoluteFilePath();
-            if (!store.index().books.contains(key))
+            if (finish) {
+                QString error;
+                if (!android::acceptImport(store, key, pending, error)) {
+                    if (origin == shell::StartScreen::Origin::HeldFrame)
+                        returnToLibrary();
+                    if (!error.isEmpty())
+                        start->showLibraryError(error);
+                    return;
+                }
+            } else if (!store.index().books.contains(key)) {
                 store.addBook(path, android::syncFilename(path));
+            }
             if (!store.index().books.contains(key))
                 key.clear();
         }
@@ -717,8 +721,8 @@ private:
     void discardReplacement()
     {
         replacementPath.clear();
-        if (auto finish = std::exchange(replacementImport, {}))
-            finish(false);
+        if (auto pending = std::exchange(replacementImport, {}); pending.finish)
+            pending.finish(false);
     }
 
     bool cancelReplacement()

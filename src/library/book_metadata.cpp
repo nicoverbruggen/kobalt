@@ -1,5 +1,6 @@
 #include "book_metadata.h"
 #include "publication/fiction_book.h"
+#include "publication/local_resources.h"
 #include "publication/metadata_direction.h"
 #include "publication/book_cover.h"
 #include "publication/publication.h"
@@ -8,6 +9,7 @@
 #include <QImageReader>
 #include <QUrl>
 #include <QXmlStreamReader>
+#include <utility>
 
 namespace kobalt::library {
 QImage readShelfCover(const QString &path)
@@ -199,24 +201,28 @@ int bookExtensionStart(const QString &name)
 }
 
 BookMetadata readBookMetadata(QIODevice &source, const QString &name, QSize maxCover,
-                              const std::atomic_bool *cancelled)
+                              const std::atomic_bool *cancelled, BookInspection *failure)
 {
     const auto *provider = BookProviders::builtIn().resolve({ name });
     if (cancelled && provider && provider->id == "fb2")
         return previewFictionBook(source, name, maxCover, cancelled);
     if (provider && provider->preview)
         return provider->preview(source, name, maxCover);
-    return readBookMetadata(source, maxCover);
+    return readBookMetadata(source, maxCover, failure);
 }
 
-BookMetadata readBookMetadata(QIODevice &source, QSize maxCover)
+BookMetadata readBookMetadata(QIODevice &source, QSize maxCover, BookInspection *failure)
 {
     BookMetadata metadata;
     Publication publication;
-    QString error;
-    if (!publication.inspect(source, &error) || publication.protectedBook()) {
+    if (!publication.inspect(source, nullptr, failure ? &failure->result : nullptr)
+        || publication.protectedBook()) {
         if (publication.protectedBook())
             metadata.result = BookMetadata::Result::Protected;
+        if (failure) {
+            failure->size = source.size();
+            failure->publication = std::move(publication);
+        }
         return metadata;
     }
     return readBookMetadata(source, publication, maxCover);

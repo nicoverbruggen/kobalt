@@ -227,21 +227,6 @@ struct ReaderLifecycleController::InspectedBook
     QString failure;
 };
 
-static QString inspectionMessage(const InspectedSource &source, const QString &path)
-{
-    if (!QFileInfo::exists(path))
-        return strings::get("error.the_book_is_no_longer_available");
-    // Adobe's protection leaves its rights file next to the encrypted content.
-    if (source.publication.protectedBook()
-        || source.publication.names().contains("META-INF/rights.xml"))
-        return strings::get("opening.protected");
-    const auto *failure = source.result.failure();
-    // A cut-off file has no readable ZIP directory, or is too short for one.
-    const bool damaged = !failure || failure->kind != OpeningFailureKind::Unsupported
-            || failure->reason == "error.unsupported_publication_directory" || source.size < 22;
-    return damaged ? strings::get("opening.damaged") : openingMessage(source.result);
-}
-
 // The engine gives this reason for content that it cannot load. Nickel books
 // keep the engine's own words.
 static QString failedOpeningMessage(const OpeningResult &result)
@@ -336,7 +321,9 @@ void ReaderLifecycleController::begin(BookOpen book)
              prior](std::shared_ptr<const InspectedSource> source) {
                 InspectedBook input{ id, std::move(source), {}, {}, {} };
                 if (!input.source->resources) {
-                    input.failure = inspectionMessage(*input.source, book.path);
+                    input.failure = QFileInfo::exists(book.path)
+                            ? inspectionMessage(*input.source)
+                            : strings::get("error.the_book_is_no_longer_available");
                 } else if (!lease->revoked()) {
                     input.state = prior ? *prior
                                         : openingState(paths, id, book.path,

@@ -228,25 +228,28 @@ Battery battery()
 }
 } // namespace kobalt::android
 
-extern "C" JNIEXPORT void JNICALL Java_org_kobalt_android_KobaltActivity_openBook(
-        JNIEnv *, jobject activity, jstring value, jlong request, jlong generation)
+extern "C" JNIEXPORT void JNICALL
+Java_org_kobalt_android_KobaltActivity_openBook(JNIEnv *, jobject activity, jstring value,
+                                                jlong request, jlong generation, jstring sourceName)
 {
     if (!value)
         return;
     const auto path = QJniObject(value).toString();
-    QMetaObject::invokeMethod(qApp, [path, request, generation, activity = QJniObject(activity)] {
-        if (!owner || !bookOpened
-            || !activity.callMethod<jboolean>("currentBookRequest", generation))
-            return;
-        auto finish = [activity, generation](bool accept) {
-            return bool(activity.callMethod<jboolean>("finishBookRequest", generation,
-                                                      jboolean(accept)));
-        };
-        if (!request && !path.isEmpty())
-            bookOpened(path, request, finish);
-        else if (finish(true))
-            bookOpened(path, request, {});
-    });
+    const auto name = sourceName ? QJniObject(sourceName).toString() : QString();
+    QMetaObject::invokeMethod(
+            qApp, [path, request, generation, name, activity = QJniObject(activity)] {
+                if (!owner || !bookOpened
+                    || !activity.callMethod<jboolean>("currentBookRequest", generation))
+                    return;
+                auto finish = [activity, generation](bool accept) {
+                    return bool(activity.callMethod<jboolean>("finishBookRequest", generation,
+                                                              jboolean(accept)));
+                };
+                if (!request && !path.isEmpty())
+                    bookOpened(path, request, { name, finish });
+                else if (finish(true))
+                    bookOpened(path, request, {});
+            });
 }
 
 extern "C" JNIEXPORT void JNICALL Java_org_kobalt_android_KobaltActivity_surfaceResized(

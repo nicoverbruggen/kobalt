@@ -2,6 +2,7 @@
 #include "support/document_title.h"
 #include "support/qt_compat.h"
 #include "book_metadata.h"
+#include "publication/local_resources.h"
 #include "support/diagnostics.h"
 #include "support/main_thread.h"
 #include <QDateTime>
@@ -421,8 +422,11 @@ void Store::removeFolder(const QString &key)
     touch();
 }
 
-bool Store::addBook(const QString &path, const QString &sourceName)
+bool Store::addBook(const QString &path, const QString &sourceName,
+                    const std::function<bool()> &accept, BookInspection *failure)
 {
+    if (failure)
+        *failure = {};
     if (!ready)
         return false;
     const QFileInfo info(path);
@@ -436,8 +440,8 @@ bool Store::addBook(const QString &path, const QString &sourceName)
     // changing which provider opens the copy.
     const auto title = documentTitle(sourceName);
     const auto name = title.isEmpty() ? info.fileName() : title + '.' + bookSuffix(path);
-    const auto metadata = readBookMetadata(file, name);
-    if (metadata.result != BookMetadata::Result::Ok)
+    const auto metadata = readBookMetadata(file, name, coverSize, nullptr, failure);
+    if (metadata.result != BookMetadata::Result::Ok || (accept && !accept()))
         return false;
     // A file below a library folder already belongs to it.
     auto book = data.books.value(key);

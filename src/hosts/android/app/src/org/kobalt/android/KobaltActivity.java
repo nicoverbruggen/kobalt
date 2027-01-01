@@ -99,7 +99,7 @@ public class KobaltActivity extends QtActivity {
     private volatile long libraryContentSize;
     private int surfaceWidth, surfaceHeight;
     private int surfaceLeft, surfaceTop, surfaceRight, surfaceBottom, surfaceCorner;
-    private native void openBook(String path, long request, long generation);
+    private native void openBook(String path, long request, long generation, String sourceName);
 
     // Qt checks the generation again when its queued open reaches the reader.
     public boolean currentBookRequest(long generation) { return picker.current(generation); }
@@ -490,10 +490,8 @@ public class KobaltActivity extends QtActivity {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
-        // Some document providers label Markdown as plain text. Check the suffix on import.
-        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
-                "application/epub+zip", "application/x-fictionbook+xml", "application/zip",
-                "text/markdown", "text/x-markdown", "text/plain" });
+        // Providers can report FB2 as generic binary or XML. LibraryFiles
+        // checks the filename and supported MIME fallbacks after selection.
         try { startActivityForResult(intent, PICK_BOOK); }
         catch (android.content.ActivityNotFoundException error) { toast("No document picker is installed."); }
     }
@@ -752,14 +750,14 @@ public class KobaltActivity extends QtActivity {
                         destination, documentName(document))) return;
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    picker.book(generation, () -> openBook(destination, request, generation));
+                    picker.book(generation, () -> openBook(destination, request, generation, null));
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     if (!picker.current(generation) || isDestroyed()) return;
                     toast("Could not open book. " + error.getMessage());
                     // An empty path returns the library from its loading view.
-                    if (picker.ready()) openBook("", request, generation);
+                    if (picker.ready()) openBook("", request, generation, null);
                 });
             }
         });
@@ -782,7 +780,8 @@ public class KobaltActivity extends QtActivity {
             if (!picker.current(generation)) return;
             try {
                 String name = documentName(uri);
-                String type = LibraryFiles.extension(name).isEmpty()
+                String suffix = LibraryFiles.extension(name);
+                String type = suffix.isEmpty() || suffix.equals(".txt")
                         ? PickerDelivery.label(null, () -> getContentResolver().getType(uri)) : null;
                 // Load preferences on the importer. Qt only publishes the prepared
                 // edit in memory, leaving the disk write to Android's apply().
@@ -799,13 +798,13 @@ public class KobaltActivity extends QtActivity {
                 }
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    picker.book(generation, () -> openBook(path, 0, generation));
+                    picker.book(generation, () -> openBook(path, 0, generation, name));
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     if (!picker.current(generation) || isDestroyed()) return;
                     toast("Could not open book. " + error.getMessage());
-                    picker.book(generation, () -> openBook("", 0, generation));
+                    picker.book(generation, () -> openBook("", 0, generation, null));
                 });
             }
         });

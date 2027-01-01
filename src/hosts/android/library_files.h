@@ -1,4 +1,6 @@
 #pragma once
+#include "runtime.h"
+#include "app/messages/opening_message.h"
 #include "library/library_store.h"
 #include "publication/book_provider.h"
 #include <QCryptographicHash>
@@ -6,6 +8,21 @@
 #include <QFileInfo>
 
 namespace kobalt::android {
+inline bool acceptImport(library::Store &store, const QString &path, const PendingImport &pending,
+                         QString &error)
+{
+    error.clear();
+    const auto &finish = pending.finish;
+    BookInspection failure;
+    const bool accepted = store.index().books.contains(path)
+            ? finish(true)
+            : store.addBook(path, pending.name, [&] { return finish(true); }, &failure);
+    if (!accepted && finish(false))
+        error = failure.result.ready() ? strings::get("error.cannot_read_the_publication")
+                                       : inspectionMessage(failure);
+    return accepted;
+}
+
 inline QString libraryCachePath(const QString &appData, const library::Book &book)
 {
     const auto hash = QCryptographicHash::hash(book.key.toUtf8(), QCryptographicHash::Sha1).toHex();

@@ -23,11 +23,15 @@ final class LibraryFiles {
         }
     }
 
+    private static boolean markdownType(String type) {
+        return "text/markdown".equals(type) || "text/x-markdown".equals(type);
+    }
+
     static String importExtension(String name, String... types) throws IOException {
         String suffix = extension(name);
         if (!suffix.isEmpty()) return suffix;
         for (String type : types) {
-            if ("text/markdown".equals(type) || "text/x-markdown".equals(type)) return ".md";
+            if (markdownType(type)) return ".md";
             if ("application/x-fictionbook+xml".equals(type)) return ".fb2";
             if ("application/epub+zip".equals(type)) return ".epub";
         }
@@ -89,6 +93,14 @@ final class LibraryFiles {
             if (!copy(source, temporary, hash, MAX_IMPORT_BYTES, current)) return null;
             StringBuilder key = new StringBuilder();
             for (byte value : hash.digest()) key.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
+            // Earlier readers used the Markdown MIME type for shares named *.txt.
+            // Reuse that private path only when the content and type both match.
+            if (suffix.equals(".txt") && (markdownType(type) || markdownType(intentType))) {
+                for (String extension : new String[]{".md", ".markdown"}) {
+                    File previous = new File(books, key + extension);
+                    if (previous.isFile()) return new Import(previous, false);
+                }
+            }
             File destination = new File(books, key + suffix);
             if (destination.isFile()) return new Import(destination, false);
             // Progress and annotations follow the private path. Beta 12 always used .epub.

@@ -48,7 +48,7 @@ kobuild_ready() {
     local sdk=$home/current commit
     commit=$(sed -n 's/^set(commit \([0-9a-f]*\))$/\1/p' "$root/cmake/install-kobuild.cmake" 2>/dev/null) || return 1
     [[ -n $commit && -f $sdk/commit && $(<"$sdk/commit") == "$commit" &&
-       -f $home/kobuild && -f $sdk/version && $(<"$sdk/version") == 1.0.0-rc &&
+       -f $home/kobuild && -f $sdk/version && $(<"$sdk/version") == 1.0.0-rc.2 &&
        -f $sdk/host/platform && $(<"$sdk/host/platform") == "$(uname -s)-$(uname -m)" &&
        -s ${KOBALT_FONT_TABLE:-$root/build/kobuild/font-metadata/bundled_font_data.inc} ]]
 }

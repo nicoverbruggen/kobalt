@@ -30,7 +30,7 @@ The hook checks the commits entering the remote `develop` branch. It leaves othe
 
 ### Native SDK
 
-Use [kobuild v1.0.0-rc](https://github.com/nicoverbruggen/kobuild/releases/tag/v1.0.0-rc) on Apple Silicon or on Linux x86-64 or ARM64. Install the [Mac](#mac) or [Linux](#linux) desktop prerequisites for the font generator. Linux needs glibc 2.38 or newer, libstdc++, zlib, PCRE2-16, binutils and GNU tar. The Mac archive includes GNU tar. Use a checkout without spaces on a filesystem that supports hard links.
+Use [kobuild v1.0.0-rc.2](https://github.com/nicoverbruggen/kobuild/releases/tag/v1.0.0-rc.2) on Apple Silicon or on Linux x86-64 or ARM64. Install the [Mac](#mac) or [Linux](#linux) desktop prerequisites for the font generator. Linux needs glibc 2.38 or newer, libstdc++, zlib, PCRE2-16, binutils and GNU tar. The Mac archive includes GNU tar. Use a checkout without spaces on a filesystem that supports hard links.
 
 ```sh
 bash platforms/prepare-dependencies.sh --native
@@ -40,7 +40,7 @@ bash cmake/kindle/build.sh
 bash cmake/pocketbook/build.sh
 ```
 
-Run setup again if you installed the withdrawn kobuild 1.0.0 SDK. A Kobo Qt 5 package built with that SDK crashed Nickel on firmware 4. The build scripts treat that SDK as missing.
+When upgrading from RC1, rerun native setup and use a fresh build directory so cached compiler settings cannot retain the old header order. Replace the withdrawn kobuild 1.0.0 SDK as well. A Kobo Qt 5 package built with that SDK crashed Nickel on firmware 4. The build scripts treat that SDK as missing.
 
 Setup checks the host archive's SHA-256 against `cmake/install-kobuild.cmake` before extraction. Set `KOBUILD_ARCHIVE` to a downloaded host tar to use the same check offline. The installer checks `current/version` and `current/commit` against the pins after installation and before reusing a cached SDK. If the installed files disagree with the archive stamp, run setup with a fresh `KOBUILD_HOME`. The default is `build/reader-sdk/`. To share the SDK, use the same dedicated absolute path without spaces for setup and builds.
 
@@ -56,7 +56,7 @@ The [Kindle and PocketBook evaluation commands](release-evaluation.md#kindle-and
 
 ### Container SDKs
 
-The fallback images come from kobuild v0.7.0 and the PocketBook Rockchip image from v0.8.0. The v1.0.0-rc release supplies native archives.
+The fallback images come from kobuild v0.7.0 and the PocketBook Rockchip image from v0.8.0. The v1.0.0-rc.2 release supplies native archives.
 
 From this checkout, run `bash platforms/prepare-dependencies.sh` to pull the pinned Kobo Qt 5, Kobo Qt 6, Android, Linux desktop, Kindle and PocketBook SDK images. Start Docker first, or set `CONTAINER_ENGINE=podman` to use Podman. The script prints the target count and streams the engine’s layer progress. It then verifies and caches the pinned library and runtime font archives in the shared [dependency cache](#dependency-cache). Rerun it after an interruption or a pin change. Cached layers and verified archives can be reused. The first build still compiles libraries for its target. Android Gradle downloads and device validation fixtures are separate.
 
@@ -424,7 +424,7 @@ Run `bash cmake/pocketbook/build.sh` to build both 32-bit ARM readers and packag
 
 The container build uses two Linux AMD64 SDK images. Pull the pinned soft-float image with `docker pull --platform linux/amd64 "$(sh cmake/sdk-image.sh pocketbook)"`. Pull the pinned v0.8.0 Rockchip image with `docker pull --platform linux/amd64 "$(sh cmake/sdk-image.sh pocketbook-armhf)"`. Set `KOBALT_POCKETBOOK_SDK_IMAGE` or `KOBALT_POCKETBOOK_ARMHF_SDK_IMAGE` to override either image. For Podman, use `podman pull` and set `CONTAINER_ENGINE=podman`. Each build checks its ARM ABI, loader, libraries and glibc requirements. The ZIP records the build number in `applications/kobalt/assets/manifest.json`.
 
-Blaze uses the bundled libjpeg-turbo headers before the PocketBook SDK headers. The Rockchip SDK ships JPEG v8 headers, but Kobalt links the v6b ABI. The decoder checks this at compile time. If the check fails, verify the include paths and the linked archive together.
+The native compiler searches Blaze's libjpeg-turbo include directory before the PocketBook SDK headers. The Rockchip SDK ships JPEG v8 headers, but Kobalt links the v6b ABI. The decoder checks this at compile time. If the check fails, verify the include paths and the linked archive together.
 
 See [device support](device-support.md#pocketbook) and [PocketBook validation](validation/pocketbook.md) for compatibility and test coverage.
 

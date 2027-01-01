@@ -21,7 +21,7 @@ bash tools/git/test.sh
     echo 'set(commit abc123)' > "$root/cmake/install-kobuild.cmake"
     echo fonts > "$root/build/kobuild/font-metadata/bundled_font_data.inc"
     touch "$root/build/reader-sdk/kobuild"
-    echo 1.0.0-rc > "$root/build/reader-sdk/current/version"
+    echo 1.0.0-rc.2 > "$root/build/reader-sdk/current/version"
     echo "$(uname -s)-$(uname -m)" > "$root/build/reader-sdk/current/host/platform"
     if kobuild_ready; then exit 1; fi
     for commit in def456 abc123-modified; do
@@ -30,9 +30,11 @@ bash tools/git/test.sh
     done
     echo abc123 > "$root/build/reader-sdk/current/commit"
     kobuild_ready
-    echo 1.0.0 > "$root/build/reader-sdk/current/version"
-    if kobuild_ready; then exit 1; fi
-    echo 1.0.0-rc > "$root/build/reader-sdk/current/version"
+    for version in 1.0.0 1.0.0-rc; do
+        echo "$version" > "$root/build/reader-sdk/current/version"
+        if kobuild_ready; then exit 1; fi
+    done
+    echo 1.0.0-rc.2 > "$root/build/reader-sdk/current/version"
     echo 'set(commit PENDING)' > "$root/cmake/install-kobuild.cmake"
     if kobuild_ready; then exit 1; fi
     kobuild_ready() { return 0; }

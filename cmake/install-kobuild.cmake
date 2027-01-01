@@ -3,11 +3,11 @@ cmake_minimum_required(VERSION 3.22)
 # The host tar contains executable setup code. Pin it before extracting anything.
 # Also require the kobuild commit that the SDK was built from. The version alone
 # does not identify a build. kobuild_ready reads the commit from this file.
-set(version 1.0.0-rc)
-set(commit 5e8904a3e7db260b8ba96949491fea70702308a0)
-set(Darwin-arm64 da5ea587e7e5b17661088fbb7b1c8323e23dc6d4b3e7ef7a9c21f70512865df4)
-set(Linux-aarch64 c509adb7eb6c328bc327337cd0f6ea43471b0554a98d276e66aa7af64f9babc4)
-set(Linux-x86_64 bab83da379cc09d18f3de506d94afa3bae6b698d28773078509c95e7426e133f)
+set(version 1.0.0-rc.2)
+set(commit e50c8853ff601d84a32d40fa75f553b0829612f2)
+set(Darwin-arm64 0b904ef46dc1c1341bddc54aa77aa8f906539d5fc3486af493ef2e6630d0bccd)
+set(Linux-aarch64 1004c9a8ff82fc69e4f59099b6808f365696f2a7a0fe64499e3a551632eca8da)
+set(Linux-x86_64 ba89cfcc1e80a2194a9a3726a1bfa33fd93de1ab7763a3e19cefc29fb6c4fadd)
 execute_process(COMMAND uname -m OUTPUT_VARIABLE arch OUTPUT_STRIP_TRAILING_WHITESPACE
     COMMAND_ERROR_IS_FATAL ANY)
 set(host "${CMAKE_HOST_SYSTEM_NAME}-${arch}")

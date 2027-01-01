@@ -48,11 +48,6 @@ function(kobalt_local_engine)
         -DKOBALT_JPEG_ABI=62
         -DZLIB=ON -DUTF8PROC=ON -DFRIBIDI=ON -DLIBUNIBREAK=ON
         -DMATHML=ON -DMD4C=ON)
-    if(KOBALT_POCKETBOOK)
-        # The armhf compiler searches its sysroot before other system headers.
-        # Keep Blaze's pkg-config includes ahead of the SDK's libjpeg v8 headers.
-        list(APPEND options -DCMAKE_NO_SYSTEM_FROM_IMPORTED=ON)
-    endif()
     if((KOBALT_KINDLE OR KOBALT_POCKETBOOK) AND CMAKE_CROSSCOMPILING)
         # The standalone device SDKs keep zlib in its runtime prefix outside the sysroot.
         list(APPEND options

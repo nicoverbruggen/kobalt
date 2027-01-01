@@ -129,6 +129,10 @@ void checkSearchExcerptFit(bool privateText)
         require(excerpt.contains(QStringLiteral("…下人が雨やみを<b>"))
                         && excerpt.contains(QStringLiteral("っていた。広い門の…")),
                 "A Japanese search excerpt lost the text around the match");
+        const auto han = kobalt::ui::fitSearchExcerpt(QStringLiteral("𠀀"), QStringLiteral("中"),
+                                                      QStringLiteral("𠀁"), font, QSize(1000, 105));
+        require(han.contains(QStringLiteral("…𠀀<b>")) && han.contains(QStringLiteral("</b>𠀁…")),
+                qPrintable("Lost supplementary Han context in " + han));
     }
     for (const auto &hit : hits) {
         for (const auto &bounds : { QSize(102, 34), QSize(175, 76), QSize(410, 105) }) {

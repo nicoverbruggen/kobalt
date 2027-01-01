@@ -559,14 +559,25 @@ QString fitSearchExcerpt(const QString &before, const QString &match, const QStr
     const QString marked = "<b><u>" + match.toHtmlEscaped() + "</u></b>";
     // Chinese and Japanese have no spaces between words. A line can break at any
     // of their characters, so an excerpt can start or end there too.
-    const auto isBoundary = [](QChar ch) {
-        const auto script = ch.script();
+    const auto isBoundary = [](const QString &text, int i) {
+        const auto ch = text.at(i);
+        uint scalar = ch.unicode();
+        if (ch.isHighSurrogate() && i + 1 < text.size() && text.at(i + 1).isLowSurrogate())
+            scalar = QChar::surrogateToUcs4(ch, text.at(i + 1));
+        else if (ch.isLowSurrogate() && i && text.at(i - 1).isHighSurrogate())
+            scalar = QChar::surrogateToUcs4(text.at(i - 1), ch);
+        const auto script = QChar::script(scalar);
         return ch.isSpace() || script == QChar::Script_Han || script == QChar::Script_Hiragana
                 || script == QChar::Script_Katakana;
     };
     // Context without a word boundary always produces the marked match alone.
-    if (std::none_of(left.cbegin(), left.cend(), isBoundary)
-        && std::none_of(right.cbegin(), right.cend(), isBoundary))
+    const auto hasBoundary = [&](const QString &text) {
+        for (int i = 0; i < text.size(); ++i)
+            if (isBoundary(text, i))
+                return true;
+        return false;
+    };
+    if (!hasBoundary(left) && !hasBoundary(right))
         return searchExcerptBlock(marked);
     const QChar ellipsis(0x2026);
     const auto html = [&] {
@@ -615,13 +626,13 @@ QString fitSearchExcerpt(const QString &before, const QString &match, const QStr
     // The engine can supply partial words even before we trim. Keep all
     // spacing and punctuation next to the match, and drop the outer words.
     int first = 0;
-    while (first < left.size() && !isBoundary(left.at(first)))
+    while (first < left.size() && !isBoundary(left, first))
         ++first;
     while (first < left.size() && left.at(first).isSpace())
         ++first;
     left.remove(0, first);
     int end = right.size();
-    while (end > 0 && !isBoundary(right.at(end - 1)))
+    while (end > 0 && !isBoundary(right, end - 1))
         --end;
     while (end > 0 && right.at(end - 1).isSpace())
         --end;

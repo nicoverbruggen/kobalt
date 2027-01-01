@@ -616,16 +616,12 @@ bool EngineDocument::prepareMainTextHints(const std::function<bool()> &current)
 {
     if (!current())
         return false;
-#ifdef KOBLAZE_CANCEL_CHECK
     try {
         StopCheck check(current);
         mainTextHints(true);
     } catch (const KoblazeRenderCancelled &) {
         return false;
     }
-#else
-    mainTextHints(true);
-#endif
     return current();
 }
 
@@ -712,15 +708,11 @@ bool EngineDocument::resolveTocFragments(int item) const
         source_->boundaries.pendingTocFragments.remove(path);
         return true;
     };
-#ifdef KOBLAZE_CANCEL_CHECK
     try {
         return scan();
     } catch (const KoblazeRenderCancelled &) {
         return false;
     }
-#else
-    return scan();
-#endif
 }
 
 QString EngineDocument::chapterBoundaryPosition(const QVector<ChapterLink> &links, int index,

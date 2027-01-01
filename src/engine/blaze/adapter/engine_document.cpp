@@ -2314,7 +2314,6 @@ bool EngineDocument::renderLayout()
 {
     activateFastShaping();
     applySlice();
-#if __has_include(<koblaze.h>)
     try {
         engine_->Render();
     } catch (const KoblazeRenderCancelled &) {
@@ -2325,9 +2324,6 @@ bool EngineDocument::renderLayout()
         return false;
     }
     layoutInterrupted_ = false;
-#else
-    engine_->Render();
-#endif
     engine_->groupColumns(hideNonlinearFragments_, chapterStartsSpread_);
     cutSlice();
     return true;

@@ -787,7 +787,6 @@ bool EngineDocument::openResources(std::shared_ptr<ResourceCache> resources,
         restoreMainTextHints(saved.value("main_text_hints").toObject());
         return true;
     };
-#ifdef KOBLAZE_CANCEL_CHECK
     // Background builds and chapter switches install their own stop checks.
     // A cold opening must also stop after the last resource has been read.
     if (cancelled) {
@@ -809,9 +808,6 @@ bool EngineDocument::openResources(std::shared_ptr<ResourceCache> resources,
             return false;
         }
     }
-#else
-    Q_UNUSED(cancelled);
-#endif
     return load();
 }
 
@@ -1014,7 +1010,6 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     bool wholeBookDeclinedOnOpen = saved.value("koblaze_whole_book_declined").toBool();
     const bool wholeBookAllowed =
             !wholeBookDeclinedOnOpen && wholeBookFitsBudget(markupBytes, openBudget);
-#if __has_include(<koblaze.h>)
     // Experiment: KOBALT_CHAPTER_MODE=1 opens every book with the text of
     // the spine item of the saved position and its two neighbors only.
     // A book whose markup exceeds the device's whole-book memory budget also
@@ -1033,9 +1028,6 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         firstSpineItem = slicePages_ > 0 ? item : qMax(0, item - 1);
         lastSpineItem = slicePages_ > 0 ? item : item + 1;
     }
-#else
-    firstSpineItem = lastSpineItem = -1;
-#endif
     EngineSlowdownScope slowdown(firstSpineItem >= 0,
                                  [this] { return openInterrupt_ && openInterrupt_(); });
     QElapsedTimer windowTimer;
@@ -1510,7 +1502,6 @@ void EngineDocument::releaseRetired()
 bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, QSize size,
                                     OpeningProgress progress, const std::function<bool()> &current)
 {
-#if __has_include(<koblaze.h>)
     if (!source_ || !engine_ || (current && !current()))
         return false;
     if (source_->markdown())
@@ -1627,10 +1618,10 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
     next.nativeLocation_ = nativeLocation_;
     QString error;
     // Keep the displayed document usable until the replacement is complete.
-#  ifdef KOBLAZE_CANCEL_CHECK
+#ifdef KOBLAZE_CANCEL_CHECK
     try {
         const StopCheck check(current);
-#  endif
+#endif
         const auto viewport = size.isValid() ? size : size_;
         const bool opened = source_->resources
                 ? next.openResources(source_->resources->fresh(), source_->sizes, viewport, saved,
@@ -1652,12 +1643,12 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
                 next.externalChapters_ = true;
             }
         }
-#  ifdef KOBLAZE_CANCEL_CHECK
+#ifdef KOBLAZE_CANCEL_CHECK
     } catch (const KoblazeRenderCancelled &) {
         koblazeSetSpineWindow(-1, -1);
         return false;
     }
-#  endif
+#endif
     if (!adoptLayout(next, current))
         return false;
     if (resizeOnly && !retired_.empty()) {
@@ -1674,11 +1665,6 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
         resizedKey_ = fullDocumentKey(settingsState());
     }
     return true;
-#else
-    Q_UNUSED(fast);
-    Q_UNUSED(current);
-    return applyAppearance(patch, size, std::move(progress));
-#endif
 }
 
 bool EngineDocument::showSpineItems(int first, int last, QString *error)
@@ -1820,7 +1806,6 @@ void EngineDocument::prepareNextItem(const std::function<bool()> &current)
         return;
     const auto unit = neighbouringUnit(next, 1);
     auto *prepared = openAhead(unit.first, current, unit.second);
-#if defined(KOBLAZE_CANCEL_CHECK)
     if (!prepared)
         return;
     const StopCheck check(current);
@@ -1846,14 +1831,10 @@ void EngineDocument::prepareNextItem(const std::function<bool()> &current)
         koblazeSetSpineWindow(-1, -1);
         ahead_.reset();
     }
-#else
-    Q_UNUSED(prepared);
-#endif
 }
 
 void EngineDocument::preparePreviousItem(const std::function<bool()> &current)
 {
-#if defined(KOBLAZE_CANCEL_CHECK)
     if (slicePages_ <= 0 || windowFirst_ <= 0 || page() != 0 || (slices() && sliceFirst_ > 0)
         || (current && !current()))
         return;
@@ -1887,15 +1868,11 @@ void EngineDocument::preparePreviousItem(const std::function<bool()> &current)
         koblazeSetSpineWindow(-1, -1);
         ahead_.reset();
     }
-#else
-    Q_UNUSED(current);
-#endif
 }
 
 EngineDocument *EngineDocument::openAhead(int item, const std::function<bool()> &current, int last,
                                           QString *error)
 {
-#if __has_include(<koblaze.h>)
     if (windowFirst_ < 0 || !source_ || !engine_ || item < 0 || item >= spineItemCount_)
         return nullptr;
     const auto unit = last >= item ? qMakePair(item, last) : unitFrom(item);
@@ -1921,13 +1898,6 @@ EngineDocument *EngineDocument::openAhead(int item, const std::function<bool()> 
     aheadSettings_ = settings;
     aheadSize_ = size_;
     return ahead_.get();
-#else
-    Q_UNUSED(item);
-    Q_UNUSED(current);
-    Q_UNUSED(last);
-    Q_UNUSED(error);
-    return nullptr;
-#endif
 }
 
 EngineDocument *EngineDocument::openLookupUnit(int item, const std::function<bool()> &current,
@@ -1981,7 +1951,6 @@ std::unique_ptr<EngineDocument> EngineDocument::openSide(const QJsonObject &sett
                                                          const std::function<bool()> &current,
                                                          QString *error)
 {
-#if __has_include(<koblaze.h>)
     auto side = std::make_unique<EngineDocument>(fonts_);
     // What the host gave this document and a saved state does not hold.
     side->slicePages_ = slicePages_;
@@ -1991,7 +1960,6 @@ std::unique_ptr<EngineDocument> EngineDocument::openSide(const QJsonObject &sett
     side->cachePolicy_ = cachePolicy_;
     side->cacheBytes_ = cacheBytes_;
     side->emptyUnitDirection_ = emptyUnitDirection_;
-#  ifdef KOBLAZE_CANCEL_CHECK
     // A tap must not wait for this work. The load and the style pass ask
     // the check, the layout asks the interrupt. A stopped document is
     // dropped, and the next call starts again.
@@ -2005,18 +1973,7 @@ std::unique_ptr<EngineDocument> EngineDocument::openSide(const QJsonObject &sett
         return nullptr;
     }
     side->openInterrupt_ = nullptr;
-#  else
-    Q_UNUSED(current);
-    if (!side->openSource(source_, size_, settings, error))
-        return nullptr;
-#  endif
     return side;
-#else
-    Q_UNUSED(settings);
-    Q_UNUSED(current);
-    Q_UNUSED(error);
-    return nullptr;
-#endif
 }
 
 namespace {
@@ -2347,12 +2304,8 @@ bool EngineDocument::fullDocumentStarted() const
 {
     if (fullDocumentReady())
         return true;
-#if __has_include(<koblaze.h>) && defined(KOBLAZE_CANCEL_CHECK)
     return building_ && building_->size == size_
             && building_->key == fullDocumentKey(settingsState());
-#else
-    return false;
-#endif
 }
 
 bool EngineDocument::hasParsedCopy() const
@@ -2371,7 +2324,6 @@ bool EngineDocument::hasParsedCopy() const
 
 bool EngineDocument::wholeBookCached()
 {
-#if __has_include(<koblaze.h>) && defined(KOBLAZE_CANCEL_CHECK)
     if (slicePages_ <= 0 || windowFirst_ < 0 || !source_ || source_->parent || !engine_)
         return false;
     // Each page asks. Look at the folder once per appearance.
@@ -2381,9 +2333,6 @@ bool EngineDocument::wholeBookCached()
         cachedCopy_ = hasParsedCopy();
     }
     return cachedCopy_;
-#else
-    return false;
-#endif
 }
 
 Engine::FullDocument EngineDocument::prepareFullDocument(const std::function<bool()> &current,
@@ -2396,7 +2345,6 @@ Engine::FullDocument EngineDocument::prepareFullDocumentWith(const std::function
                                                              bool cachedOnly,
                                                              void (*start)(QThread *))
 {
-#if __has_include(<koblaze.h>) && defined(KOBLAZE_CANCEL_CHECK)
     if (slicePages_ <= 0 || windowFirst_ < 0 || !source_ || source_->parent || !engine_)
         return FullDocument::None;
     const auto key = fullDocumentKey(settingsState());
@@ -2667,12 +2615,6 @@ Engine::FullDocument EngineDocument::prepareFullDocumentWith(const std::function
     // Ready: the next turn shows it.
     progress->setBuildProgress(100);
     return FullDocument::Ready;
-#else
-    Q_UNUSED(start);
-    Q_UNUSED(cachedOnly);
-    Q_UNUSED(current);
-    return FullDocument::None;
-#endif
 }
 
 void EngineDocument::keepUnit(std::unique_ptr<EngineDocument> document, const QJsonObject &settings,

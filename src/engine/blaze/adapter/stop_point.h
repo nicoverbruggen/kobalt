@@ -39,27 +39,32 @@ struct StopCheck
     {
         // A nested chapter load must keep the caller's cancellation too.
         stillCurrent = [this, current] {
-            return (!current || current())
-                    && (!previous || previous->stillCurrent());
+            return (!current || current()) && (!previous || previous->stillCurrent());
         };
         active() = this;
         install(this);
     }
+
     ~StopCheck()
     {
         active() = previous;
         install(previous);
     }
+
     static bool cancelled() { return active() && !active()->stillCurrent(); }
+
     // For work that pauses on its own thread while another thread uses the
     // engine: suspend() takes the check of this thread out of the engine,
     // resume() puts it back.
     static void suspend() { install(nullptr); }
+
     static void resume() { install(active()); }
+
     bool requested() const
     {
         return stopRequested(const_cast<std::function<bool()> *>(&stillCurrent));
     }
+
     StopCheck(const StopCheck &) = delete;
     StopCheck &operator=(const StopCheck &) = delete;
 
@@ -69,21 +74,19 @@ private:
         static thread_local StopCheck *value = nullptr;
         return value;
     }
+
     static void install(StopCheck *check)
     {
         koblazeSetCancelCheck(check ? &stopRequested : nullptr,
-                             check ? &check->stillCurrent : nullptr);
+                              check ? &check->stillCurrent : nullptr);
     }
+
     StopCheck *previous;
     std::function<bool()> stillCurrent;
 };
 #endif
 inline bool engineCancellationRequested()
 {
-#ifdef KOBLAZE_CANCEL_CHECK
     return StopCheck::cancelled();
-#else
-    return false;
-#endif
 }
 } // namespace kobalt

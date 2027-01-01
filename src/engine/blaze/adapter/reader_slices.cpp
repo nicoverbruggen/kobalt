@@ -27,23 +27,6 @@
 // EngineDocument::setChapterSlices().
 namespace kobalt {
 namespace {
-#ifndef KOBLAZE_TEXT_LENGTHS
-// The text nodes below `node` in document order, until `target`.
-bool countText(ldomNode *node, ldomNode *target, int &count)
-{
-    for (int i = 0; i < node->getChildCount(); ++i) {
-        auto *child = node->getChildNode(i);
-        if (child == target)
-            return true;
-        if (child->isText())
-            count += child->getText().length();
-        else if (countText(child, target, count))
-            return true;
-    }
-    return false;
-}
-#endif
-
 bool hasFloatFootprint(ldomNode *block)
 {
     RenderRectAccessor rect(block);
@@ -1015,11 +998,7 @@ double EngineDocument::bookFraction() const
 
 int EngineDocument::spineItemText() const
 {
-#if __has_include(<koblaze.h>)
     return engine_ ? engine_->getDocument()->getKoblazeSpineItemChars() : 0;
-#else
-    return 0;
-#endif
 }
 
 int EngineDocument::textBefore(const ldomXPointer &pointer)
@@ -1034,7 +1013,6 @@ int EngineDocument::textBefore(const ldomXPointer &pointer)
     if (!body)
         return -1;
     int count = 0;
-#ifdef KOBLAZE_TEXT_LENGTHS
     // The engine remembers the text of each node. Counting it again for
     // every position takes longer than the layout of a slice.
     auto *document = body->getDocument();
@@ -1045,12 +1023,6 @@ int EngineDocument::textBefore(const ldomXPointer &pointer)
     }
     if (target->isText())
         count += qBound(0, pointer.getOffset(), document->koblazeTextLength(target));
-#else
-    if (target != fragment && target != body && !countText(body, target, count))
-        return -1;
-    if (target->isText())
-        count += qBound(0, pointer.getOffset(), int(target->getText().length()));
-#endif
     return count;
 }
 
@@ -1625,7 +1597,6 @@ bool EngineDocument::replaceSlice(const std::function<bool()> &current,
             setPlace(roughPlace());
         return true;
     };
-#if defined(KOBLAZE_SAVED_LAYOUT) && defined(KOBLAZE_CANCEL_CHECK)
     // The reader still has pages of this slice to turn to. When other work
     // waits, the layout of the next slice stops and this slice comes back.
     const int first = sliceFirst_, end = sliceEnd_, visible = visiblePages_,
@@ -1702,10 +1673,6 @@ bool EngineDocument::replaceSlice(const std::function<bool()> &current,
     if (placed)
         setPlace(shownPlace);
     return false;
-#else
-    Q_UNUSED(current);
-    return layout() && show();
-#endif
 }
 
 void EngineDocument::prepareAhead(const std::function<bool()> &current)

@@ -389,16 +389,12 @@ QStringList EngineDocument::chapterSourcePositions(const QVector<ChapterLink> &c
                 positions[i] = position;
         }
     };
-#ifdef KOBLAZE_CANCEL_CHECK
     try {
         const StopCheck check(current);
         resolve();
     } catch (const KoblazeRenderCancelled &) {
         return {};
     }
-#else
-    resolve();
-#endif
     return current && !current() ? QStringList() : positions;
 }
 

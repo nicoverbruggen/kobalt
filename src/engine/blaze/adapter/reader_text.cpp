@@ -2589,7 +2589,6 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
             const SliceStart start{ cursor.layoutStart, cursor.layoutTop };
             const int place = qMax(cursor.slice, cursor.lastHit);
             bool shown = false;
-#ifdef KOBLAZE_CANCEL_CHECK
             try {
                 const StopCheck check(current);
                 document->sliceInterrupt_ = [&check] { return check.requested(); };
@@ -2598,9 +2597,6 @@ SearchBatch EngineDocument::searchText(const QString &query, SearchCursor cursor
                 shown = false;
             }
             document->sliceInterrupt_ = nullptr;
-#else
-            shown = document->showSliceFrom(start, place);
-#endif
             if (!shown) {
                 // Stopped for other work: the document may hold half a
                 // layout. The next call opens it again.

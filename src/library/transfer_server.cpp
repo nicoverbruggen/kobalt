@@ -43,6 +43,12 @@
 #include <utility>
 #include <zlib.h>
 
+// Pull the transfer artwork and fonts into hosts linking the static library.
+static void initializeTransferAssets()
+{
+    Q_INIT_RESOURCE(transfer_assets);
+}
+
 namespace kobalt::library {
 TransferCatalog transferCatalog(const Store &store, const QString &directory)
 {
@@ -77,7 +83,8 @@ constexpr int idleTimeout = 10 * 60 * 1000;
 QByteArray uploadPage()
 {
     return QByteArray(transferPage)
-            .replace("@EXTENSIONS@", localBookExtensions().join(',').toUtf8());
+            .replace("@EXTENSIONS@", localBookExtensions().join(',').toUtf8())
+            .replace("@LIMIT@", QByteArray::number(maxBook));
 }
 
 QString bookName(const QByteArray &encoded)
@@ -752,7 +759,7 @@ private:
         session.notify(session.status);
     }
 
-    void reply(const QByteArray &result, const QByteArray &body, bool html = false)
+    void reply(const QByteArray &result, const QByteArray &body, const char *type = "text/plain")
     {
         answered = true;
         release();
@@ -761,10 +768,10 @@ private:
                 "HTTP/1.1 " + result + "\r\nContent-Length: " + QByteArray::number(body.size())
                 + "\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"
                   "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; "
-                  "style-src 'unsafe-inline'; img-src blob:; connect-src 'self'; frame-ancestors 'none'; "
+                  "style-src 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; "
                   "base-uri 'none'; form-action 'none'\r\n"
                   "X-Content-Type-Options: nosniff\r\nConnection: close\r\nContent-Type: "
-                + (html ? "text/html" : "text/plain") + "; charset=utf-8\r\n\r\n");
+                + type + "; charset=utf-8\r\n\r\n");
         socket->write(body);
         socket->disconnectFromHost();
     }
@@ -811,7 +818,20 @@ private:
         if (headers.contains("transfer-encoding"))
             return reply("400 Bad Request", "A file size is required.");
         if (first == "GET / HTTP/1.1")
-            return reply("200 OK", uploadPage(), true);
+            return reply("200 OK", uploadPage(), "text/html");
+        if (first.startsWith("GET /transfer/")) {
+            // Only serve the embedded browser bundle. Never open a client-supplied path.
+            const QDir bundle(QStringLiteral(":/transfer"));
+            for (const auto &name : bundle.entryList(QDir::Files)) {
+                if (first != "GET /transfer/" + name.toLatin1() + " HTTP/1.1")
+                    continue;
+                QFile asset(bundle.filePath(name));
+                if (asset.open(QIODevice::ReadOnly))
+                    return reply("200 OK", asset.readAll(),
+                                 name.endsWith(".svg") ? "image/svg+xml" : "font/ttf");
+            }
+            return reply("404 Not Found", "Not found.");
+        }
         const bool pair = first == "POST /pair HTTP/1.1";
         const bool heartbeat = first == "POST /status HTTP/1.1";
         const bool list = first == "POST /books HTTP/1.1";
@@ -846,7 +866,9 @@ private:
         if (!ok || remaining <= 0 || QByteArray::number(remaining) != length)
             return reply("400 Bad Request", "Choose a nonempty book.");
         if (remaining > maxBook)
-            return reply("413 Content Too Large", "Choose a book of 200 MB or less.");
+            return reply("413 Content Too Large",
+                         "Choose a book of " + QByteArray::number(maxBook / 1000000)
+                                 + " MB or less.");
         const auto name = bookName(headers.value("x-kobalt-name"));
         if (name.isEmpty())
             return reply("400 Bad Request", "Choose a supported book with a valid file name.");
@@ -1097,7 +1119,11 @@ private:
     }
 };
 
-TransferServer::TransferServer(QObject *parent) : QObject(parent) { }
+TransferServer::TransferServer(QObject *parent) : QObject(parent)
+{
+    static const bool initialized = (initializeTransferAssets(), true);
+    Q_UNUSED(initialized);
+}
 
 TransferServer::~TransferServer()
 {

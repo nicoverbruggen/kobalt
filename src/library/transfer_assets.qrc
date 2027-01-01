@@ -1,0 +1,9 @@
+<RCC>
+  <qresource prefix="/transfer">
+    <file alias="kobalt-stacked-horizontal-bare.svg">../../assets/logos/kobalt-stacked-horizontal-bare.svg</file>
+    <file alias="IBMPlexSans-Regular.ttf">../../assets/fonts/IBMPlexSans-Regular.ttf</file>
+    <file alias="IBMPlexSans-Medium.ttf">../../assets/fonts/IBMPlexSans-Medium.ttf</file>
+    <file alias="IBMPlexMono-Medium.ttf">../../assets/fonts/IBMPlexMono-Medium.ttf</file>
+    <file alias="InstrumentSerif-Regular.ttf">../../assets/fonts/InstrumentSerif-Regular.ttf</file>
+  </qresource>
+</RCC>

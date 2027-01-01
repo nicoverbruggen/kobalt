@@ -272,10 +272,28 @@ int main(int argc, char **argv)
     }
 
     const auto page = client.send("GET / HTTP/1.1\r\nHost: " + client.host + "\r\n\r\n", 200);
-    require(page.contains("<h1>Transfer Books</h1>") && !page.contains(client.token),
+    require(page.contains("Connect to Kobalt") && page.contains("Wi-Fi Transfer")
+                    && !page.contains(client.token),
             "Public page missing or includes credential");
     require(page.contains("pattern=\"[0-9]{4}\"") && page.contains("maxlength=\"4\""),
             "Browser must accept four-digit PINs, including leading zeroes");
+    require(page.size() < 64 * 1024 && page.contains("Session has ended")
+                    && page.contains("Download books") && page.contains("Show covers")
+                    && page.count("id=\"code\"") == 1 && page.contains("one-time-code"),
+            "Keep the pairing page small and use one editable PIN field");
+    const auto asset = [&](const QByteArray &name, int expectedStatus) {
+        return client.send("GET /transfer/" + name + " HTTP/1.1\r\nHost: " + client.host
+                                   + "\r\n\r\n",
+                           expectedStatus);
+    };
+    require(asset("kobalt-stacked-horizontal-bare.svg", 200).contains("<svg"),
+            "Missing bundled Kobalt logo");
+    for (const auto *name : { "IBMPlexSans-Regular.ttf", "IBMPlexSans-Medium.ttf",
+                              "IBMPlexMono-Medium.ttf", "InstrumentSerif-Regular.ttf" })
+        require(page.contains(QByteArray("/transfer/") + name)
+                        && asset(name, 200).startsWith(QByteArray::fromHex("00010000")),
+                "Missing bundled transfer typeface");
+    asset("unknown.ttf", 404);
     QStringList expected{ ".kepub.epub" };
     for (const auto &suffix : kobalt::BookProviders::builtIn().extensions())
         expected.append('.' + suffix);
@@ -284,8 +302,8 @@ int main(int argc, char **argv)
                     && page.contains("accept=\"" + allowed.join(',').toUtf8() + ",.zip,")
                     && page.contains("application/epub+zip") && page.contains("application/zip"),
             "Browser picker hints must not broaden the receiver's allowlist");
-    require(page.contains("EPUB, KEPUB and more") && !page.contains("available memory"),
-            "The upload page should give a short format summary");
+    require(page.contains("data-limit=\"200000000\"") && page.contains("files.dataset.limit"),
+            "Report the receiver limit to the browser");
     expected.sort();
     allowed.sort();
     require(expected == allowed, "Review the transfer allowlist when built-in book formats change");

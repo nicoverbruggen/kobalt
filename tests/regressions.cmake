@@ -137,6 +137,9 @@ function(kobalt_regressions group)
             target_sources(kobalt-${name}-tests PRIVATE "${source}/hosts/shared/updates/ota.cpp" "${source}/hosts/shared/updates/transfer.cpp")
             target_include_directories(kobalt-${name}-tests PRIVATE "${source}")
             target_link_libraries(kobalt-${name}-tests PRIVATE kobalt_publication ${kobalt_zlib})
+        elseif(check STREQUAL "pocketbook_keys")
+            target_include_directories(kobalt-${name}-tests PRIVATE "${source}" "${KOBALT_ROOT}/tests/support/pocketbook")
+            target_link_libraries(kobalt-${name}-tests PRIVATE Qt6::Core)
         elseif(check STREQUAL "pocketbook_orientation")
             target_sources(kobalt-${name}-tests PRIVATE "${KOBALT_ROOT}/src/hosts/pocketbook/orientation.cpp"
                 "${source}/platform/api/reader_orientation.cpp")
@@ -319,7 +322,8 @@ kobalt_regressions(platform
     hosts/kindle/kindle_network
     hosts/pocketbook/pocketbook_associations hosts/pocketbook/pocketbook_color_refresh
     hosts/pocketbook/pocketbook_frontlight hosts/pocketbook/pocketbook_home_progress
-    hosts/pocketbook/pocketbook_network hosts/pocketbook/pocketbook_ota hosts/pocketbook/pocketbook_page_sweep
+    hosts/pocketbook/pocketbook_keys hosts/pocketbook/pocketbook_network
+    hosts/pocketbook/pocketbook_ota hosts/pocketbook/pocketbook_page_sweep
     hosts/pocketbook/pocketbook_sleep_art
     platform/reader_orientation
     assets/font_sources assets/system_fonts

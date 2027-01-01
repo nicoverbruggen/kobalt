@@ -1293,4 +1293,12 @@ void ReaderLifecycleTests::pocketBookPageButtons()
     test::skipPageTurnWindow();
     QTest::keyClick(&window, Qt::Key_PageDown);
     QTRY_VERIFY(!host.session()->busy() && position() == start);
+
+    // Remote Page Down and Page Up keep their directions even with swapped buttons.
+    test::skipPageTurnWindow();
+    window.reader->physicalPageButton(Qt::Key_F22, remotePageDirection(Qt::Key_F22));
+    QTRY_VERIFY(!host.session()->busy() && position() != start);
+    test::skipPageTurnWindow();
+    window.reader->physicalPageButton(Qt::Key_F21, remotePageDirection(Qt::Key_F21));
+    QTRY_VERIFY(!host.session()->busy() && position() == start);
 }

@@ -22,6 +22,7 @@
 #include <cerrno>
 #include <cstring>
 #include "orientation.h"
+#include "page_keys.h"
 #include "positions.h"
 #include "sleep_art.h"
 #include "power_logo.h"
@@ -790,16 +791,15 @@ protected:
                 if (modal && modal->isVisible() && modal->inputBarrier())
                     return true;
             }
-            const bool forward = key->key() == Qt::Key_Right || key->key() == Qt::Key_Down;
-            const bool backward = key->key() == Qt::Key_Left || key->key() == Qt::Key_Up;
-            if ((forward || backward) && currentWidget() == canvas && controller.reading()
+            const int remoteDirection = remotePageDirection(key->key());
+            if (remoteDirection && currentWidget() == canvas && controller.reading()
                 && !QApplication::activeModalWidget() && !QApplication::activePopupWidget()) {
                 auto *reader = controller.window();
                 // The graphics view owns application focus. The reader tracks its focused editor.
                 auto *focus = reader->focusWidget();
                 if (!qobject_cast<QLineEdit *>(focus) && !qobject_cast<QTextEdit *>(focus)) {
                     if (event->type() == QEvent::KeyPress && !key->isAutoRepeat() && !closing)
-                        reader->physicalPageButton(key->key(), forward ? 1 : -1);
+                        reader->physicalPageButton(key->key(), remoteDirection);
                     return true;
                 }
             }

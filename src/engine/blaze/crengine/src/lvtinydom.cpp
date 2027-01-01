@@ -17682,7 +17682,7 @@ lString32 ldomDocumentFragmentWriter::convertId( lString32 id )
     return id;
 }
 
-lString32 ldomDocumentFragmentWriter::convertHref( lString32 href, bool image, bool * usedImageFallback )
+lString32 ldomDocumentFragmentWriter::convertHref( lString32 href, bool image, bool * usedImageFallback, ldomNode *anchor )
 {
     if ( href.pos("://")>=0 )
         return href; // fully qualified href: no conversion
@@ -17739,22 +17739,23 @@ lString32 ldomDocumentFragmentWriter::convertHref( lString32 href, bool image, b
                 return id.empty() ? alternative : alternative + "#" + id;
             }
         }
-        lString32 replacement = pathSubstitutions.get(resolve(p));
+        lString32 path = resolve(p);
+        lString32 replacement = pathSubstitutions.get(path);
         //CRLog::trace("href %s -> %s", LCSTR(p), LCSTR(replacement));
         if ( !replacement.empty() )
             p = replacement;
         else {
             // Try again after DecodeHTMLUrlString()
             p = DecodeHTMLUrlString(p);
-            replacement = pathSubstitutions.get(resolve(p));
+            path = resolve(p);
+            replacement = pathSubstitutions.get(path);
             if ( !replacement.empty() )
                 p = replacement;
             else
                 return resolve(href);
         }
-        //else
-        //    p = codeBasePrefix;
-        //p = LVCombinePaths( codeBase, p ); // relative to absolute path
+        if (anchor && speculativePaths.get(path))
+            pendingLinks.push_back({anchor, path, id});
     }
     if ( !id.empty() )
         p << '_' << ' ' << id;
@@ -17764,6 +17765,22 @@ lString32 ldomDocumentFragmentWriter::convertHref( lString32 href, bool image, b
     //CRLog::debug("converted href=%s to %s", LCSTR(href), LCSTR(p) );
 
     return p;
+}
+
+void ldomDocumentFragmentWriter::resolvePendingLinks()
+{
+    for (const auto &link : pendingLinks) {
+        // The document owns the tiny nodes throughout import, even after
+        // closing their element writers. Ignore a discarded element.
+        if (speculativePaths.get(link.path) || !link.anchor->isElement() || link.anchor->getNodeId() != el_a)
+            continue;
+        lString32 href = cs32("#") + pathSubstitutions.get(link.path);
+        if (!link.id.empty())
+            href << '_' << ' ' << link.id;
+        if (link.anchor->getAttributeValue(attr_href) != href)
+            link.anchor->setAttributeValue(LXML_NS_NONE, attr_href, href.c_str());
+    }
+    pendingLinks.clear();
 }
 
 void ldomDocumentFragmentWriter::setCodeBase( lString32 fileName, lString32 fragmentPrefix, lString32 originalPath )
@@ -17789,9 +17806,14 @@ void ldomDocumentFragmentWriter::OnAttribute( const lChar32 * nsname, const lCha
         if ( !lStr_cmp(attrname, "href") ) {
             if ( ((ldomDocumentWriter*)parent)->isInsideSVG() && attrvalue[0] == U'#' )
                 parent->OnAttribute(nsname, attrname, attrvalue);
-            else
+            else {
+                auto *writer = (ldomDocumentWriter*)parent;
+                const auto tag = writer->getCurrentNodeId();
+                auto *anchor = tag == el_a && speculativePaths.length() && (!nsname || !*nsname)
+                        ? writer->currentElement() : NULL;
                 parent->OnAttribute(nsname, attrname, convertHref(lString32(attrvalue),
-                    ((ldomDocumentWriter*)parent)->getCurrentNodeId() == el_image).c_str());
+                    tag == el_image, NULL, anchor).c_str());
+            }
         } else if ( !lStr_cmp(attrname, "id") ) {
             if ( ((ldomDocumentWriter*)parent)->isInsideSVG() )
                 parent->OnAttribute(nsname, attrname, attrvalue);

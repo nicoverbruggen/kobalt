@@ -3531,6 +3531,7 @@ public:
 
     /// returns current element node id
     virtual lUInt16 getCurrentNodeId() { return _currNode ? _currNode->_element->getNodeId() : 0; }
+    ldomNode * currentElement() { return _currNode && !_skippedTags ? _currNode->_element : NULL; }
     /// returns if currently inside <svg>
     virtual bool isInsideSVG() { return _currNode ? _currNode->_insideSVG : false; }
 
@@ -3620,6 +3621,13 @@ private:
     LVHashTable<lString32, lString32> pathSubstitutions;
     // Blaze: resource fallbacks are separate from internal link fragments.
     LVHashTable<lString32, lString32> imageFallbacks{4};
+    // Blaze: a later chapter can claim a provisional path after an earlier
+    // anchor has already been written into the DOM.
+    struct PendingLink {
+        ldomNode *anchor;
+        lString32 path, id;
+    };
+    std::vector<PendingLink> pendingLinks;
 
     ldomNode * baseElement;
     ldomNode * lastBaseElement;
@@ -3639,7 +3647,9 @@ public:
     ldomNode * getBaseElement() { return lastBaseElement; }
 
     lString32 convertId( lString32 id );
-    lString32 convertHref( lString32 href, bool image=false, bool * usedImageFallback=NULL );
+    lString32 convertHref( lString32 href, bool image=false, bool * usedImageFallback=NULL, ldomNode *anchor=NULL );
+    LVHashTable<lString32, bool> speculativePaths{16};
+    void resolvePendingLinks();
 
     void addPathSubstitution( lString32 key, lString32 value )
     {

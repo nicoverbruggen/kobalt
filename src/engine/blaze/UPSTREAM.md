@@ -620,13 +620,17 @@ Horizontal rows support wrapping, grow and shrink factors, `flex-basis`, percent
 
 **Summary:** Blaze prefers static alternatives to scripted chapters and resolves embedded images separately.
 
-The importer checks archive entries without decoding images. It caches the choice separately for chapters and images. If a chapter fails to parse, Blaze checks other static candidates before trying scripted ones. If no static chapter is available, Blaze uses the first readable scripted chapter in the chain, even after an unsupported spine item or in a cycle. Each spine slot keeps its own identity, even when several slots share a fallback. Direct spine paths take precedence over aliases. Among aliases, navigation prefers the selected chain, then the first successful retry, then an unused alternative. Keeping a spine image addressable at its own path preserves the text inside an unsupported `object`. A supported replacement image takes precedence over that text.
+The importer checks archive entries without decoding images. It caches the choice separately for chapters and images. If a chapter fails to parse, Blaze checks other static candidates before trying scripted ones. If no static chapter is available, Blaze uses the first readable scripted chapter in the chain, even after an unsupported spine item or in a cycle.
+
+Each spine slot keeps its own identity. Direct paths take precedence over aliases. Among aliases, navigation prefers the selected chain, then the first successful retry, then an unused alternative. In a synthetic EPUB, a link to a shared alternative in the first chapter missed its target when the second chapter claimed that file on retry. Blaze now revisits links to provisional paths after importing the chapters. In a partial window, a link can still point to the provisional slot if the chapter that would claim the file was skipped.
+
+The importer marks skipped candidates and successful retries by spine slot. The reader combines the choices across windows. Search and link checks cannot rule out a match from a skipped candidate. Guide, landmark and contents links can name the original slot or its replacement. The reader looks up nested targets in the selected file.
 
 For an `object` with an unsupported type, a supported image in the manifest chain takes precedence over the text inside the element. Blaze marks the substitution so the original type can stay available to CSS. Untyped objects also recognize AVIF and JPEG XL by extension.
 
-**Code:** [spine_fallback.h](extensions/spine_fallback.h), `ImportEpubDocument` in [epubfmt.cpp](crengine/src/epubfmt.cpp) and `ldomDocumentWriter::OnText` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
+**Code:** [spine_fallback.h](extensions/spine_fallback.h), `ImportEpubDocument` in [epubfmt.cpp](crengine/src/epubfmt.cpp), `ldomDocumentFragmentWriter::resolvePendingLinks` and `ldomDocumentWriter::OnText` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
 
-**Upstream:** partly upstream. In relaxed mode `ImportEpubDocument` tries up to eight fallbacks after a spine item fails to parse.
+**Upstream:** partly upstream. By inspection, relaxed mode tries up to eight fallbacks after a spine item fails to parse. The importer changes path substitutions during retries without revisiting earlier links.
 
 ### EPUB typography
 

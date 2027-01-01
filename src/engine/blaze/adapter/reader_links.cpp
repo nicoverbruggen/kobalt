@@ -1210,12 +1210,12 @@ LinkDetails EngineDocument::linkDetails(const QString &source, bool preview,
         if (!preview || markupDecides) {
             const auto target = text(id);
             Target kind = Target::Unknown;
-            if (source_) {
+            if (source_ && !source_->pendingFallback(item)) {
                 kind = source_->linkTargets.value(target, Target::Unknown);
                 if (kind == Target::Unknown) {
                     const auto rawId = target.mid(prefixLength + 2);
-                    kind = linkTargetKind(*source_, spineItems().value(item), rawId, target,
-                                          interrupt_);
+                    kind = linkTargetKind(*source_, source_->selectedSpine.value(item), rawId,
+                                          target, interrupt_);
                 }
             }
             const bool decided = !preview || kind == Target::Missing || kind == Target::Passage;

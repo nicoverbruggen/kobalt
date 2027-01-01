@@ -2500,12 +2500,15 @@ bool EngineDocument::mayContain(int item, const QString &pattern) const
 {
     if (item < 0 || item >= spineItemCount_)
         return false;
+    // Only the parsed chapter can rule out a hit when a fallback is still possible.
+    if (source_->pendingFallback(item))
+        return true;
     auto &texts = source_->book->searchTexts;
     const int key = source_->bookItem(item);
     // CSS can hide intervening text nodes, joining visible parts of a word.
     if (const auto *text = texts.object(key))
         return text->isEmpty() || searchKeyMayHold(*text, pattern);
-    const auto href = spineItems().value(item);
+    const auto href = source_->selectedSpine.value(item);
     auto stream = source_->container->OpenStream(Utf8ToUnicode(href.toUtf8().constData()).c_str(),
                                                  LVOM_READ);
     QByteArray bytes;

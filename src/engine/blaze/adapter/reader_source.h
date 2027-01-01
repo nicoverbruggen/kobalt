@@ -88,8 +88,21 @@ struct ReaderSource
     };
 
     // Keep confirmed paths when another chapter window skips a recovered item.
-    QStringList boundarySpine;
-    bool pendingFallbacks = false;
+    QStringList selectedSpine;
+    // The importer omits these flags if all choices match the manifest.
+    QByteArray fallbackSlots;
+
+    bool pendingFallback(int item) const
+    {
+        return item >= 0 && item < fallbackSlots.size() && fallbackSlots.at(item) == '?';
+    }
+
+    bool pendingFallbacks() const { return fallbackSlots.contains('?'); }
+
+    bool retriedFallback(int item) const
+    {
+        return item >= 0 && item < fallbackSlots.size() && fallbackSlots.at(item) == 'R';
+    }
 
     struct Boundaries
     {

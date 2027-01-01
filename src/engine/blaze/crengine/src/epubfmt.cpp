@@ -1733,13 +1733,12 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
     int directItem = -1, matchedItem = -1;
     // Blaze: register selected chains first. A possible retry from an earlier
     // slot must not take a path already selected by another chapter.
-    LVHashTable<lString32, bool> speculativePaths(16);
     auto addAliases = [&](size_t i, EpubItem *alias, bool speculative) {
         const lString32 subst = cs32("_doc_fragment_") + fmt::decimal(i);
         for (; alias && !alias->hasSpineAlias; alias = epubItems.findById(alias->fallback)) {
             lString32 path = LVCombineEpubPaths(codeBase, alias->href);
             if (appender.addSpineAlias(path, subst) && speculative)
-                speculativePaths.set(path, true);
+                appender.speculativePaths.set(path, true);
             // Embedded images must still resolve to files.
             if (alias->mediaType.startsWith(U"image/") &&
                     (!alias->image.selected || alias->image.selected == alias))
@@ -1779,7 +1778,14 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
         target->index = matchedItem;
         koblazeSetSpineWindow(matchedItem, matchedItem);
     }
-    bool pendingFallbacks = false;
+    // Blaze: record only exceptional decisions. A skipped candidate is still
+    // pending. A successful retry has lower alias priority than a manifest choice.
+    lString8 fallbackSlots;
+    auto flagFallback = [&](size_t i, char state) {
+        if (fallbackSlots.empty())
+            fallbackSlots.append(spineItemsNb, '-');
+        fallbackSlots.modify()[i] = state;
+    };
     int lastProgressPercent = 5;
     for ( size_t i=0; i<spineItemsNb; i++ ) {
         if ( progressCallback ) {
@@ -1809,7 +1815,8 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
                 appender.setFragmentType(); // unset
                 if ( !koblazeSpineItemLoaded((int)i) ) {
                     // Blaze: a skipped chapter may select a different source when parsed.
-                    pendingFallbacks |= relaxed_spine && !originalItems[i]->fallback.empty();
+                    if (relaxed_spine && !originalItems[i]->fallback.empty())
+                        flagFallback(i, '?');
                     setSource(spineItems[i], name);
                     // Blaze: keep an empty DocFragment so saved positions retain their spine indices.
                     appender.OnStart(NULL);
@@ -1884,9 +1891,11 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
                         parseChapter(retries[j], path);
                         // Blaze: navigation uses the first successful retry unless
                         // a direct or selected chapter already owns the path.
-                        if (handled && speculativePaths.get(path)) {
+                        if (handled)
+                            flagFallback(i, 'R');
+                        if (handled && appender.speculativePaths.get(path)) {
                             appender.addPathSubstitution(path, prefix);
-                            speculativePaths.remove(path);
+                            appender.speculativePaths.remove(path);
                         }
                     }
                 }
@@ -1914,8 +1923,9 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
         }
     }
 
-    if (pendingFallbacks)
-        m_doc->getProps()->setBool("blaze.epub.pending_fallbacks", true);
+    if (!fallbackSlots.empty())
+        m_doc->getProps()->setString("blaze.epub.fallback_slots", fallbackSlots);
+    appender.resolvePendingLinks();
 
     // Clear any toc items possibly added while parsing the HTML
     m_doc->getToc()->clear();

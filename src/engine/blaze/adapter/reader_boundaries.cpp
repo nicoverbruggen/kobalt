@@ -405,7 +405,7 @@ void scanSpineItem(FragmentAnchors &anchors, int item, const QByteArray &bytes,
         narrative->ranges[nextAnchor].after = nextFile;
 }
 
-QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
+QPair<QString, QString> detect(ReaderSource &source, const QStringList &locations,
                                const QVector<bool> &nonLinear, ReaderSource::Boundaries &index,
                                bool tocOnly = false)
 {
@@ -551,20 +551,39 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
             index.tocAnchors.clear();
         }
     }
+    // A guide, landmark or TOC link can name the original spine item or its
+    // replacement. Prefer direct paths, then manifest choices, then retries.
+    const auto &spine = source.selectedSpine;
+    QHash<QString, int> aliases;
+    if (locations != spine) {
+        for (int i = 0; i < spine.size(); ++i) {
+            const int previous = aliases.value(spine[i], -1);
+            if (spine[i] != locations[i]
+                && (previous < 0
+                    || (source.retriedFallback(previous) && !source.retriedFallback(i))))
+                aliases.insert(spine[i], i);
+        }
+        for (const auto &path : locations)
+            aliases.remove(path);
+    }
+    const auto location = [&](const QString &path) {
+        return locations.value(aliases.value(path, -1), path);
+    };
     QHash<QString, QMultiHash<QString, int>> anchors;
     for (int row = 0; row < index.tocAnchors.size(); ++row) {
-        const auto &anchor = index.tocAnchors[row];
+        auto &anchor = index.tocAnchors[row];
+        anchor.path = location(anchor.path);
         if (!anchor.id.isEmpty())
             anchors[anchor.path].insert(anchor.id, row);
     }
     QHash<QString, QHash<QString, int>> references;
     for (const auto &ref : refs)
-        references[ref.path][ref.id] |= ref.boundary;
+        references[location(ref.path)][ref.id] |= ref.boundary;
     QPair<QString, QString> result;
     NarrativeScan narrative;
     for (int i = 0; i < spine.size(); ++i) {
         stopPoint();
-        const auto &path = spine[i];
+        const auto &path = locations[i];
         auto targets = references.value(path);
         const int flags = targets.take(QString());
         const bool linear = epub3 && !nonLinear.value(i);
@@ -577,7 +596,7 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
         }
         const auto ids = anchors.value(path);
         if (!tocOnly && (epub3 || !targets.isEmpty())) {
-            const auto bytes = read(path);
+            const auto bytes = read(spine[i]);
             // A namespace URI can contain character references. Include any
             // candidate prefixed type when TOC links used to force this parse.
             const bool wide = bytes.contains(char(0));
@@ -642,12 +661,12 @@ bool EngineDocument::prepareMainTextHints(const std::function<bool()> &current)
 // Rebuild fallback boundaries after parse recovery, keeping ordinary books intact.
 static int hintVersion(const EngineDocument &book, const ReaderSource &source)
 {
-    return source.boundarySpine == book.spineLocationNames() ? 1 : 3;
+    return source.selectedSpine == book.spineLocationNames() ? 1 : 3;
 }
 
 QJsonObject EngineDocument::mainTextHintRecord() const
 {
-    if (!source_ || source_->pendingFallbacks)
+    if (!source_ || source_->pendingFallbacks())
         return {};
     // The last pending chapter may have confirmed its path after the scan.
     auto &index = source_->boundaries;
@@ -671,7 +690,7 @@ QJsonObject EngineDocument::mainTextHintRecord() const
 
 void EngineDocument::restoreMainTextHints(const QJsonObject &record)
 {
-    if (cacheFingerprint_.isEmpty() || source_->singleDocument() || source_->pendingFallbacks
+    if (cacheFingerprint_.isEmpty() || source_->singleDocument() || source_->pendingFallbacks()
         || record.value("fingerprint").toString().toLatin1() != cacheFingerprint_
         || record.value("spine_items").toInt(-1) != spineItemCount_
         || record.value("version").toInt() != hintVersion(*this, *source_))
@@ -717,7 +736,7 @@ bool EngineDocument::ensureBoundaryToc() const
         return true;
     ReaderSource::Boundaries toc;
     toc.status = ReaderSource::Boundaries::Complete;
-    detect(*source_, source_->boundarySpine, nonLinearSpineItems(), toc, true);
+    detect(*source_, spineLocationNames(), nonLinearSpineItems(), toc, true);
     if (toc.status != ReaderSource::Boundaries::Complete)
         return false;
     index.tocAnchors = std::move(toc.tocAnchors);
@@ -730,12 +749,12 @@ bool EngineDocument::resolveTocFragments(int item) const
 {
     if (!source_ || source_->boundaries.pendingTocFragments.isEmpty())
         return true;
-    const auto path = source_->boundarySpine.value(item);
+    const auto path = spineLocationNames().value(item);
     const auto pending = source_->boundaries.pendingTocFragments.value(path);
     if (pending.items.isEmpty())
         return true;
     const auto scan = [&] {
-        const auto bytes = resource(*source_, path);
+        const auto bytes = resource(*source_, source_->selectedSpine.value(item));
         if (bytes.isEmpty() || engineCancellationRequested())
             return false;
         FragmentAnchors found;
@@ -775,7 +794,7 @@ QString EngineDocument::chapterBoundaryPosition(const QVector<ChapterLink> &link
                && links[target + 1].depth > link.depth)
             ++target;
         const auto &anchor = source_->boundaries.tocAnchors.at(target);
-        if (!anchor.path.isEmpty() && source_->boundarySpine.value(item) == anchor.path) {
+        if (!anchor.path.isEmpty() && spineLocationNames().value(item) == anchor.path) {
             if (anchor.id.isEmpty())
                 return link.position;
             if (!resolveTocFragments(item)) {
@@ -814,7 +833,7 @@ QPair<QString, QString> EngineDocument::mainTextHints(bool forFrame) const
         ReaderSource::Boundaries index;
         index.status = ReaderSource::Boundaries::Complete;
         DiagnosticOperation scan("main-text-scan");
-        index.hints = detect(*source_, source_->boundarySpine, nonLinearSpineItems(), index);
+        index.hints = detect(*source_, spineLocationNames(), nonLinearSpineItems(), index);
         // A cancelled scan must leave the source unchecked for the next idle job.
         if (engineCancellationRequested())
             return {};

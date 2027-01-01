@@ -1368,17 +1368,21 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     }
     // A window leaves unparsed chapters at their manifest paths. Merge only
     // loaded slots so an earlier recovery survives a switch back to another window.
-    const bool pending =
-            windowFirst_ >= 0 && document->getProps()->getBoolDef("blaze.epub.pending_fallbacks");
-    auto &paths = source_->boundarySpine;
-    if (!pending || paths.size() != spineItemCount_) {
-        if (source_->pendingFallbacks && paths != spineItems())
-            source_->boundaries = {};
+    auto &paths = source_->selectedSpine;
+    auto &flags = source_->fallbackSlots;
+    if (paths.size() != spineItemCount_) {
         paths = spineItems();
-        source_->pendingFallbacks = pending;
-    } else if (source_->pendingFallbacks) {
+        flags = qstring(document->getProps()->getStringDef("blaze.epub.fallback_slots", ""))
+                        .toLatin1();
+    } else if (source_->pendingFallbacks()) {
+        const auto choices = document->getProps()->getStringDef("blaze.epub.fallback_slots", "");
         const auto items = spineItems();
-        for (int i = windowFirst_; i <= windowLast_; ++i) {
+        const int first = windowFirst_ < 0 ? 0 : windowFirst_;
+        const int last = windowFirst_ < 0 ? spineItemCount_ - 1 : windowLast_;
+        for (int i = first; i <= last; ++i) {
+            if (!source_->pendingFallback(i))
+                continue;
+            flags[i] = i < choices.length() ? char(choices[i]) : '-';
             if (paths.at(i) != items.at(i)) {
                 paths[i] = items.at(i);
                 source_->boundaries = {};
@@ -1492,7 +1496,8 @@ void EngineDocument::carryBoundaries(EngineDocument &next) const
     // A new layout of the same spine can use them without rereading its chapters.
     if (from.boundaries.status == ReaderSource::Boundaries::Complete
         && to.boundaries.status == ReaderSource::Boundaries::Unchecked && !from.parent && !to.parent
-        && from.book == to.book && !from.pendingFallbacks && from.boundarySpine == to.boundarySpine
+        && from.book == to.book && !from.pendingFallbacks()
+        && from.selectedSpine == to.selectedSpine
         && nonLinearSpineItems() == next.nonLinearSpineItems())
         to.boundaries = from.boundaries;
 }

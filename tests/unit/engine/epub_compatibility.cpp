@@ -796,11 +796,29 @@ void checkChapterRecovery()
     opf.replace("</manifest>",
                 "<item id='replacement' href='copy.xhtml' media-type='application/xhtml+xml' "
                 "fallback='c2'/></manifest>");
+    opf.replace("</package>",
+                "<guide><reference type='text' href='c2.xhtml'/>"
+                "<reference type='index' href='copy.xhtml#end'/></guide></package>");
+    files["OEBPS/toc.ncx"].replace("c2.xhtml", "c2.xhtml#start");
     files["OEBPS/c2.xhtml"] = "<html><head><link rel='stylesheet' href='hide.css'/></head></html>";
     files["OEBPS/hide.css"] = "p { display:none }";
-    files["OEBPS/copy.xhtml"] = test::publisherHtml("<p>Recovered text</p>");
+    files["OEBPS/copy.xhtml"] =
+            test::publisherHtml("<p id='start'>Recovered text</p><p id='end'>Index</p>");
     EngineDocument model(test::readerFonts());
+    model.setDocumentCache({}, "recovered", {}, 0);
     openPublication(model, files);
+    const auto hints = model.mainTextHints();
+    require(hints.first == "/body/DocFragment[2]"
+                    && hints.second == "/body/DocFragment[2]/body[1]/p[2]"
+                    && model.mainTextHintRecord().value("start").toString() == hints.first,
+            "The guide lost the original spine slot or its recovered chapter");
+    EngineDocument restored(test::readerFonts());
+    restored.setDocumentCache({}, "recovered", {}, 0);
+    openPublication(restored, files, {}, { { "main_text_hints", model.mainTextHintRecord() } });
+    require(restored.chapters().size() == 2
+                    && restored.chapterBoundaryPosition(restored.chapters(), 1)
+                            == "/body/DocFragment[2]/body[1]/p[1]",
+            "Restored hints lost the NCX fragment inside the recovered chapter");
     require(model.spineItems().size() == 2 && model.spineItems().last() == "OEBPS/copy.xhtml"
                     && model.spineLocationNames().last() == "OEBPS/c2.xhtml"
                     && model.goTo(model.chapters().last().position)
@@ -855,7 +873,29 @@ void checkRecoveryBoundaries()
                     && model.mainTextHints().first.startsWith("/body/DocFragment[2]"),
             "A placeholder displaced the recovered chapter's boundaries");
 
-    // The scan is already complete if the chapter confirms its predicted path.
+    files["OEBPS/c1.xhtml"] = test::publisherHtml("<p><a href='c2.xhtml#hit'>Next</a></p>");
+    files["OEBPS/copy.xhtml"].replace("<p>", "<p id='hit'>");
+    files["OEBPS/book.opf"].replace("id=\"c1\"", "id='c1' fallback='replacement'");
+    EngineDocument search(test::readerFonts());
+    openPublication(search, files, {}, { { "koblaze_first_spine_item", 0 } });
+    search.setChapterSlices(2);
+    const auto links = search.pageLinks();
+    require(links.size() == 1, "Missing recovery link");
+    const auto link = links.first().source;
+    require(search.linkDetails(link, false).kind == LinkKind::Passage,
+            "The unparsed chapter ruled out a link to its replacement");
+    const auto find = [&] {
+        SearchBatch batch;
+        batch.cursor.item = 1;
+        do {
+            batch = search.searchText("Recovered text", batch.cursor, 1);
+        } while (!batch.done && batch.hits.isEmpty());
+        return !batch.hits.isEmpty();
+    };
+    require(find() && find() && search.linkDetails(link, false).kind == LinkKind::Passage,
+            "Search or link lookup used the placeholder instead of the recovered text");
+
+    // Both chapters have alternatives. Two separate windows confirmed the paths.
     files["OEBPS/c2.xhtml"] = files.value("OEBPS/copy.xhtml");
     EngineDocument confirmed(test::readerFonts());
     confirmed.setDocumentCache({}, "confirmed", {}, 0);
@@ -883,10 +923,26 @@ void checkSharedFallbackPriority(bool retry)
                 "<item id='shared' href='shared.xhtml' media-type='application/xhtml+xml'/>"
                 "</manifest>");
     files["OEBPS/c2.xhtml"] = "<html><head><title>No body</title></head></html>";
-    files["OEBPS/shared.xhtml"] = test::publisherHtml("<p>Selected text</p>");
+    files["OEBPS/shared.xhtml"] = test::publisherHtml("<p id='dest'>Selected text</p>");
+    if (retry)
+        files["OEBPS/c1.xhtml"] =
+                test::publisherHtml("<p><a href='shared.xhtml#dest'>Next</a></p>");
+    else
+        files["OEBPS/c1.xhtml"] = files.value("OEBPS/c2.xhtml");
+    opf.replace("</package>",
+                "<guide><reference type='text' href='shared.xhtml'/></guide></package>");
     files["OEBPS/toc.ncx"].replace("c2.xhtml", "shared.xhtml");
     EngineDocument model(test::readerFonts());
     openPublication(model, files);
+    if (retry) {
+        const auto links = model.pageLinks();
+        require(links.size() == 1, "Missing shared fallback link");
+        const auto destination = model.linkDetails(links.first().source);
+        require(model.spineItemOf(destination.target) == 1,
+                "An earlier inline link kept the speculative fallback destination");
+    }
+    require(model.mainTextHints().first == "/body/DocFragment[2]",
+            "The guide preferred an earlier retry over the selected chapter");
     require(model.chapters().size() == 2 && model.goTo(model.chapters().last().position)
                     && model.spineItemOf(model.position()) == 1
                     && model.pageExcerpt(model.page()).contains("Selected text"),
@@ -1451,6 +1507,8 @@ void checkNavigation(bool epub3)
                 "<nav epub:type='landmarks z3998:frontmatter'><ol><li><a epub:type='bibliography' href='source.bin#kobo.10.1'>References</a></li></ol></nav>"
                 "<nav epub:type='page-list'><ol><li><a href='source.bin#kobo.10.1'>xiv</a></li></ol></nav>");
     } else {
+        opf.replace("</package>",
+                    "<guide><reference type='text' href='c3.xhtml'/></guide></package>");
         files["OEBPS/toc.ncx"].replace(
                 "</ncx>",
                 "<pageList><pageTarget type='front' value='14'>"
@@ -1475,6 +1533,8 @@ void checkNavigation(bool epub3)
     }
     // Direct spine links must keep their own slot when a later item falls back to it.
     if (!epub3) {
+        require(model.mainTextHints().first == "/body/DocFragment[4]",
+                "A fallback took the guide destination of a direct spine item");
         auto reverse = files;
         reverse["OEBPS/book.opf"].replace("idref='c3'", "idref='foreign'");
         reverse["OEBPS/book.opf"].replace("idref=\"foreign\"", "idref=\"c3\"");
@@ -1528,6 +1588,8 @@ void checkNavigation(bool epub3)
         require(chapters[3].title == "Chapter 3 Who wrote Hamlet?",
                 "A line break or italics changed the spacing of a Contents label");
         const auto marks = model.landmarks();
+        require(model.mainTextHints().second.startsWith("/body/DocFragment[3]/body[1]/"),
+                "The landmark lost its original slot when reading the fallback chapter");
         require(marks.size() == 1 && marks.first().title == "References"
                         && model.goTo(marks.first().position) && model.position() == expected,
                 "Landmark lost the destination outside the loaded chapter");

@@ -361,9 +361,16 @@ void ScreenshotTests::standbySettings()
             // A read already in flight can finish after the clock changes.
             prior.until = (historyDays == 30 && !staleReply ? 720 : 1440) * h;
             using Interval = BatteryPoint::Interval;
-            prior.samples = { { prior.until - 25 * h, 76, Interval::Unknown, true },
-                              { prior.until - 23 * h, 91, Interval::Awake, true },
-                              { prior.until - 21 * h, 100, Interval::Awake } };
+            // An isolated 30-second connection, then repeated USB debugging cycles.
+            const auto start = prior.until - 24 * h;
+            prior.samples = { { start, 82, Interval::Unknown },
+                              { start + 10 * 60000, 82, Interval::Awake, true },
+                              { start + 10 * 60000 + 30000, 82, Interval::Awake } };
+            for (int i = 0; i < 18; ++i) {
+                const auto plug = start + (80 + 8 * i) * 60000;
+                prior.samples.append(BatteryPoint{ plug, 82 + i, Interval::Awake, true });
+                prior.samples.append(BatteryPoint{ plug + 5 * 60000, 83 + i, Interval::Awake });
+            }
             staleReply = false;
             prior.chargingMilliseconds = 3 * h;
             for (int i = 0; i < 329; ++i)

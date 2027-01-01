@@ -264,6 +264,109 @@ void boundaries()
             "Invalid battery interval");
 }
 
+void chargingBreaks()
+{
+    constexpr auto h = BatteryUsage::hour;
+    constexpr int limit = 5 * 60000;
+    Tracker tracker;
+    const auto sample = [&](qint64 time, bool charging, int percent) {
+        tracker.observe({ { percent, charging }, time, time, State::Home, time });
+    };
+    sample(0, true, 50);
+    qint64 time = h;
+    for (int gap : { limit - 1, limit, limit + 1 }) {
+        sample(time, false, 60);
+        sample(time + gap / 2, false, 59);
+        sample(time + gap, true, 59);
+        time += gap + h;
+    }
+    sample(time, false, 60);
+    const auto report = tracker.report();
+    const auto plot = report.lastDay({});
+    require(plot.size() == 9 && plot[0].charging && plot[1].charging && plot[1].utc == h
+                    && plot[1].percent == 60 && plot[2].utc == 2 * h + limit - 1,
+            "Split a merged charge or smoothed away a change in charging speed");
+    require(!plot[2].charging && !plot[3].charging && plot[4].charging,
+            "Hid an exact five-minute break");
+    require(!plot[5].charging && !plot[6].charging && plot[7].charging && !plot.last().charging,
+            "Hid a break longer than five minutes");
+    require(!report.timeline[1].charging && !report.timeline[4].charging
+                    && report.session.chargingMilliseconds == 4 * h
+                    && report.session.home.milliseconds == 3 * limit,
+            "Chart grouping changed the observations or totals");
+
+    using Interval = BatteryPoint::Interval;
+    BatteryReport live;
+    live.session.until = 25 * h;
+    QVector<BatteryPoint> saved = { { h - 60000, 50, Interval::Unknown, true },
+                                    { h + 60000, 52, Interval::Awake },
+                                    { h + 120000, 52, Interval::Sleep, true },
+                                    { h + 180000, 53, Interval::Awake } };
+    live.timeline = { { h + 240000, 53, Interval::Unknown, true },
+                      { 25 * h - 60000, 95, Interval::Awake },
+                      { 25 * h, 95, Interval::Awake },
+                      { 25 * h + 1, 95, Interval::Awake, true } };
+    const auto day = live.lastDay(saved);
+    require(day.size() == 7 && day.first().utc == h && day.first().percent == 51
+                    && day.last().utc == 25 * h,
+            "Grouped charging changed the chart bounds");
+    require(day[1].charging && day[2].preceding == Interval::Sleep && !saved[1].charging,
+            "Lost clipped charging, changed sleep or modified saved readings");
+    require(!day[3].charging && !day[5].charging, "Bridged a restart or an unfinished break");
+
+    // The visible tail of a long charge is short. The next connection really is short.
+    live.timeline = {
+        { h - 120000, 50, Interval::Unknown, true },   { h + 30000, 51, Interval::Awake },
+        { h + 600000, 51, Interval::Awake, true },     { h + 659999, 51, Interval::Sleep },
+        { 25 * h - 60000, 49, Interval::Awake, true }, { 25 * h, 50, Interval::Awake }
+    };
+    const auto clipped = live.lastDay({});
+    require(clipped.size() == 6 && clipped[0].charging && !clipped[2].charging
+                    && clipped[3].preceding == Interval::Sleep && clipped[4].charging,
+            "Suppressed a clipped charge or applied the wrong one-minute cutoff");
+}
+
+void debuggingConnections()
+{
+    Tracker tracker;
+    const auto sample = [&](qint64 time, bool charging) {
+        tracker.observe({ { 80, charging }, time, time, State::Home, time });
+    };
+    sample(0, true);
+    sample(30000, false);
+    // No single connection lasts a minute, but together they form one visible period.
+    for (int i = 0; i < 12; ++i) {
+        sample(600000 + i * 30000, true);
+        sample(610000 + i * 30000, false);
+    }
+    const auto report = tracker.report();
+    const auto plot = report.lastDay({});
+    require(plot.size() == 4 && !plot.first().charging && !plot[1].charging && plot[2].charging
+                    && plot[2].utc == 600000 && plot.last().utc == 940000 && !plot.last().charging,
+            "Expected one line across repeated short connections and no isolated charge");
+    require(report.timeline.size() == 26 && report.timeline.first().charging
+                    && !report.timeline[3].charging
+                    && report.session.chargingMilliseconds == 150000,
+            "Debugging connections changed the raw timeline or charging time");
+
+    using Interval = BatteryPoint::Interval;
+    BatteryReport rising;
+    rising.session.until = 20 * BatteryUsage::hour;
+    for (int i = 0; i < 18; ++i) {
+        const auto plug = i * 8 * 60000;
+        rising.timeline.append(BatteryPoint{ plug, 82 + i, Interval::Awake, true });
+        rising.timeline.append(BatteryPoint{ plug + 5 * 60000, 83 + i, Interval::Awake });
+    }
+    const auto line = rising.lastDay({});
+    require(line.size() == 2 && line.first().percent == 82 && line.last().percent == 100
+                    && line.first().utc == 0 && line.last().utc == 141 * 60000,
+            "Reconnect steps remained on a steady charging line");
+    for (auto &point : rising.timeline)
+        point.charging = true;
+    require(rising.lastDay({}).size() == rising.timeline.size(),
+            "Smoothed an uninterrupted charge");
+}
+
 void usbCharging()
 {
     for (bool unplugBeforeRemount : { false, true }) {
@@ -1243,6 +1346,8 @@ int main(int argc, char **argv)
     tracking();
     batteryOnly();
     boundaries();
+    chargingBreaks();
+    debuggingConnections();
     usbCharging();
     delayedReading();
     activities();

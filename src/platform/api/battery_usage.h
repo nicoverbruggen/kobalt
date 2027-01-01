@@ -177,6 +177,7 @@ struct BatteryReport
         const auto now = session.until;
         const auto start = now - 24 * BatteryUsage::hour;
         QVector<BatteryPoint> result;
+        int firstVisible = 0;
         // A checkpoint can contain the beginning of the live ring. Prefer
         // live samples from that timestamp onward, including unsaved changes.
         const auto append = [&](BatteryPoint point) {
@@ -186,7 +187,7 @@ struct BatteryReport
             while (!result.isEmpty() && point.utc < result.last().utc)
                 result.remove(result.size() - 1);
             if (point.utc <= start)
-                result.clear();
+                firstVisible = result.size();
             result.append(point);
         };
         for (const auto &point : saved)
@@ -194,6 +195,11 @@ struct BatteryReport
                 append(point);
         for (const auto &point : timeline)
             append(point);
+        // Measure before clipping. Saved history can include just one point before
+        // the cutoff, so a long charge may still look shorter than a minute.
+        smoothCharging(result, start);
+        if (firstVisible)
+            result.remove(0, firstVisible);
         // Keep the crossing segment of a long sleep or flat reading.
         if (!result.isEmpty() && result.first().utc < start) {
             if (result.size() == 1 || result[1].preceding == BatteryPoint::Interval::Unknown)
@@ -207,6 +213,81 @@ struct BatteryReport
             }
         }
         return result;
+    }
+
+private:
+    static void smoothCharging(QVector<BatteryPoint> &points, qint64 start)
+    {
+        constexpr qint64 minute = 60000;
+        QVector<bool> skip;
+        int begin = -1, end = -1;
+        // Apply the minimum duration to the whole group, including brief breaks.
+        const auto finish = [&] {
+            if (begin < 0)
+                return;
+            const bool show = points[end].utc - points[begin].utc >= minute;
+            bool merged = false;
+            for (int j = begin; j < end; ++j) {
+                merged |= !points[j].charging;
+                points[j].charging = show;
+            }
+            if (show && merged)
+                smoothLine(points, begin, end, start, skip);
+            begin = -1;
+        };
+        for (int i = 0; i + 1 < points.size(); ++i) {
+            // Charging describes the next interval. Never bridge missing data.
+            if (points[i + 1].preceding == BatteryPoint::Interval::Unknown) {
+                finish();
+                continue;
+            }
+            if (!points[i].charging)
+                continue;
+            if (begin >= 0 && points[i].utc - points[end].utc >= 5 * minute)
+                finish();
+            if (begin < 0)
+                begin = i;
+            end = i + 1;
+        }
+        finish();
+        if (!skip.isEmpty()) {
+            int kept = 0;
+            for (int i = 0; i < points.size(); ++i)
+                if (!skip[i])
+                    points[kept++] = points[i];
+            points.resize(kept);
+        }
+    }
+
+    static void smoothLine(const QVector<BatteryPoint> &points, int begin, int end, qint64 start,
+                           QVector<bool> &skip)
+    {
+        // Keep the range of slopes that pass within one percentage point of
+        // every skipped reading. Anchor a new line when the trend changes.
+        if (skip.isEmpty())
+            skip.fill(false, points.size());
+        int anchor = begin;
+        double low = 0, high = 0;
+        for (int i = begin + 1; i <= end; ++i) {
+            if (points[i - 1].utc < start || points[i].utc == points[i - 1].utc
+                || points[i].preceding != BatteryPoint::Interval::Awake) {
+                anchor = i;
+                continue;
+            }
+            if (i > anchor + 1) {
+                const double slope = double(points[i].percent - points[anchor].percent)
+                        / (points[i].utc - points[anchor].utc);
+                if (slope >= low && slope <= high)
+                    skip[i - 1] = true;
+                else
+                    anchor = i - 1;
+            }
+            const double elapsed = points[i].utc - points[anchor].utc;
+            const int delta = points[i].percent - points[anchor].percent;
+            const double lower = (delta - 1) / elapsed, upper = (delta + 1) / elapsed;
+            low = i == anchor + 1 ? lower : qMax(low, lower);
+            high = i == anchor + 1 ? upper : qMin(high, upper);
+        }
     }
 };
 } // namespace kobalt

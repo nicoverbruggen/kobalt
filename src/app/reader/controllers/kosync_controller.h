@@ -49,6 +49,7 @@ public:
         std::function<bool()> suspended;
         std::function<bool()> ereaderPreview;
         std::function<bool()> menuVisible;
+        std::function<void()> hideMenu;
         std::function<bool()> settingsVisible;
         std::function<bool()> choiceBlocked;
         std::function<bool()> progressBlocked;
@@ -77,7 +78,7 @@ public:
     void addBookPrompt(OverlayManager::Inventory &inventory) const;
     ui::ModalOverlay *dialog() const;
     bool completingNotice() const;
-    bool manualAvailable() const;
+    bool toolbarAvailable() const;
     bool automaticAccount() const;
 
     kosync::Client *syncClient() const { return client.get(); }
@@ -90,7 +91,7 @@ public:
 
     bool started() const { return syncStarted; }
 
-    void requestManual();
+    void requestToolbarSync();
     void synchronize(bool interactive = false, crosspoint::Review decision = {});
 
     void syncOnResume();

@@ -184,6 +184,8 @@
 "kosync.when_close_description" = "Syncs your progress if you're online.";
 "kosync.auto_apply_forward" = "Jump ahead automatically";
 "kosync.auto_apply_forward_description" = "During automatic sync, Kobalt still asks before moving you back.";
+"kosync.always_show_sync_button" = "Always show Sync button";
+"kosync.always_show_sync_button_description" = "Keep the Sync button in the toolbar even when automatic sync is on.";
 "kosync.interval_description" = "Choose how often Kobalt syncs your progress while a book is open. Syncing more often uses more battery.";
 "kosync.interval_0" = "Every page";
 "kosync.interval_1" = "Every minute";

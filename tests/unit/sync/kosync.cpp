@@ -1461,12 +1461,14 @@ int main(int argc, char **argv)
         // minutes and never turn on Wi-Fi for it; invalid values use the
         // same defaults and do not block writes.
         const auto schedule = kosync::Client(path).schedule();
-        require(schedule.minutes == 15 && !schedule.wakeWifi && !schedule.autoApplyForward,
+        require(schedule.minutes == 15 && !schedule.wakeWifi && !schedule.autoApplyForward
+                        && !schedule.alwaysShowSyncButton,
                 "accounts without a schedule use every 15 minutes");
         require(!explained.setSchedule({ 7, true }) && explained.schedule() == schedule,
                 "an unsupported interval is refused");
         kosync::Schedule chosen{ 0, true };
         chosen.autoApplyForward = true;
+        chosen.alwaysShowSyncButton = true;
         require(explained.setSchedule(chosen), "a schedule can be saved");
         const auto saved = kosync::Client(path).schedule();
         require(saved == chosen, "the schedule survives restart");
@@ -1480,6 +1482,7 @@ int main(int argc, char **argv)
         object["sync_interval_minutes"] = 7;
         object["wake_wifi"] = "yes";
         object["auto_apply_forward"] = "yes";
+        object["always_show_sync_button"] = "yes";
         object["automatic"] = false;
         object["manual_smart_sync"] = "yes";
         require(stored.open(QIODevice::WriteOnly | QIODevice::Truncate)

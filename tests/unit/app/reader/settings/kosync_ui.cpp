@@ -1168,6 +1168,13 @@ int main(int argc, char **argv)
                       QPoint(ui::px(80), ui::px(30)));
     require(autoApply->isChecked() && chosenSchedule.autoApplyForward,
             "tapping the row enables automatic forward jumps");
+    auto *toolbar = sheet->findChild<QAbstractButton *>("kosyncAlwaysShowSyncButton");
+    require(toolbar && !toolbar->isChecked(), "the automatic toolbar shortcut defaults off");
+    QTest::mouseClick(sheet->findChild<QWidget *>("kosyncAlwaysShowSyncButtonRow"), Qt::LeftButton,
+                      {}, QPoint(ui::px(80), ui::px(30)));
+    require(toolbar->isChecked() && chosenSchedule.alwaysShowSyncButton
+                    && chosenSchedule.autoApplyForward,
+            "the toolbar row toggles independently of automatic jumps");
     scheduleChanges = 0;
     interval->click();
     QApplication::processEvents();

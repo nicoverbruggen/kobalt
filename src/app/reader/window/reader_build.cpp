@@ -1317,7 +1317,7 @@ void Reader::buildToolbar()
     connect(toolbarComposition.search, &QPushButton::clicked, this,
             [this] { activateNavigation(kobalt::NavigationDestination::Search); });
     connect(toolbarComposition.sync, &QPushButton::clicked, this,
-            [this] { progressSync->requestManual(); });
+            [this] { progressSync->requestToolbarSync(); });
     connect(toolbarComposition.bookmarks, &QPushButton::clicked, this, [this] { openBookmarks(); });
     connect(toolbarComposition.annotate, &QPushButton::clicked, this, [this] {
         if (annotation->mode())

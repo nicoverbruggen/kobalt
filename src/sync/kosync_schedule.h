@@ -18,12 +18,14 @@ struct Schedule
     bool wakeWifi = false;
     bool onOpen = true, onSleepWake = true, onClose = true;
     bool autoApplyForward = false;
+    bool alwaysShowSyncButton = false;
 
     bool operator==(const Schedule &other) const
     {
         return minutes == other.minutes && wakeWifi == other.wakeWifi && onOpen == other.onOpen
                 && onSleepWake == other.onSleepWake && onClose == other.onClose
-                && autoApplyForward == other.autoApplyForward;
+                && autoApplyForward == other.autoApplyForward
+                && alwaysShowSyncButton == other.alwaysShowSyncButton;
     }
 
     bool operator!=(const Schedule &other) const { return !(*this == other); }

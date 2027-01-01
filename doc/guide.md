@@ -64,7 +64,7 @@ Kobalt can sync in two ways:
 
 Open **Settings → Sync → Sync mode** to choose how to sync.
 
-- **Automatic sync** follows your schedule.
+- **Automatic sync** follows your schedule. To sync between scheduled checks, tap **Sync now** or turn on **Settings → Sync → Automatic sync settings → Always show Sync button** for a toolbar shortcut.
 - **Fully manual** syncs when you tap the toolbar button or **Sync now**. Kobalt asks before moving you.
 - **Manual with smart sync** uses the same buttons. Like CrossPoint, Kobalt keeps the furthest position. It asks you to choose if it can't tell which position is further along.
 

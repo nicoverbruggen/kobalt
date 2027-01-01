@@ -19,6 +19,7 @@ void Reader::buildKosync()
                 && !services.display.phoneLayout;
     };
     callbacks.menuVisible = [this] { return topControls->isVisible(); };
+    callbacks.hideMenu = [this] { hideControls(); };
     callbacks.settingsVisible = [this] { return settingsVisible(); };
     callbacks.choiceBlocked = [this] {
         return closeSaveError || positionPromptOpen() || annotation->mode() || searchPanel.shown()
@@ -55,7 +56,7 @@ void Reader::updateKosyncToolbar()
 {
     if (!toolbarComposition.sync)
         return;
-    toolbarComposition.sync->setVisible(progressSync->manualAvailable() && !zenMode());
+    toolbarComposition.sync->setVisible(progressSync->toolbarAvailable() && !zenMode());
     toolbarComposition.sync->setEnabled(!progressSync->busy());
 }
 

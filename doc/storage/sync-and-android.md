@@ -35,6 +35,7 @@ A detected CrossPoint Sync account uses `server_system` equal to `crosspoint`. A
 | `wake_wifi` | Boolean | `false` | Lets periodic syncs turn on Wi-Fi. |
 | `sync_on_open`, `sync_on_sleep_wake`, `sync_on_close` | Boolean | `true` | Turn each sync moment on or off. |
 | `auto_apply_forward` | Boolean | `false` | Applies a later reading position during automatic sync. |
+| `always_show_sync_button` | Boolean | `false` | Shows the toolbar Sync button for eligible books in Automatic mode. |
 
 - Invalid values for every field except `match_method` use the default and do not block writes.
 - Accounts saved before `sync_interval_minutes` existed sync every 15 minutes while reading. Before, they synced on every page.

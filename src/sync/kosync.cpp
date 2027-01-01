@@ -325,6 +325,7 @@ Client::Client(QString accountPath, QObject *parent, QNetworkAccessManager *netw
     schedule_.onSleepWake = object.value("sync_on_sleep_wake").toBool(true);
     schedule_.onClose = object.value("sync_on_close").toBool(true);
     schedule_.autoApplyForward = object.value("auto_apply_forward").toBool(false);
+    schedule_.alwaysShowSyncButton = object.value("always_show_sync_button").toBool(false);
 }
 
 Client::~Client() = default;
@@ -435,6 +436,7 @@ bool writeAccount(const QString &path, const Account &account)
     object["sync_on_sleep_wake"] = account.schedule.onSleepWake;
     object["sync_on_close"] = account.schedule.onClose;
     object["auto_apply_forward"] = account.schedule.autoApplyForward;
+    object["always_show_sync_button"] = account.schedule.alwaysShowSyncButton;
     if (account.lastSync.isValid())
         object["last_sync"] = account.lastSync.toUTC().toString(Qt::ISODate);
     else

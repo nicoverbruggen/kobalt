@@ -65,10 +65,11 @@ bool KosyncController::automaticAccount() const
     return client->signedIn() && automatic();
 }
 
-bool KosyncController::manualAvailable() const
+bool KosyncController::toolbarAvailable() const
 {
     return client && features::enabled(preferences, features::Kosync) && client->signedIn()
-            && !client->setupPending() && !client->automatic() && !book.usesNativeCloudSync();
+            && !client->setupPending() && !book.usesNativeCloudSync()
+            && (!client->automatic() || client->schedule().alwaysShowSyncButton);
 }
 
 bool KosyncController::busy() const
@@ -472,9 +473,11 @@ void KosyncController::attachSettings(SettingsPanel &settings)
         setStatus(lastMessage);
     };
     settings.kosyncSchedule.scheduleChanged = [this](const kosync::Schedule &schedule) {
+        const auto previous = client->schedule();
         if (!client->setSchedule(schedule))
             setStatus(strings::get("kosync.storage_error"));
-        coordinator->resetBackgroundFailures();
+        else if (previous.alwaysShowSyncButton == schedule.alwaysShowSyncButton)
+            coordinator->resetBackgroundFailures();
         refreshAccount();
         setStatus(lastMessage);
     };
@@ -911,14 +914,19 @@ void KosyncController::showZenSync(SettingsPanel &settings)
     }
 }
 
-void KosyncController::requestManual()
+void KosyncController::requestToolbarSync()
 {
-    if (!manualAvailable() || activeDialog)
+    if (!toolbarAvailable() || activeDialog)
         return;
-    if (!client->manualExplanation()) {
+    const auto start = [this] {
+        // The menu defers both position prompts and smart jumps. Close it only
+        // once the reader requests sync, before checking for an existing choice.
+        if (callbacks.menuVisible())
+            callbacks.hideMenu();
         synchronize(true);
-        return;
-    }
+    };
+    if (client->automatic() || !client->manualExplanation())
+        return start();
     auto *dialog = new ui::ChoiceModal(&surface,
                                        { strings::get("kosync.manual_prompt_description"),
                                          strings::get("kosync.manual_prompt"),
@@ -938,7 +946,7 @@ void KosyncController::requestManual()
     };
     connect(dialog->secondaryButton(), &QPushButton::clicked, this, dismiss);
     dialog->dismissed = dismiss;
-    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, dismiss, current] {
+    connect(dialog->primaryButton(), &QPushButton::clicked, this, [this, dismiss, current, start] {
         if (!current())
             return;
         dismiss();
@@ -950,7 +958,7 @@ void KosyncController::requestManual()
             page->update();
             return;
         }
-        synchronize(true);
+        start();
     });
     dialog->show();
     dialog->raise();
@@ -1143,8 +1151,9 @@ void KosyncController::finish(const QString &message, bool finishing)
 {
     if (settingsPage)
         settingsPage->setLastSync(client->lastSync());
-    const bool opening = openingNotice;
     auto *notice = dynamic_cast<KosyncNotice *>(activeDialog.data());
+    // CrossPoint opens silently, but a toolbar sync shows its own progress notice.
+    const bool showResult = openingNotice && (notice || !coordinator->annotations);
     const bool showSuccess = !finishing && callbacks.lifecycle().canRefresh() && notice
             && notice->isVisible()
             && (message == strings::get("kosync.up_to_date")
@@ -1165,8 +1174,7 @@ void KosyncController::finish(const QString &message, bool finishing)
         if (callbacks.settingsVisible())
             callbacks.fitSettings();
         callbacks.refresh();
-        if (opening && (manualAvailable() || !coordinator->annotations)
-            && message != strings::get("crosspoint.success")
+        if (showResult && message != strings::get("crosspoint.success")
             && message != strings::get("kosync.up_to_date")
             && message != strings::get("kosync.pending")) {
             // Refresh restores the book's footer. Show this result afterwards.

@@ -462,6 +462,7 @@ void DesktopTests::settingsZenPage()
                                      { "device_id", "test-device" },
                                      { "sync_on_open", false },
                                      { "sync_on_close", false },
+                                     { "always_show_sync_button", true },
                                      { "automatic", false } }));
     }
     if (shortScreen)
@@ -515,6 +516,8 @@ void DesktopTests::settingsZenPage()
         QVERIFY(!fixture.widget("kosyncLogin"));
         QVERIFY(fixture.press("kosyncAutomaticOn"));
         QVERIFY(storage::readJson(fixture.paths.syncAccount()).value("automatic").toBool());
+        auto *toolbarSync = fixture.widget("readingMenuKosyncManual");
+        QVERIFY(toolbarSync && toolbarSync->isHidden());
         // Fail a save in this temporary profile, then retry the same choice.
         const auto account = fixture.paths.syncAccount();
         const auto backup = account + ".saved";

@@ -1,6 +1,6 @@
 # Progress sync
 
-System > Hidden features > KOSync hides the Sync page and manual button and stops all KOSync requests.
+System > Hidden features > KOSync hides the Sync page and toolbar button and stops all KOSync requests.
 
 - Applying it cancels an active request and discards a pending remote-position choice. Account credentials remain saved. Uncheck it to make KOSync available again. On Kobo and Tolino, the device’s own sync stays active.
 
@@ -22,8 +22,10 @@ System > Hidden features > KOSync hides the Sync page and manual button and stop
 - Sign in checks the server URL, username and password before connecting. It identifies the first field that needs attention. After a failed attempt, correct the fields and tap Sign in again. Kobalt keeps the password in memory for this retry. Successful sign-in, sign-out, sleep and leaving Sync clear the password field.
 
 - Without a successfully authenticated account, KOSync does not start periodic checks, prepare a network connection, delay opening or show a sync prompt.
-  - Confirm Sign out to disconnect the account on this device. Local reading progress stays available. Signing out or choosing either manual mode stops periodic syncs. In both manual modes, eligible books show a manual sync button beside Search in the top toolbar. The button is hidden when signed out or when automatic sync is enabled.
-  - The first tap explains manual sync and offers Sync now or Cancel. Confirming remembers the explanation; later taps sync immediately. Cancel keeps the explanation for the next tap. Neither manual mode syncs on open, close, sleep, wake or Android pause.
+  - Confirm Sign out to disconnect the account on this device. Local reading progress stays available. Signing out or choosing either manual mode stops periodic syncs. When signed in, eligible books show a Sync button beside Search in both manual modes.
+  - In Automatic sync, turn on **Settings > Sync > Automatic sync settings > Always show Sync button** to use **Sync now** from the toolbar without changing your schedule. This option is off by default. Zen keeps **Sync now** in Settings.
+  - Starting a sync from the toolbar closes the reading menu so Kobalt can show a position choice or make a smart jump without another tap.
+  - In either manual mode, the first tap explains manual sync and offers Sync now or Cancel. Confirming remembers the explanation; later taps sync immediately. Cancel leaves the menu open and keeps the explanation for the next tap. Neither manual mode syncs on open, close, sleep, wake or Android pause.
   - Signing in prepares a connection only after the user requests it.
 
 - Account editors keep focus on the text field when tapping the keyboard. Key presses do not move focus to the modal backdrop or refresh the whole screen.

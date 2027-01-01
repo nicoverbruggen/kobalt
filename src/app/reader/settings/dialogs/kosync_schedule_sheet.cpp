@@ -512,10 +512,14 @@ void KosyncScheduleSheet::buildSchedule(Features features)
     auto *jump = switchable(ui::ControlIcon::NextChapter, "kosyncAutoApplyForward",
                             "kosync.auto_apply_forward", "kosync.auto_apply_forward_description",
                             &kosync::Schedule::autoApplyForward);
+    jump->layout()->setContentsMargins(chrome::inset, px(24), chrome::inset, px(16));
+    auto *toolbar = switchable(
+            ui::ControlIcon::Sync, "kosyncAlwaysShowSyncButton", "kosync.always_show_sync_button",
+            "kosync.always_show_sync_button_description", &kosync::Schedule::alwaysShowSyncButton);
     // The gap before the Wi-Fi divider belongs to the list, so a page that
     // starts with the Wi-Fi section has its divider right under the header.
-    jump->layout()->setContentsMargins(chrome::inset, px(24), chrome::inset,
-                                       features.wifi ? px(24) : px(32));
+    toolbar->layout()->setContentsMargins(chrome::inset, px(16), chrome::inset,
+                                          features.wifi ? px(24) : px(32));
 
     // Only a host that can turn on Wi-Fi for a sync offers the Wi-Fi choice.
     if (features.wifi) {

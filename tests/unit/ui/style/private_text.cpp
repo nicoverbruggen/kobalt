@@ -122,6 +122,28 @@ void checkPrivateTextDrawing()
         require(actual.copy(visibleInk(actual)) == expected.copy(visibleInk(expected)),
                 "Wrapped book title lost its RTL direction on the second line");
     }
+    {
+        // A saved note can have two paragraphs with independent directions.
+        const auto face = interfaceFont(23);
+        const auto english = QStringLiteral("Chapter 2.");
+        const auto paintLast = [&](const QString &text, int count) {
+            QImage image(600, 160, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            painter.setFont(face);
+            QVector<QRect> lines;
+            drawWrappedInterfaceText(painter, image.rect(), text, Qt::AlignLeft | Qt::AlignTop, 3,
+                                     0, &lines);
+            painter.end();
+            require(lines.size() == count, "Expected only the explicit note line break");
+            const auto last = image.copy(lines.last());
+            require(!visibleInk(last).isEmpty(), "Expected a visible last note line");
+            return last.copy(visibleInk(last));
+        };
+        const auto expected = paintLast(english, 1);
+        const auto actual = paintLast(QStringLiteral("ملاحظة\n") + english, 2);
+        require(actual == expected, "English note paragraph inherited Arabic direction");
+    }
     const auto font = interfaceFont(32);
     const QString text = QStringLiteral("Glyphs");
     const auto line = renderPrivateText(text, font);

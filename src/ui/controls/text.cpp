@@ -236,7 +236,6 @@ privateExcerptLines(const QTextDocument &document, const QFont &font, int width,
     qreal unitAdvance = 0;
     for (auto block = document.begin(); block.isValid(); block = block.next()) {
         const auto text = block.text();
-        const auto direction = text.isRightToLeft() ? Qt::RightToLeft : Qt::LeftToRight;
         QVector<QPair<int, int>> bold, underline;
         for (auto fragment = block.begin(); !fragment.atEnd(); ++fragment) {
             const auto value = fragment.fragment();
@@ -258,9 +257,18 @@ privateExcerptLines(const QTextDocument &document, const QFont &font, int width,
         }
         QTextBoundaryFinder breaks(QTextBoundaryFinder::Line, text);
         int start = 0;
+        int separator = -1;
+        int limit = -1;
+        auto direction = Qt::LeftToRight;
         do {
-            const int separator = text.indexOf(QChar::LineSeparator, start);
-            const int limit = separator < 0 ? text.size() : separator;
+            // An authored break starts a new paragraph. Soft wraps keep
+            // the direction used to measure the paragraph's first line.
+            if (start > limit) {
+                separator = text.indexOf(QChar::LineSeparator, start);
+                limit = separator < 0 ? text.size() : separator;
+                direction = text.mid(start, limit - start).isRightToLeft() ? Qt::RightToLeft
+                                                                           : Qt::LeftToRight;
+            }
             int end = fittingTextEnd(
                     ends, start, limit, qMax(1, width),
                     [&](int candidate) {

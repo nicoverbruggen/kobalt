@@ -2,16 +2,127 @@
 #include "epub_fixture.h"
 #include "engine_fixtures.h"
 #include "reader_inputs.h"
+#include "engine/blaze/adapter/column_view.h"
 #include "engine/blaze/adapter/engine_document.h"
 #include "page_checksum.h"
 #include <QFile>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <climits>
 #include <cstdio>
 #include <utility>
 #include <koblaze.h>
 
 using namespace kobalt;
+
+namespace kobalt {
+struct ReaderLocationProbe
+{
+    static bool replacing(const EngineDocument &model) { return model.replacingSlice_; }
+
+    static int end(const EngineDocument &model) { return model.sliceEnd_; }
+
+    static int first(const EngineDocument &model) { return model.sliceFirst_; }
+
+    static bool initialSlice(EngineDocument &model)
+    {
+        return model.layoutSlice(0, 2000) && model.go(1);
+    }
+
+    static void useCandidate(EngineDocument &model, size_t bytes)
+    {
+        model.sliceCandidateBytes_ = bytes;
+    }
+
+    static size_t smallestCandidate(EngineDocument &model)
+    {
+        size_t low = 1, high = 1024 * 1024;
+        auto &view = *model.engine_;
+        require(view.koblazeSaveLayout(high), "Cannot admit private slice geometry");
+        view.getDocument()->koblazeDropSavedLayout();
+        while (low < high) {
+            const auto middle = low + (high - low) / 2;
+            if (view.koblazeSaveLayout(middle)) {
+                view.getDocument()->koblazeDropSavedLayout();
+                high = middle;
+            } else {
+                low = middle + 1;
+            }
+        }
+        return low;
+    }
+
+    static bool grow(EngineDocument &model, const std::function<bool()> &current)
+    {
+        return model.replaceSlice(current, [&] {
+            model.sliceMoved_ = 0;
+            return model.layoutSlice(0, 0, 1);
+        });
+    }
+
+    static int trimPageBuffer(EngineDocument &model)
+    {
+        struct PageBuffer : lxmlDocBase
+        {
+            static auto member() { return &PageBuffer::_pagesData; }
+        };
+
+        auto &pages = model.engine_->getDocument()->*PageBuffer::member();
+        SerialBuf exact(pages.pos());
+        exact << pages;
+        require(!exact.error() && exact.pos() > 0, "Missing serialized page list");
+        pages.swap(exact);
+        return pages.pos();
+    }
+
+    static ldomNode *styleTarget(EngineDocument &model)
+    {
+        auto *doc = model.engine_->getDocument();
+        return doc->getNodeById(doc->findAttrValueIndex(U"_doc_fragment_0_ writer"));
+    }
+
+    static bool reachStyleTarget(EngineDocument &model, const std::function<bool()> &current)
+    {
+        return model.replaceSlice(current, [&] {
+            model.sliceMoved_ = 0;
+            return model.layoutSlice(0, 5000);
+        });
+    }
+
+    static void refuseWrongPage(EngineDocument &model)
+    {
+        // A valid page number is insufficient evidence of the same passage.
+        bool laidOut = false;
+        const auto accepted = model.replaceSlice([] { return true; },
+                                                 [&] {
+                                                     model.sliceMoved_ = 1;
+                                                     laidOut = model.layoutSlice(0, 0, 1);
+                                                     return laidOut;
+                                                 });
+        require(laidOut && !accepted, "Preparation accepted a different visible page");
+    }
+
+    static void dropSnapshot(EngineDocument &model)
+    {
+        model.engine_->getDocument()->koblazeDropSavedLayout();
+    }
+
+    static void refuseSnapshot(EngineDocument &model)
+    {
+        // A pending render cannot supply a snapshot. Check admission
+        // directly, since even querying page() can finish that render.
+        model.engine_->requestRender();
+        bool ran = false;
+        const bool accepted = model.replaceSlice([] { return true; },
+                                                 [&] {
+                                                     ran = true;
+                                                     return false;
+                                                 });
+        require(!ran && !accepted, "A refused snapshot started synchronous preparation");
+    }
+};
+} // namespace kobalt
 
 namespace {
 // The paragraphs of test::engineBook() all have the same length, so the page
@@ -81,8 +192,373 @@ test::BookFiles styledBook(const QByteArray &css, const QByteArray &body,
     return test::publisherPackage("en", "Slices", files, "<itemref idref=\"text.xhtml\"/>" + spine);
 }
 
+// A page can paint identically while a saved position, link or selection has moved.
+QJsonObject checkpoint(EngineDocument &model)
+{
+    const auto anchor = model.position();
+    const auto start = model.pageStart(model.page());
+    const auto pixels = test::pageChecksum(model.image(model.page()));
+    const auto links = model.pageLinks();
+    require(!links.isEmpty(), "Missing link near the slice boundary");
+    const auto &link = links.at(links.size() / 2);
+    require(!link.rectangles.isEmpty(), "Missing link geometry");
+    const auto target = model.linkDetails(link.source, false).target;
+    const auto word = model.wordAt(link.rectangles.first().center());
+    require(!target.isEmpty() && !word.text.isEmpty() && !word.rectangles.isEmpty(),
+            "The link must resolve and select a word");
+    const auto rects = [](const QVector<QRect> &boxes) {
+        QJsonArray result;
+        for (const auto &box : boxes)
+            result.append(QJsonArray{ box.x(), box.y(), box.width(), box.height() });
+        return result;
+    };
+    const bool chapter = model.partOfBook();
+    const auto rough = model.roughPages();
+    const int page = chapter ? rough.page : model.page() + 1;
+    const int pages = chapter ? rough.pages : model.pages();
+    const auto fraction = chapter ? model.bookFraction() : double(page) / pages;
+    return { { "position", anchor },
+             { "start", start },
+             { "pixels", pixels },
+             { "excerpt", model.pageExcerpt(model.page()) },
+             { "link", link.source },
+             { "target", target },
+             { "hit", rects(link.rectangles) },
+             { "word", word.text },
+             { "from", word.start },
+             { "to", word.end },
+             { "selection", rects(word.rectangles) },
+             { "fraction", fraction },
+             { "progress",
+               QJsonArray{ page, pages, rough.itemPage, rough.itemPages,
+                           chapter && rough.pagesEstimated,
+                           chapter && rough.itemPagesEstimated } } };
+}
+
+void compareCheckpoint(const QJsonObject &expected, const QJsonObject &actual, const char *step)
+{
+    for (auto it = expected.begin(); it != expected.end(); ++it) {
+        if (it.value() == actual.value(it.key()))
+            continue;
+        const auto values = QJsonDocument(QJsonArray{ it.value(), actual.value(it.key()) });
+        std::fprintf(stderr, "%s: %s [expected, actual] %s\n", step, qPrintable(it.key()),
+                     values.toJson(QJsonDocument::Compact).constData());
+        require(false, "Slice preparation changed the reader");
+    }
+}
+
+// Retry a small real layout at each successive stop check. Keeping the same
+// reader also tests that a cancellation does not poison the next attempt.
+void stopDuringPreparation(size_t budget)
+{
+    const auto files = styledBook({},
+                                  "<h1 id='start'>Title</h1>"
+                                          + QByteArray("<p>Before <a href='#start'>light</a> "
+                                                       "after the rain on a clear day. </p>")
+                                                    .repeated(105));
+    EngineDocument model(test::readerFonts());
+    open(model, files);
+    model.setChapterSlices(1);
+    require(model.showSpineItems(0, 0) && model.go(1), "Cannot show the first slice");
+    const auto word = checkpoint(model).value("from").toString();
+    require(model.goTo(word), "Cannot save the selected word");
+    const auto before = checkpoint(model);
+    const int end = ReaderLocationProbe::end(model);
+    const auto slotsBefore = ldomDocument::koblazeFreeDocumentSlots();
+    if (budget) {
+        // Even with room for all rectangles, the longer page list can
+        // outgrow the borrowed buffer. Only a foreground retry can grow it.
+        EngineDocument tight(test::readerFonts());
+        open(tight, files);
+        tight.setChapterSlices(1);
+        require(tight.showSpineItems(0, 0) && tight.go(1) && tight.goTo(word),
+                "Cannot show the saved word in a tight page buffer");
+        ReaderLocationProbe::useCandidate(tight, budget);
+        const auto capacity = ReaderLocationProbe::trimPageBuffer(tight);
+        require(!ReaderLocationProbe::grow(tight, [] { return true; })
+                        && ReaderLocationProbe::end(tight) == end,
+                "Speculative work grew the serialized page buffer");
+        compareCheckpoint(before, checkpoint(tight), "page buffer exhausted");
+        require(ReaderLocationProbe::grow(tight, {})
+                        && ReaderLocationProbe::trimPageBuffer(tight) > capacity
+                        && tight.position() == word,
+                "Foreground layout did not recover from page buffer exhaustion");
+        const auto minimum = ReaderLocationProbe::smallestCandidate(model);
+        for (auto bytes : { minimum - 1, minimum }) {
+            ReaderLocationProbe::useCandidate(model, bytes);
+            bool started = false;
+            require(!ReaderLocationProbe::grow(model,
+                                               [&] {
+                                                   started = started
+                                                           || ReaderLocationProbe::replacing(model);
+                                                   return true;
+                                               }),
+                    "An undersized candidate was accepted");
+            require(started == (bytes == minimum) && ReaderLocationProbe::end(model) == end,
+                    "Admission failure and exhaustion must be separate paths");
+            compareCheckpoint(before, checkpoint(model), "private geometry exhausted");
+        }
+    }
+    ReaderLocationProbe::useCandidate(model, budget);
+    ReaderLocationProbe::refuseWrongPage(model);
+    compareCheckpoint(before, checkpoint(model), "incorrect slice offset");
+    for (int stop = 1;; ++stop) {
+        int checks = 0;
+        const auto idle = [&] {
+            if (!ReaderLocationProbe::replacing(model))
+                return true;
+            require(ldomDocument::koblazeFreeDocumentSlots() == slotsBefore,
+                    "Slice preparation consumed a document slot");
+            return ++checks < stop;
+        };
+        if (ReaderLocationProbe::grow(model, idle)) {
+            require(checks < stop && stop > 5 && ReaderLocationProbe::end(model) > end
+                            && model.position() == word,
+                    "The uninterrupted retry must grow the slice at the saved word");
+            break;
+        }
+        require(checks >= stop && ReaderLocationProbe::end(model) == end
+                        && !model.layoutInterrupted(),
+                "A cancelled retry failed to restore the previous slice");
+        compareCheckpoint(before, checkpoint(model), "interrupted retry");
+    }
+}
+
 const QByteArray plate("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"400\" height=\"700\">"
                        "<rect width=\"400\" height=\"700\" fill=\"#888\"/></svg>");
+
+// Place the writer beyond the initial layout, then stop as soon as its
+// style changes. Private geometry must decline the same write entirely.
+void interruptedStyleWrite(const QByteArray &css, const QByteArray &block,
+                           const test::BookFiles &resources = {})
+{
+    const QByteArray paragraph = "<p>A <a href='#start'>light</a> in the house across the "
+                                 "street and an open window.</p>";
+    const auto files = styledBook(css,
+                                  "<h1 id='start'>Title</h1>" + paragraph.repeated(60) + block
+                                          + paragraph.repeated(60),
+                                  resources);
+    EngineDocument model(test::readerFonts()), control(test::readerFonts());
+    for (auto *reader : { &model, &control }) {
+        open(*reader, files);
+        reader->setChapterSlices(1);
+        require(reader->showSpineItems(0, 0) && ReaderLocationProbe::initialSlice(*reader),
+                "Cannot show the slice before the style change");
+    }
+    const auto before = checkpoint(control);
+    auto *node = ReaderLocationProbe::styleTarget(model);
+    require(node && !node->getStyle().isNull(), "Missing styled element beyond the slice");
+    const auto original = node->getStyle();
+    bool changed = false;
+    require(!ReaderLocationProbe::reachStyleTarget(model,
+                                                   [&] {
+                                                       changed = changed
+                                                               || node->getStyle().get()
+                                                                       != original.get();
+                                                       return !changed;
+                                                   })
+                    && changed,
+            "The dense layout must reach and interrupt a style replacement");
+    require(node->getStyle().get() == original.get(), "A cancelled layout left a changed style");
+    compareCheckpoint(before, checkpoint(model), "style change cancelled");
+
+    ReaderLocationProbe::useCandidate(model, 1024 * 1024);
+    bool started = false;
+    require(!ReaderLocationProbe::reachStyleTarget(
+                    model,
+                    [&] {
+                        started = started || ReaderLocationProbe::replacing(model);
+                        return true;
+                    })
+                    && started,
+            "The private layout must defer the style write");
+    require(node->getStyle().get() == original.get(), "A rejected layout changed a style");
+    compareCheckpoint(before, checkpoint(model), "style change deferred");
+    require(ReaderLocationProbe::reachStyleTarget(model, {})
+                    && ReaderLocationProbe::reachStyleTarget(control, {}),
+            "The block must remain available to a foreground layout");
+    require(model.pages() == control.pages(), "A deferred style change affected pagination");
+    for (int page = 0; page < model.pages(); ++page)
+        require(model.pageStart(page) == control.pageStart(page)
+                        && model.image(page) == control.image(page),
+                "A deferred style change affected the subsequent layout");
+}
+
+// Going back consumes a recorded slice start. It must still be there
+// after cancellation, including when a second attempt stops as well.
+void previousSliceContinuity(size_t budget)
+{
+    const auto files = styledBook("p { margin: .25em 0 }",
+                                  "<h1 id='start'>Title</h1>"
+                                          + QByteArray("<p>The <a href='#start'>light</a> fell "
+                                                       "across the page and the table.</p>")
+                                                    .repeated(260));
+    EngineDocument model(test::readerFonts()), control(test::readerFonts());
+    for (auto *reader : { &model, &control }) {
+        open(*reader, files);
+        reader->setChapterSlices(3);
+        require(reader->showSpineItems(0, 0) && reader->go(0), "Cannot show the first slice");
+        while (!ReaderLocationProbe::first(*reader))
+            require(reader->turnInWindow(1), "Cannot turn into the second slice");
+        require(reader->go(1) && reader->turnInWindow(-1) && reader->page() == 0,
+                "Cannot return to the start of the second slice");
+    }
+    ReaderLocationProbe::useCandidate(model, budget);
+    const int first = ReaderLocationProbe::first(model);
+    const auto before = checkpoint(control);
+    for (int stop : { 3, 10 }) {
+        int checks = 0;
+        model.prepareAhead([&] {
+            if (ReaderLocationProbe::replacing(model))
+                ++checks;
+            return checks < stop;
+        });
+        require(checks >= stop && ReaderLocationProbe::first(model) == first,
+                "Cancelling backward preparation lost the slice start");
+        compareCheckpoint(before, checkpoint(model), "interrupted backward preparation");
+    }
+    model.prepareAhead([] { return true; });
+    require(ReaderLocationProbe::first(model) < first, "Cannot retry backward preparation");
+    compareCheckpoint(before, checkpoint(model), "accepted backward preparation");
+    for (int direction : { -1, 1, 1 }) {
+        require(model.turnInWindow(direction) && control.turnInWindow(direction),
+                "Cannot retrace the previous slice");
+        compareCheckpoint(checkpoint(control), checkpoint(model), "retracing the previous slice");
+    }
+}
+
+// Keep a bookmark inside the page, where comparing the first word alone misses a jump.
+void preparationContinuity(bool record, size_t budget)
+{
+    QByteArray body = "<h1 id='start'>Chapter One</h1>";
+    for (int i = 0; i < 300; ++i)
+        body += "<p>Paragraph " + QByteArray::number(i)
+                + ". On a clear afternoon the <a href='#start'>light</a> spilled through the "
+                  "windows and across the book on the table.</p>";
+    const auto files = styledBook("a { color: black; text-decoration: none; }", body);
+    const QJsonObject style{ { "font_pixels", 46 },          { "line_spacing", 150 },
+                             { "margin_pixels", 48 },        { "top_margin_pixels", 21 },
+                             { "bottom_margin_pixels", 21 }, { "font_face", "Libron" } };
+    const auto write = [budget](const char *name, const QJsonObject &trace) {
+        const auto json = QJsonDocument(trace).toJson(QJsonDocument::Compact);
+        std::printf("%s %s %s\n", budget ? "private" : "snapshot", name, json.constData());
+    };
+    enum class Attempt { None, Finish, Stop, Late, Refuse, Lost };
+    const auto run = [&](Attempt attempt, const char *name) {
+        EngineDocument model(test::readerFonts());
+        open(model, files, { 1072, 1352 }, 1, style);
+        model.setChapterSlices(25);
+        require(model.showSpineItems(0, 0) && model.pages() > 2 && model.go(model.pages() - 1),
+                "Cannot open the last complete page");
+        const auto position = checkpoint(model).value("from").toString();
+        require(!position.isEmpty() && model.goTo(position) && model.position() == position
+                        && position != model.pageStart(model.page()),
+                "The saved word must be inside the page");
+        const int end = ReaderLocationProbe::end(model);
+        const auto before = checkpoint(model);
+        ReaderLocationProbe::useCandidate(model, budget);
+        if (attempt == Attempt::Refuse) {
+            ReaderLocationProbe::refuseSnapshot(model);
+        } else if (attempt != Attempt::None) {
+            const auto prepare = [&] {
+                int checks = 0;
+                bool stopped = false;
+                model.prepareAhead([&] {
+                    if (stopped || !ReaderLocationProbe::replacing(model))
+                        return !stopped;
+                    ++checks;
+                    if (attempt == Attempt::Late)
+                        stopped = model.position() != position;
+                    else if (attempt != Attempt::Finish && checks == 10) {
+                        if (attempt == Attempt::Lost)
+                            ReaderLocationProbe::dropSnapshot(model);
+                        stopped = true;
+                    }
+                    return !stopped;
+                });
+                if (attempt == Attempt::Finish)
+                    require(checks && ReaderLocationProbe::end(model) > end,
+                            "Preparation did not advance the slice");
+                else
+                    require(stopped && ReaderLocationProbe::end(model) == end,
+                            "Cancellation did not restore the slice");
+            };
+            prepare();
+            if (!record && attempt == Attempt::Stop) {
+                compareCheckpoint(before, checkpoint(model), "first interruption");
+                prepare();
+            }
+        }
+        const auto prepared = checkpoint(model);
+        require(model.turnInWindow(-1), "Cannot reverse across the prepared page");
+        const auto back = checkpoint(model);
+        require(model.turnInWindow(1), "Cannot return to the prepared page");
+        const auto returned = checkpoint(model);
+        require(model.turnInWindow(1), "Cannot advance after preparing the slice");
+        const auto next = checkpoint(model);
+        require(model.goTo(position) && model.applyAppearance({}, { 1352, 1072 })
+                        && model.position() == position,
+                "Rotation moved the saved word");
+        const auto landscape = checkpoint(model);
+        require(model.applyAppearance(appearance::Patch(QJsonObject{ { "font_pixels", 41 } }))
+                        && model.position() == position,
+                "Appearance change moved the saved word");
+        const auto reflow = checkpoint(model);
+        require(model.applyAppearance(appearance::Patch(QJsonObject{ { "font_pixels", 46 } }),
+                                      { 1072, 1352 })
+                        && model.position() == position,
+                "Returning to the original viewport moved the saved word");
+        const QJsonObject trace{ { "before", before }, { "prepared", prepared },
+                                 { "back", back },     { "returned", returned },
+                                 { "next", next },     { "landscape", landscape },
+                                 { "reflow", reflow }, { "portrait", checkpoint(model) } };
+        if (record)
+            write(name, trace);
+        return trace;
+    };
+    const auto control = run(Attempt::None, "control");
+    // Capture older engines even if they lose the anchor. The normal
+    // regression test below independently enforces the intended behavior.
+    if (record) {
+        run(Attempt::Finish, "finished");
+        run(Attempt::Stop, "cancelled");
+        const auto position = control["before"].toObject()["position"].toString();
+        auto options = style;
+        options["position"] = position;
+        options["koblaze_first_spine_item"] = 0;
+        EngineDocument cold(test::readerFonts());
+        cold.setChapterSlices(25);
+        open(cold, files, { 1072, 1352 }, 1, options);
+        require(cold.partOfBook() && cold.position() == position && !cold.openedFromCache(),
+                "Cold opening did not restore the saved word");
+        ReaderLocationProbe::useCandidate(cold, budget);
+        const auto opened = checkpoint(cold);
+        while (cold.refinePageEstimate()) { }
+        const auto measured = checkpoint(cold);
+        require(cold.prepareFullDocument({}) == Engine::FullDocument::Ready,
+                "Cannot prepare the whole book from the restored chapter");
+        const auto ready = checkpoint(cold);
+        require(cold.setChapterMode(false, {}, {}) && !cold.partOfBook(),
+                "Cannot adopt the prepared whole book");
+        write("handoff",
+              { { "cold", opened },
+                { "measured", measured },
+                { "ready", ready },
+                { "adopted", checkpoint(cold) } });
+        return;
+    }
+    const auto check = [&](Attempt attempt, const char *name) {
+        const auto actual = run(attempt, name);
+        for (auto it = control.begin(); it != control.end(); ++it)
+            compareCheckpoint(it.value().toObject(), actual.value(it.key()).toObject(),
+                              qPrintable(QString::fromLatin1(name) + ' ' + it.key()));
+    };
+    check(Attempt::Finish, "finished");
+    check(Attempt::Stop, "cancelled");
+    check(Attempt::Late, "after relocation");
+    check(Attempt::Refuse, "snapshot refused");
+    check(Attempt::Lost, "snapshot lost");
+}
 
 // Sentences of varied length, so that page breaks fall in many places.
 QByteArray prose(int seed, int sentences)
@@ -774,8 +1250,16 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
 #if __has_include(<koblaze.h>)
     const auto group = app.arguments().value(1);
-    require(argc == 1 || (argc == 2 && (group == "layout" || group == "turns")),
-            "Expected layout, turns or no argument");
+    require(argc == 1
+                    || (argc == 2
+                        && (group == "layout" || group == "turns" || group == "continuity"
+                            || group == "trace")),
+            "Expected layout, turns, continuity, trace or no argument");
+    if (group == "trace") {
+        for (size_t budget : { 0, 1024 * 1024 })
+            preparationContinuity(true, budget);
+        return 0;
+    }
     if (argc == 1 || group == "turns") {
         startOnEmptyPage();
         sameTurns();
@@ -783,6 +1267,23 @@ int main(int argc, char **argv)
             return 0;
     }
 
+    if (argc == 1 || group == "continuity") {
+        interruptedStyleWrite(
+                "table { border-collapse: collapse; border: solid } td { border: solid }",
+                "<table id='writer'><tr><td>First</td><td>Last</td></tr></table>");
+        interruptedStyleWrite(".side { float: left; width: 25%; margin-left: -1em }",
+                              "<p id='writer' class='side'>Beside the text</p>");
+        interruptedStyleWrite("img { display: block; width: 30% }",
+                              "<img id='writer' src='plate.svg' alt=''/>",
+                              { { "plate.svg", plate } });
+        for (size_t budget : { 0, 1024 * 1024 }) {
+            stopDuringPreparation(budget);
+            previousSliceContinuity(budget);
+            preparationContinuity(false, budget);
+        }
+        if (group == "continuity")
+            return 0;
+    }
     farPlaces();
     steadyNumbers();
     jumpAfterTurnBack();

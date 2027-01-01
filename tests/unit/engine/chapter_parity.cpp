@@ -24,6 +24,7 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJsonDocument>
 #include <cstdio>
 #include <functional>
 #include <memory>
@@ -2051,10 +2052,27 @@ int compare(const Book &book, const QVector<Action> &script)
     const auto fast = play(book, script, true, &error);
     require(error.isEmpty(), qPrintable(book.name + ": " + error));
     int differences = 0;
+    const bool trace = qEnvironmentVariableIsSet("KOBALT_PARITY_TRACE");
     std::printf("\n%s\n", qPrintable(book.name));
     for (int row = 0; row < accurate.size(); ++row) {
         const auto name = row ? script[row - 1].name : QString("open");
         const auto skipped = row ? script[row - 1].skipped : QString();
+        if (trace) {
+            for (const auto *side : { &accurate[row], &fast[row] }) {
+                const QJsonObject entry{ { "scenario", book.name },
+                                         { "index", row },
+                                         { "action", name },
+                                         { "skipped", skipped },
+                                         { "mode", side == &accurate[row] ? "accurate" : "fast" },
+                                         { "start", side->position },
+                                         { "location", side->location },
+                                         { "pixels", side->checksum },
+                                         { "excerpt", side->words },
+                                         { "detail", side->detail } };
+                const auto json = QJsonDocument(entry).toJson(QJsonDocument::Compact);
+                std::printf("parity %s\n", json.constData());
+            }
+        }
         if (!skipped.isEmpty()) {
             std::printf("  %-28s SKIPPED (%s)\n", qPrintable(name), qPrintable(skipped));
             continue;

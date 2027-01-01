@@ -1,4 +1,5 @@
 #include "reader_inputs.h"
+#include "page_checksum.h"
 #include "model/native_progress.h"
 #include "reading/opening_job.h"
 #include "reading/reader_session.h"
@@ -375,6 +376,27 @@ static void hybridFontEdits(const QString &path, quint16 port)
         turn(*reader);
     }
     compare();
+    // Keep a highlight anchored to a unique heading while its layout changes.
+    const auto heading = [&] {
+        QEventLoop done;
+        QVector<SearchHit> hits;
+        bool complete = false;
+        hybrid.search("Chapter 2", [&](SearchBatch batch) {
+            hits += batch.hits;
+            complete = batch.done;
+            if (complete)
+                done.quit();
+        });
+        if (!complete)
+            done.exec();
+        require(hits.size() == 1 && !hits.first().start.isEmpty() && !hits.first().end.isEmpty(),
+                "The second chapter must have one searchable heading");
+        return qMakePair(hits.first().start, hits.first().end);
+    };
+    const auto range = heading();
+    ReaderMarkupRequest highlight;
+    highlight.saved.append({ range.first, range.second, "blue" });
+    const auto generation = hybrid.setMarkup(highlight);
     const int base = hybrid.fontSize();
     for (const int pixels : { base + 2, base + 4, base + 2 }) {
         QEventLoop parked;
@@ -409,6 +431,7 @@ static void hybridFontEdits(const QString &path, quint16 port)
         turn(hybrid);
         compare();
     }
+    require(heading() == range, "Font edits changed the chapter search anchors");
     const int quiet = renderingMode::buildQuietMilliseconds();
     renderingMode::setBuildQuietMilliseconds(0);
     for (int i = 0; i < 2; ++i) {
@@ -467,6 +490,14 @@ static void hybridFontEdits(const QString &path, quint16 port)
     compare();
     if (!wordLookupFinished)
         lookup.exec();
+    require(heading() == range, "Whole-book adoption changed the chapter search anchors");
+    require(hybrid.goTo(range.first), "Cannot return to the highlighted heading after adoption");
+    rendered(hybrid);
+    const auto &markup = hybrid.markup();
+    require(markup.generation == generation && markup.request == highlight
+                    && markup.imageKey == hybrid.image().cacheKey() && markup.saved.size() == 1
+                    && !markup.saved.first().rectangles.isEmpty(),
+            "The adopted layout lost the saved highlight at the search result");
 
     // A style edit requested during a mode switch starts its own layout clock.
     const auto starts = hybrid.layoutStarts();
@@ -592,8 +623,25 @@ static void mixedSpreadHandoff(const QDir &fixtures)
         // page of that turn.
         const auto shown = hybrid.image();
         const auto layout = hybrid.layoutRevision();
+        const auto trace = [&](const char *action) {
+            if (!qEnvironmentVariableIsSet("KOBALT_PARITY_TRACE"))
+                return;
+            const QJsonObject entry{ { "action", QString::fromLatin1(action) },
+                                     { "direction", direction },
+                                     { "revisionChanged", hybrid.layoutRevision() != layout },
+                                     { "chapter", hybrid.state().contains("book_fraction") },
+                                     { "position", hybrid.state().value("position") },
+                                     { "pixels", test::pageChecksum(hybrid.image()) },
+                                     { "page", hybrid.bookPage() },
+                                     { "pages", hybrid.bookPages() },
+                                     { "estimated", hybrid.bookPagesEstimated() } };
+            const auto json = QJsonDocument(entry).toJson(QJsonDocument::Compact);
+            std::printf("handoff %s\n", json.constData());
+        };
+        trace("prepared");
         require(hybrid.turn(direction), "Cannot turn across the prepared two-column handoff");
         rendered(hybrid);
+        trace("turned");
         require(hybrid.state().contains("book_fraction") && hybrid.image() != shown
                         && hybrid.turnDirection() == direction,
                 "A turn with shifted column pairs must stay in the chapter");
@@ -643,6 +691,7 @@ static void mixedSpreadHandoff(const QDir &fixtures)
                 "A jump must adopt the whole book with the cover and title together");
         require(hybrid.layoutRevision() != layout,
                 "Adopting the whole book kept lookups of the chapter layout");
+        trace("adopted");
         require(hybrid.turn(1) && whole.turn(1), "Cannot turn beyond the mixed cover spread");
         rendered(hybrid);
         rendered(whole);
@@ -656,8 +705,18 @@ static void mixedSpreadHandoff(const QDir &fixtures)
         rendered(whole);
         require(hybrid.image() == whole.image(),
                 "Rotating after adoption lost the visible passage");
+        trace("portrait");
         require(hybrid.state().contains("book_fraction"),
                 "Rotating after adoption must go back to the chapter, not lay out the whole book");
+        const auto portraitStart = hybrid.pageStart();
+        hybrid.resize(landscape);
+        rendered(hybrid);
+        require(hybrid.state().value("columns").toInt() == 2,
+                "Returning to landscape did not restore the chapter spread");
+        hybrid.resize(portrait);
+        rendered(hybrid);
+        require(hybrid.pageStart() == portraitStart && hybrid.image() == whole.image(),
+                "A rotation round trip after adoption moved the portrait passage");
         if (direction > 0) {
             renderingMode::setOverride(0);
             whole.resize(landscape);

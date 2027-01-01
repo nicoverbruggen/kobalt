@@ -1490,30 +1490,13 @@ void EngineDocument::carryTextKnowledge(EngineDocument &next) const
     }
 }
 
-void EngineDocument::retire(std::unique_ptr<EngineDocument> old)
-{
-    if (!old)
-        return;
-    // A parked build holds engine state of its own. It ends now, as it did
-    // with its document.
-    old->building_.reset();
-    for (auto &document : old->retired_)
-        retired_.push_back(std::move(document));
-    old->retired_.clear();
-    retired_.push_back(std::move(old));
-}
-
 void EngineDocument::releaseRetired()
 {
     retired_.clear();
     // The next whole-book build can wait indefinitely after a font edit.
     // Release the old layout and parked worker during ordinary idle cleanup.
-    if (full_ && !fullDocumentReady())
-        full_.reset();
-    if (building_ && !fullDocumentStarted())
-        building_.reset();
-    if (resized_ && resizedKey_ != fullDocumentKey(settingsState()))
-        resized_.reset();
+    if (full_ || building_ || resized_)
+        discardStaleBuilds(fullDocumentKey(settingsState()));
 }
 
 bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, QSize size,
@@ -2188,9 +2171,49 @@ struct EngineDocument::FullBuild
 };
 #endif
 
+void EngineDocument::retire(std::unique_ptr<EngineDocument> old)
+{
+    if (!old)
+        return;
+    // A parked worker must unwind before the next layout uses the engine.
+    // A result waiting for publication can write its cache on destruction.
+    // Keep that document with the others until the reader is idle.
+    if (old->building_ && old->building_->state == FullBuild::State::Done
+        && old->building_->document)
+        retired_.push_back(std::move(old->building_->document));
+    old->building_.reset();
+    for (auto &document : old->retired_)
+        retired_.push_back(std::move(document));
+    old->retired_.clear();
+    retired_.push_back(std::move(old));
+}
+
 bool EngineDocument::fullDocumentReady() const
 {
     return full_ && fullSize_ == size_ && fullKey_ == fullDocumentKey(settingsState());
+}
+
+void EngineDocument::discardStaleBuilds(const QString &key)
+{
+    if (full_ && (key != fullKey_ || size_ != fullSize_))
+        full_.reset();
+    if (building_ && (key != building_->key || size_ != building_->size))
+        building_.reset();
+    // The key includes the viewport following the last resize.
+    if (resized_ && key != resizedKey_)
+        resized_.reset();
+}
+
+bool EngineDocument::makeRoomForBuild(bool starting)
+{
+    // Package parsing needs temporary documents even after a pause. Each
+    // document needs its own slot in the engine's 16-entry node table.
+    constexpr int reserve = 3;
+    if (starting || ldomDocument::koblazeFreeDocumentSlots() < reserve) {
+        lookupUnit_ = {};
+        kept_.clear();
+    }
+    return ldomDocument::koblazeFreeDocumentSlots() >= reserve;
 }
 
 bool EngineDocument::prepareMatchingSpread()
@@ -2364,217 +2387,218 @@ Engine::FullDocument EngineDocument::prepareFullDocumentWith(const std::function
     if (slicePages_ <= 0 || windowFirst_ < 0 || !source_ || source_->parent || !engine_)
         return FullDocument::None;
     const auto key = fullDocumentKey(settingsState());
-    if (full_ && (key != fullKey_ || size_ != fullSize_))
-        full_.reset();
-    // The key holds the page size: the kept whole book serves only the page
-    // size that followed it.
-    if (resized_ && key != resizedKey_)
-        resized_.reset();
+    discardStaleBuilds(key);
     if (full_)
         return FullDocument::Ready;
-    if (key == fullFailed_ || (cachedOnly && key == fullUncached_ && !resized_))
+    if (key == fullFailed_)
         return FullDocument::None;
     if (current && !current())
         return FullDocument::Stopped;
-    if (cachedOnly && !resized_ && !hasParsedCopy()) {
+    // A turn may have interrupted publication after the worker finished.
+    // Accepting the matching result needs neither a disk entry nor free slots.
+    if (building_ && building_->state == FullBuild::State::Done)
+        return finishFullBuild(key);
+    if (cachedOnly && !resized_ && (key == fullUncached_ || !hasParsedCopy())) {
         fullUncached_ = key;
         return FullDocument::None;
     }
-    if (building_ && (building_->key != key || building_->size != size_))
-        building_.reset();
     if (!building_) {
-        // Every new build, also one for a changed appearance, checks first
-        // that the whole book fits in memory. A kept layout is checked
-        // while it is laid out again.
-        if (!resized_) {
-            qint64 totalSpineBytes = 0;
-            for (const qint64 bytes : spineBytes())
-                totalSpineBytes += bytes;
-            WholeBookMemoryBudget budget;
-            if (!wholeBookFitsMemory(totalSpineBytes, source_->resources.get(), &budget)) {
-                fullFailed_ = key;
-                fullMemoryLimited_ = true;
-                diagnostic("whole-book-failed",
-                           { { "step", "build" },
-                             { "reason", QStringLiteral("memory-limit") },
-                             { "spine_bytes", double(totalSpineBytes) },
-                             { "max_spine_bytes", double(budget.maxSpineBytes) } },
-                           DiagnosticSeverity::Warning);
-                return FullDocument::None;
-            }
-        }
-        // The whole book needs the room of the documents that only chapter
-        // mode uses.
-        lookupUnit_ = {};
-        kept_.clear();
-        auto saved = state();
-        // The page to show is resolved at adoption. The reader can turn
-        // several pages while this layout is still being built.
-        saved.remove("position");
-        saved.remove("page_estimate");
-        saved["koblaze_first_spine_item"] = -1;
-        saved["koblaze_last_spine_item"] = -1;
-        auto build = std::make_shared<FullBuild>();
-        build->key = key;
-        {
-            const auto memory = currentMemorySample();
-            build->memoryBudget = wholeBookMemoryBudget(memory.totalKib, memory.availableKib);
-            build->startRssKib = memory.rssKib;
-            build->sampleEveryCheck = hasCustomMemorySampleProvider();
-        }
-        // The pages read meanwhile keep no new decoded images.
-        if (source_->resources)
-            build->growthPause.reset(new ResourceCache::GrowthPause(*source_->resources));
-        // A new appearance tries again after a failed build.
-        fullFailed_.clear();
-        fullMemoryLimited_ = false;
-        progress->setBuildProgress(0);
-        build->size = size_;
-        if (externalChapters_) {
-            build->contents = contents_;
-            build->graph = graph_;
-        }
-        // What the build reads is copied here: this document goes on with
-        // other work between the runs of the build.
-        // The whole book of another page size is laid out again. It is
-        // not opened again, and it keeps its old layout as the alternate
-        // layout, so that a return to the old page size lays out nothing.
-        const bool resize = resized_ != nullptr;
-        build->resize = resize;
-        auto next = std::make_shared<std::unique_ptr<EngineDocument>>(
-                resize ? std::move(resized_) : std::make_unique<EngineDocument>(fonts_));
-        if (!resize) {
-            (*next)->slicePages_ = 0;
-            (*next)->userStyleSheet_ = userStyleSheet_;
-            (*next)->cacheDirectory_ = cacheDirectory_;
-            (*next)->cacheFingerprint_ = cacheFingerprint_;
-            (*next)->cachePolicy_ = cachePolicy_;
-            (*next)->cacheBytes_ = cacheBytes_;
-        }
-        const auto source = source_;
-        const auto size = size_;
-        auto *state = build.get();
-        const auto bookProgress = progress;
-        build->thread = new BuildThread([state, next, source, saved, size, bookProgress, resize] {
-            {
-                // The first run of the build starts it.
-                QMutexLocker lock(&state->mutex);
-                while (state->state != FullBuild::State::Running)
-                    state->changed.wait(&state->mutex);
-            }
-            auto document = std::move(*next);
-            bool opened = false;
-            QString error;
-            if (!state->abandoned) {
-                const std::function<bool()> wanted = [state] { return state->wanted(); };
-                document->openInterrupt_ = [state] { return !state->wanted(); };
-                document->openingBook_ = source->book;
-                koblazeSetPausePoint(&FullBuild::pausePoint, state);
-                try {
-                    const StopCheck check(wanted);
-                    const OpeningProgress progress = [bookProgress](OpeningStage stage,
-                                                                    int percent) {
-                        bookProgress->setBuildProgress(engineProgressPercent(stage, percent) * 99
-                                                       / 100);
-                    };
-                    if (resize) {
-                        // The layout asks this check, as the layout of an
-                        // opening asks openInterrupt_: it parks the build
-                        // and stops one that was given up. The check of the
-                        // reader's jobs is set again when the document is
-                        // shown.
-                        document->interrupt_ = [state] { return !state->wanted(); };
-                        opened = document->applyAppearance(appearance::Patch(QJsonObject{}), size,
-                                                           progress);
-                        document->interrupt_ = nullptr;
-                    } else {
-                        opened = source->resources
-                                ? document->openResources(source->resources->forPagination(),
-                                                          source->sizes, size, saved, &error,
-                                                          progress)
-                                : document->open(source->bytes, size, saved, &error, progress);
-                    }
-                    if (opened && document->pages() > 0) {
-                        bookProgress->setBuildProgress(99);
-                        document->wordCounts(wanted);
-                        // Word counts use the EPUB contents. Resolve native destinations
-                        // here too, where a turn can park the build and resume it in place.
-                        // The caller supplies the latest lists when the build finishes.
-                        if (!state->contents.isEmpty())
-                            document->chapterIndex(document->contentsIndex_, state->contents,
-                                                   false);
-                        if (!state->graph.isEmpty())
-                            document->chapterIndex(document->graphIndex_, state->graph, false);
-                        // The record for the next opening needs them. The
-                        // page turn that shows this document must not.
-                        document->findWholeBookStarts(wanted);
-                    }
-                } catch (const KoblazeRenderCancelled &) {
-                    koblazeSetSpineWindow(-1, -1);
-                    opened = false;
-                } catch (...) {
-                    opened = false;
-                }
-                koblazeSetPausePoint(nullptr, nullptr);
-                document->openInterrupt_ = nullptr;
-            }
-            // The word counts and chapter starts stop early, without an
-            // error, when the memory check gives the build up.
-            const bool usable =
-                    opened && !state->abandoned && !state->memoryExceeded && document->pages() > 0;
-            // Why a build that was not given up has no book, for the log.
-            if (!usable && !state->abandoned)
-                state->failure = state->memoryExceeded ? QStringLiteral("memory-limit")
-                        : !opened ? (error.isEmpty() ? QStringLiteral("open") : error)
-                                  : QStringLiteral("no-pages");
-            if (!usable) {
-                // A build that stopped half-way leaves no half book in the
-                // cache file: writing it would hold up the work that gave
-                // the build up, and nothing could use it. A book parsed
-                // here marks its new cache file dirty. A book opened from
-                // the cache keeps the file as it is: its parsed book is
-                // whole, and a layout that does not match is made again
-                // when the file is next opened. A write that started
-                // meanwhile has marked the file dirty already.
-                if (document->engine_ && document->engine_->getDocument()) {
-                    auto *book = document->engine_->getDocument();
-                    // A whole book that was shown before keeps its file as
-                    // it is too.
-                    if (resize || document->openedFromCache())
-                        book->setCacheFileStale(false);
-                    else
-                        book->invalidateCacheFile();
-                }
-                document.reset();
-            }
-            state->finish(std::move(document));
-        });
-        build->thread->setStackSize(engineThreadStackBytes);
-        start(build->thread);
-        // The build waits for run() before it can exit. If Qt could not start
-        // it, nobody will signal completion to run() or the destructor.
-        if (!build->thread->isRunning()) {
-            build->finish(nullptr);
-            fullFailed_ = key;
-            diagnostic("whole-book-failed",
-                       { { "step", "build" }, { "reason", "thread-unavailable" } },
-                       DiagnosticSeverity::Warning);
+        if (!startFullBuild(key, start))
             return FullDocument::None;
-        }
-        building_ = std::move(build);
-    }
-    // The build makes short-lived documents for the package files, also
-    // after a park. The engine has room for 16 documents, and a document
-    // made without room shares the nodes of another one. The kept units
-    // make room. Without room the build waits for a later idle moment.
-    if (ldomDocument::koblazeFreeDocumentSlots() < 3) {
-        lookupUnit_ = {};
-        kept_.clear();
-    }
-    if (ldomDocument::koblazeFreeDocumentSlots() < 3)
+    } else if (!makeRoomForBuild(false)) {
         return FullDocument::None;
+    }
     if (building_->run(current) != FullBuild::State::Done)
         return FullDocument::Stopped;
+    if (current && !current()) {
+        // The build no longer needs to keep the reader's image cache small.
+        building_->growthPause.reset();
+        return FullDocument::Stopped;
+    }
+    return finishFullBuild(key);
+}
+
+bool EngineDocument::startFullBuild(const QString &key, void (*start)(QThread *))
+{
+    // Every new build, also one for a changed appearance, checks first
+    // that the whole book fits in memory. A kept layout is checked
+    // while it is laid out again.
+    if (!resized_) {
+        qint64 totalSpineBytes = 0;
+        for (const qint64 bytes : spineBytes())
+            totalSpineBytes += bytes;
+        WholeBookMemoryBudget budget;
+        if (!wholeBookFitsMemory(totalSpineBytes, source_->resources.get(), &budget)) {
+            fullFailed_ = key;
+            fullMemoryLimited_ = true;
+            diagnostic("whole-book-failed",
+                       { { "step", "build" },
+                         { "reason", QStringLiteral("memory-limit") },
+                         { "spine_bytes", double(totalSpineBytes) },
+                         { "max_spine_bytes", double(budget.maxSpineBytes) } },
+                       DiagnosticSeverity::Warning);
+            return false;
+        }
+    }
+    if (!makeRoomForBuild(true))
+        return false;
+    auto saved = state();
+    // The page to show is resolved at adoption. The reader can turn
+    // several pages while this layout is still being built.
+    saved.remove("position");
+    saved.remove("page_estimate");
+    saved["koblaze_first_spine_item"] = -1;
+    saved["koblaze_last_spine_item"] = -1;
+    auto build = std::make_shared<FullBuild>();
+    build->key = key;
+    {
+        const auto memory = currentMemorySample();
+        build->memoryBudget = wholeBookMemoryBudget(memory.totalKib, memory.availableKib);
+        build->startRssKib = memory.rssKib;
+        build->sampleEveryCheck = hasCustomMemorySampleProvider();
+    }
+    // The pages read meanwhile keep no new decoded images.
+    if (source_->resources)
+        build->growthPause.reset(new ResourceCache::GrowthPause(*source_->resources));
+    // A new appearance tries again after a failed build.
+    fullFailed_.clear();
+    fullMemoryLimited_ = false;
+    progress->setBuildProgress(0);
+    build->size = size_;
+    if (externalChapters_) {
+        build->contents = contents_;
+        build->graph = graph_;
+    }
+    // What the build reads is copied here: this document goes on with
+    // other work between the runs of the build.
+    // The whole book of another page size is laid out again. It is
+    // not opened again, and it keeps its old layout as the alternate
+    // layout, so that a return to the old page size lays out nothing.
+    const bool resize = resized_ != nullptr;
+    build->resize = resize;
+    auto next = std::make_shared<std::unique_ptr<EngineDocument>>(
+            resize ? std::move(resized_) : std::make_unique<EngineDocument>(fonts_));
+    if (!resize) {
+        (*next)->slicePages_ = 0;
+        (*next)->userStyleSheet_ = userStyleSheet_;
+        (*next)->cacheDirectory_ = cacheDirectory_;
+        (*next)->cacheFingerprint_ = cacheFingerprint_;
+        (*next)->cachePolicy_ = cachePolicy_;
+        (*next)->cacheBytes_ = cacheBytes_;
+    }
+    const auto source = source_;
+    const auto size = size_;
+    auto *state = build.get();
+    const auto bookProgress = progress;
+    build->thread = new BuildThread([state, next, source, saved, size, bookProgress, resize] {
+        {
+            // The first run of the build starts it.
+            QMutexLocker lock(&state->mutex);
+            while (state->state != FullBuild::State::Running)
+                state->changed.wait(&state->mutex);
+        }
+        auto document = std::move(*next);
+        bool opened = false;
+        QString error;
+        if (!state->abandoned) {
+            const std::function<bool()> wanted = [state] { return state->wanted(); };
+            document->openInterrupt_ = [state] { return !state->wanted(); };
+            if (!resize)
+                document->openingBook_ = source->book;
+            koblazeSetPausePoint(&FullBuild::pausePoint, state);
+            try {
+                const StopCheck check(wanted);
+                const OpeningProgress progress = [bookProgress](OpeningStage stage, int percent) {
+                    bookProgress->setBuildProgress(engineProgressPercent(stage, percent) * 99
+                                                   / 100);
+                };
+                if (resize) {
+                    // The layout asks this check, as the layout of an
+                    // opening asks openInterrupt_: it parks the build
+                    // and stops one that was given up. The check of the
+                    // reader's jobs is set again when the document is
+                    // shown.
+                    document->interrupt_ = [state] { return !state->wanted(); };
+                    opened = document->applyAppearance(appearance::Patch(QJsonObject{}), size,
+                                                       progress);
+                    document->interrupt_ = nullptr;
+                } else {
+                    opened = source->resources
+                            ? document->openResources(source->resources->forPagination(),
+                                                      source->sizes, size, saved, &error, progress)
+                            : document->open(source->bytes, size, saved, &error, progress);
+                }
+                if (opened && document->pages() > 0) {
+                    bookProgress->setBuildProgress(99);
+                    document->wordCounts(wanted);
+                    // Word counts use the EPUB contents. Resolve native destinations
+                    // here too, where a turn can park the build and resume it in place.
+                    // The caller supplies the latest lists when the build finishes.
+                    if (!state->contents.isEmpty())
+                        document->chapterIndex(document->contentsIndex_, state->contents, false);
+                    if (!state->graph.isEmpty())
+                        document->chapterIndex(document->graphIndex_, state->graph, false);
+                    // The record for the next opening needs them. The
+                    // page turn that shows this document must not.
+                    document->findWholeBookStarts(wanted);
+                }
+            } catch (const KoblazeRenderCancelled &) {
+                koblazeSetSpineWindow(-1, -1);
+                opened = false;
+            } catch (...) {
+                opened = false;
+            }
+            koblazeSetPausePoint(nullptr, nullptr);
+            document->openInterrupt_ = nullptr;
+        }
+        // The word counts and chapter starts stop early, without an
+        // error, when the memory check gives the build up.
+        const bool usable =
+                opened && !state->abandoned && !state->memoryExceeded && document->pages() > 0;
+        // Why a build that was not given up has no book, for the log.
+        if (!usable && !state->abandoned)
+            state->failure = state->memoryExceeded ? QStringLiteral("memory-limit")
+                    : !opened ? (error.isEmpty() ? QStringLiteral("open") : error)
+                              : QStringLiteral("no-pages");
+        if (!usable) {
+            // A build that stopped half-way leaves no half book in the
+            // cache file: writing it would hold up the work that gave
+            // the build up, and nothing could use it. A book parsed
+            // here marks its new cache file dirty. A book opened from
+            // the cache keeps the file as it is: its parsed book is
+            // whole, and a layout that does not match is made again
+            // when the file is next opened. A write that started
+            // meanwhile has marked the file dirty already.
+            if (document->engine_ && document->engine_->getDocument()) {
+                auto *book = document->engine_->getDocument();
+                // A whole book that was shown before keeps its file as
+                // it is too.
+                if (resize || document->openedFromCache())
+                    book->setCacheFileStale(false);
+                else
+                    book->invalidateCacheFile();
+            }
+            document.reset();
+        }
+        state->finish(std::move(document));
+    });
+    build->thread->setStackSize(engineThreadStackBytes);
+    start(build->thread);
+    // The build waits for run() before it can exit. If Qt could not start
+    // it, nobody will signal completion to run() or the destructor.
+    if (!build->thread->isRunning()) {
+        build->finish(nullptr);
+        fullFailed_ = key;
+        diagnostic("whole-book-failed", { { "step", "build" }, { "reason", "thread-unavailable" } },
+                   DiagnosticSeverity::Warning);
+        return false;
+    }
+    building_ = std::move(build);
+    return true;
+}
+
+Engine::FullDocument EngineDocument::finishFullBuild(const QString &key)
+{
     auto next = std::move(building_->document);
     const int parks = building_->parks;
     const auto failure = building_->failure;

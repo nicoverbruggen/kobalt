@@ -251,6 +251,10 @@ void EngineDocument::forgetObservedPages()
 
 void EngineDocument::observeLayout()
 {
+    // Even looking up the page map can reset its model and placement.
+    // Wait until the last margin retry and relocation have been accepted.
+    if (replacingSlice_)
+        return;
     // Laying out a whole book fills the word and glyph caches of every font
     // face it uses. Reading needs the words of a few pages, which a page draw
     // shapes again in about a millisecond. A preview has no window either,
@@ -314,10 +318,6 @@ int EngineDocument::pageAtText(int before) const
 
 void EngineDocument::observeSlice()
 {
-    // Work ahead can take several layouts and stop between them. It counts
-    // the slice that it ends with.
-    if (replacingSlice_)
-        return;
     auto &map = source_->pageEstimate.map;
     const int item = windowFirst_, text = spineItemText();
     // The page numbers count the pages before each slice, so a part of the
@@ -822,7 +822,7 @@ void EngineDocument::movePlace(const RoughPlace &from, int page)
 {
     // Another slice can hold the page that was placed last. The next page
     // number still follows from that page, so give it its place in this slice.
-    if (placedAt(from))
+    if (!replacingSlice_ && placedAt(from))
         setPlace(roughPlace(page));
 }
 
@@ -986,8 +986,17 @@ double EngineDocument::bookFraction() const
     }
     if (total <= 0)
         return double(windowFirst_) / spineItemCount_;
+    // A longer slice changes the average number of characters per page,
+    // even on pages that stayed on screen. Prefer the actual first visible
+    // character until measurement supplies book page numbers. Keep the
+    // byte boundary at the start of an item and interpolate without text.
+    const int offset = slices() && (place.first > 0 || place.page > 0) && place.characters > 1
+            ? textBefore(engine_->getPageBookmark(page()))
+            : -1;
     const double inPart = place.pages > 0 ? double(place.page) / place.pages : 0;
-    const double inItem = (place.first + (place.last - place.first) * inPart) / place.characters;
+    const double characters =
+            offset >= 0 ? offset : place.first + (place.last - place.first) * inPart;
+    const double inItem = characters / place.characters;
     return qBound(0.0, (before + bytes.value(place.item) * qBound(0.0, inItem, 1.0)) / total, 1.0);
 }
 
@@ -1551,68 +1560,84 @@ bool EngineDocument::enterPreviousSlice(const std::function<bool()> &current)
 bool EngineDocument::replaceSlice(const std::function<bool()> &current,
                                   const std::function<bool()> &layout)
 {
+    // An idle miss must not turn into a synchronous layout. The foreground
+    // path can still lay out this slice when the reader actually needs it.
+    const auto budget =
+            columns_ == 1 && source_ && !source_->singleDocument() ? sliceCandidateBytes_ : 0;
+    if (current && (!current() || !engine_->koblazeSaveLayout(budget)))
+        return false;
+
     const int shown = page();
     const auto shownPlace = roughPlace();
     const bool placed = placedAt(shownPlace);
-    // The reader stays on this page, so the last turn is still the last one.
+    // Relocating the page calls go(), which bookmarks its first word. The
+    // reader may have jumped to a word halfway down that page. Keep that
+    // exact position on both acceptance and cancellation.
+    const QScopedValueRollback<QString> position(anchor_);
     const QScopedValueRollback<int> turned(lastTurn_);
-    // The pages are the same in both slices, so the page on screen moves by
-    // the pages between the two starts. When the new slice does not have it
-    // among its pages, find it by its place.
-    const QString place = pageStart(shown);
-    const auto show = [&] {
+    const QString start = pageStart(shown);
+    const auto relocate = [&] {
+        // The visible page moves by the distance between the two slice
+        // starts. Source lookup can itself require another layout.
         const int moved = shown - sliceMoved_;
         const int visible = visiblePages_ > 0 ? visiblePages_ : pages();
-        if (!(moved >= 0 && (moved < visible || moved + 1 < pages()) ? go(moved) : goTo(place)))
+        if (moved >= 0 && (moved < visible || moved + 1 < pages()))
+            return go(moved);
+        // A bookmark borrowed from a neighbouring item must never switch
+        // documents while this one's saved geometry is active.
+        if (current && spineItemIndex(start) != windowFirst_)
             return false;
-        if (placed)
-            setPlace(roughPlace());
-        return true;
+        return goTo(start);
     };
-    // The reader still has pages of this slice to turn to. When other work
-    // waits, the layout of the next slice stops and this slice comes back.
+
+    // Save the adapter's part of the layout as one unit. The engine owns
+    // the corresponding geometry and serialized pages. Keep the two sets
+    // of indexes and images alive only when we can restore that geometry.
     const int first = sliceFirst_, end = sliceEnd_, visible = visiblePages_,
               forced = sliceForcedEnd_, extra = sliceExtra_, top = sliceTop_, endTop = sliceEndTop_,
-              target = sliceTarget_;
+              target = sliceTarget_, moved = sliceMoved_, placesFrom = slicePlacesFrom_;
     const bool cut = sliceCut_, lookAheadHidden = sliceLookAheadHidden_,
                keepsMargin = sliceKeepsMargin_;
     const auto history = sliceHistory_;
+    const auto places = slicePlaces_;
     const qint64 loadMs = windowLoadMs_;
-    // What is known about the pages of this slice comes back with it: the
-    // turn that stopped the layout need not draw them again.
-    decltype(cache_) images;
-    decltype(damage_) damage;
-    decltype(sourceIndex_) sourceIndex;
-    decltype(searchText_) searchText;
-    if (current && engine_->koblazeSaveLayout()) {
-        images = cache_;
-        damage = damage_;
-        sourceIndex = sourceIndex_;
-        searchText = searchText_;
-        bool done = false;
-        {
-            const StopCheck check(current);
-            sliceInterrupt_ = [&current] {
-                return stopRequested(const_cast<void *>(static_cast<const void *>(&current)));
-            };
-            replacingSlice_ = true;
-            // Finding the page by its place can take another layout.
-            done = layout() && show();
-            replacingSlice_ = false;
-            sliceInterrupt_ = nullptr;
-        }
-        if (done) {
-            engine_->getDocument()->koblazeDropSavedLayout();
-            observeLayout();
-            return true;
-        }
-    } else {
-        if (layout() && show())
-            return true;
-        // resumeLayout() goes on with a layout that was stopped.
-        if (layoutInterrupted_)
+    const auto images = current ? cache_ : decltype(cache_){};
+    const auto damage = current ? damage_ : decltype(damage_){};
+    const auto sourceIndex = current ? sourceIndex_ : nullptr;
+    const auto searchText = current ? searchText_ : nullptr;
+
+    const auto prepare = [&] {
+        auto *document = engine_->getDocument();
+        const auto wanted = [&] {
+            return engine_ && engine_->getDocument() == document
+                    && !document->koblazeLayoutRejected() && current();
+        };
+        const StopCheck check(wanted);
+        const QScopedValueRollback<bool> replacing(replacingSlice_);
+        const QScopedValueRollback<decltype(sliceInterrupt_)> interrupt(sliceInterrupt_);
+        replacingSlice_ = true;
+        sliceInterrupt_ = [&check] { return check.requested(); };
+        try {
+            return wanted() && layout() && wanted() && relocate() && wanted()
+                    && pageStart(page()) == start && wanted();
+        } catch (const KoblazeRenderCancelled &) {
             return false;
+        }
+    };
+    // Let all accessors and the candidate's stop check unwind before commit.
+    const bool accepted = current ? prepare() && engine_->getDocument()->koblazeAcceptLayout()
+                                  : layout() && relocate();
+    if (accepted) {
+        // Only the accepted slice can move the estimate or count pages.
+        if (current)
+            observeLayout();
+        if (placed)
+            setPlace(roughPlace());
+        return true;
     }
+    if (!current && layoutInterrupted_)
+        return false; // resumeLayout() continues this foreground request.
+
     sliceFirst_ = first;
     sliceEnd_ = end;
     sliceForcedEnd_ = forced;
@@ -1623,9 +1648,11 @@ bool EngineDocument::replaceSlice(const std::function<bool()> &current,
     sliceKeepsMargin_ = keepsMargin;
     sliceCut_ = cut;
     sliceHistory_ = history;
-    slicePlaces_.clear();
+    sliceMoved_ = moved;
+    slicePlaces_ = places;
+    slicePlacesFrom_ = placesFrom;
     windowLoadMs_ = loadMs;
-    if (engine_->koblazeRestoreLayout()) {
+    if (current && engine_->koblazeRestoreLayout()) {
         engine_->groupColumns(hideNonlinearFragments_, chapterStartsSpread_);
         visiblePages_ = visible;
         sliceLookAheadHidden_ = lookAheadHidden;
@@ -1636,8 +1663,10 @@ bool EngineDocument::replaceSlice(const std::function<bool()> &current,
         layoutInterrupted_ = false;
         go(shown);
     } else {
-        // The layout could not come back: lay out the slice again. This
-        // does not stop.
+        // An invalid snapshot requires a fresh render of the original
+        // slice. Recovery must not count the displayed pages a second time.
+        const QScopedValueRollback<bool> recovering(replacingSlice_);
+        replacingSlice_ = bool(current);
         if (!layoutSlice(first, forced, extra, top, target))
             return false;
         go(qBound(0, shown, qMax(0, pages() - 1)));

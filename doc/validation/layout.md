@@ -63,15 +63,19 @@ The restored `reader`, `publisher-markup`, `local-reader` and `document-word-cou
 
 The slice checks compare interrupted and uninterrupted readers at the start of layout, during extension of a long paragraph and at a slice boundary. Cancelling preparation of the next slice must preserve the visible page and allow both a reverse turn and a retry. `engine.layout-interrupt` also interrupts a viewport change in a later slice at every point where the layout asks, returns to the original viewport and checks the page starts and pixels in both directions. The layout-interrupt check also rejects incomplete cached page lists and invalid page geometry, then restores a valid list.
 
+`engine.page-estimate` exercises whole-book preparation with fewer than three free document slots, both at startup and after a pause. A turn that arrives before publication must still use the chapter. The completed layout must adopt the position after the turn.
+
 `engine.layout-interrupt` compares the serialized pages from a complete line list with the result of splitting at each record boundary. It also checks one-record batches, including a cancelled render, and compares final page starts and pixels.
 
 `engine.page-estimate` checks the position and word count of a passage with supplementary Unicode characters before the anchor.
 
 `engine.page-estimate` compares saved highlight end pages with whole-book pagination after the chapter leaves the window. A selection ending at the start of the next page belongs to the preceding page.
 
-Use `ctest --preset mac -R '^engine\.chapter-slices'` to run both chapter slice checks. CTest runs the turn matrix (`engine.chapter-slices.turns`) separately from the other layout checks (`engine.chapter-slices`) so each has its own timeout. Running `kobalt-chapter-slices-tests` without arguments runs both.
+Use `ctest --preset mac -R '^engine\.chapter-slices'` to run the layout, turn matrix and continuity groups with separate timeouts. Running `kobalt-chapter-slices-tests` without arguments runs all three. Pass `continuity` for cancellation and recovery checks. Pass `trace` to capture a comparison across revisions with the same fonts and SDK. Each line identifies the storage path and scenario, followed by JSON with the mid-page bookmark, page start, pixels, links, selection and progress. Compare each scenario to its own reference. The trace also records a cold open at a saved passage, completion of whole-book preparation and adoption.
 
 `engine.chapter-slices` checks that the text beside a floating sidebar stays outside the sidebar when Blaze formats the page for display. Rendering policy 8 refreshes saved layouts with the corrected float geometry.
+
+Set `KOBALT_PARITY_TRACE=1` with verbose CTest output to compare matching runs of `engine.chapter-parity` and `session.reader-session`. The `parity` lines record each scripted action separately for Accurate and Fast, including intentional skips. The `handoff` lines record both turn directions on the two-column cover, the visible spread checksum, progress and whether adoption changed the layout revision. Keep both runs on the same fixtures, SDK and fonts.
 
 Chapter slices also compare every page start and image against the whole book when publisher CSS floats a paragraph or hides it. A new slice layout key drops the old observed page numbers while retaining reading positions and the learned estimate weights. A floating drop cap at the top of a page must keep the same spacing and following lines across the slice boundary.
 
@@ -144,7 +148,9 @@ Review the [cache keys](../storage/caches.md#compatibility-keys) when changing t
 
 For each proposed bump, record the failing case and the reason for its scope in the change. Test an upgrade from the previous build with an affected book and an unaffected book. Verify that stale results are rebuilt and compatible entries are reused. For an intentional parser incompatibility, test rejection separately. Use the compatibility probe below for EPUBs that should still load from disk. A same-build round trip alone cannot establish upgrade compatibility.
 
-Build `kobalt-document-cache-tests` against the previous and candidate sources with the same probe. Run the previous executable with `--write-compatibility <epub> <empty-output-directory>`, then the candidate with `--check-compatibility <epub> <same-output-directory>`, using Qt's minimal platform. The probe requires old-cache hits, compares every page and chapter with a fresh candidate parse, checks reading anchors and confirms the next unchanged opening does not rewrite the cache. It covers ordinary text, Bold Reading, variable optical sizes and vertical writing. Use an isolated directory, never a user's profile. The ordinary document-cache suite runs the same comparisons within one engine version.
+Build `kobalt-document-cache-tests` against the previous and candidate sources with the same probe. Run the previous executable with `--write-compatibility <epub> <empty-output-directory>`, then the candidate with `--check-compatibility <epub> <same-output-directory>`, using Qt's minimal platform. Use an isolated directory, never a user's profile. The probe requires a parsed-book hit, compares every page and chapter with a fresh candidate parse and checks reading anchors. It covers ordinary text, Bold Reading, variable optical sizes and vertical writing.
+
+Keep the absolute font paths identical when comparing layout reuse. Moving the bundled or fixture fonts between worktrees can change the font-list hash even when their bytes match. The probe reports which scenes repaginate on the first opening. The next unchanged opening must reuse the layout without rewriting the cache.
 
 The rotation buffer test places ink beyond all four edges of the measured word. It checks the origin and the rotated pixels after the buffer grows. A buffer limited to the font height or the word advance clips descenders and the last letter. The vertical chapter test checks that adjacent chapters can switch column direction. It also checks that selection covers the painted glyphs.
 

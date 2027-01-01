@@ -24,6 +24,7 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -196,6 +197,16 @@ struct ReaderLocationProbe
     }
 
     static const EngineDocument *ahead(const EngineDocument &model) { return model.ahead_.get(); }
+
+    static void fillSpareUnits(EngineDocument &model)
+    {
+        // A crossing can already have retained the cover as the neighbour.
+        if (!model.ahead_)
+            require(model.openAhead(2, {}, 2), "Cannot open a neighbour");
+        require(model.openAhead(3, {}, 3) && model.kept_.size() == 1,
+                "The previous neighbour must be kept");
+        require(model.openLookupUnit(4, {}, 4), "Cannot open a lookup unit");
+    }
 
     static bool hasChapter(const EngineDocument &model, int item)
     {
@@ -3586,24 +3597,86 @@ void fullBuildWaitsForRoom()
 {
     EngineDocument model(test::readerFonts());
     openFiles(model, pagesBook());
-    int seen = 0;
-    require(model.prepareFullDocument([&] { return ++seen <= 3; }) == Engine::FullDocument::Stopped,
-            "The build must park");
+    require(model.showSpineItems(1, 1) && model.go(0), "Cannot show the long chapter");
     std::vector<std::unique_ptr<ldomDocument>> others;
     while (ldomDocument::koblazeFreeDocumentSlots() > 2)
         others.push_back(std::make_unique<ldomDocument>());
-    require(model.prepareFullDocument({}) == Engine::FullDocument::None,
-            "A build without room for its documents must wait");
-    // The engine itself refuses a short-lived document without a slot.
+    require(model.prepareFullDocument({}) == Engine::FullDocument::None
+                    && !model.fullDocumentStarted() && !model.fullDocumentFailed(),
+            "A build without room must wait before starting a worker");
+    others.clear();
+    parkWholeBook(model);
+    Probe::fillSpareUnits(model);
+    const auto position = model.position();
+    const auto image = model.image(model.page());
     while (ldomDocument::koblazeFreeDocumentSlots() > 0)
         others.push_back(std::make_unique<ldomDocument>());
+    // The engine itself refuses a short-lived document without a slot.
     static char xml[] = "<package><metadata/></package>";
     require(!LVParseXMLStream(LVCreateMemoryStream(xml, int(sizeof(xml) - 1), true, LVOM_READ)),
             "A document without a free slot would share another document's nodes");
+    require(model.prepareFullDocument({}) == Engine::FullDocument::None
+                    && model.fullDocumentStarted() && !model.fullDocumentReady()
+                    && ldomDocument::koblazeFreeDocumentSlots() == 2,
+            "The parked worker must release both spare units and wait for a third slot");
+    require(model.turnInWindow(1) && model.turnInWindow(-1) && model.position() == position
+                    && model.image(model.page()) == image,
+            "Slot pressure changed the displayed chapter");
     others.clear();
     require(model.prepareFullDocument({}) == Engine::FullDocument::Ready
-                    && model.setChapterMode(false, appearance::Patch(QJsonObject{}), {}, {}, {}),
+                    && model.setChapterMode(false, appearance::Patch(QJsonObject{}), {}, {}, {})
+                    && model.position() == position && model.image(model.page()) == image,
             "The build must go on once there is room");
+}
+
+void finishBeforePublication(EngineDocument &model)
+{
+    openFiles(model, pagesBook());
+    require(model.showSpineItems(1, 1) && model.go(0), "Cannot show the long chapter");
+    const auto caller = QThread::currentThreadId();
+    int calls = 0;
+    const auto idle = [&] { return QThread::currentThreadId() != caller || ++calls == 1; };
+    const auto before = model.roughPages();
+    require(model.prepareFullDocument(idle) == Engine::FullDocument::Stopped && calls == 2
+                    && model.fullDocumentStarted() && !model.fullDocumentReady()
+                    && model.roughPages().pagesEstimated == before.pagesEstimated
+                    && model.roughPages().pages == before.pages,
+            "The finished worker published an estimate after losing idle time");
+}
+
+void turnBeforePublication()
+{
+    EngineDocument model(test::readerFonts());
+    finishBeforePublication(model);
+    const auto caller = QThread::currentThreadId();
+    require(model.turnInWindow(1), "A waiting turn must still use the chapter");
+    const auto position = model.position();
+    const auto image = model.image(model.page());
+    // A cache-only request can accept the finished in-memory document
+    // without a disk entry or another worker.
+    require(model.prepareFullDocument([&] { return QThread::currentThreadId() == caller; }, true)
+                            == Engine::FullDocument::Ready
+                    && model.setChapterMode(false, {}, {}) && model.position() == position
+                    && model.image(model.page()) == image,
+            "Adoption must use the finished build and the new reading position");
+}
+
+void reflowBeforePublication()
+{
+    EngineDocument model(test::readerFonts());
+    finishBeforePublication(model);
+    const auto position = model.position();
+    const appearance::Patch larger(QJsonObject{ { "font_pixels", 36 } });
+    require(model.setChapterMode(true, larger, {}, {}, {}) && model.position() == position
+                    && !model.fullDocumentStarted() && Probe::retired(model) == 2,
+            "The old chapter and unpublished book must wait for idle cleanup");
+    const auto slotsBefore = ldomDocument::koblazeFreeDocumentSlots();
+    model.releaseRetired();
+    require(Probe::retired(model) == 0
+                    && ldomDocument::koblazeFreeDocumentSlots() >= slotsBefore + 2
+                    && model.prepareFullDocument({}) == Engine::FullDocument::Ready
+                    && model.setChapterMode(false, {}, {}) && model.position() == position,
+            "The new appearance must release the stale build and adopt a fresh one");
 }
 
 // The contents of spine items without a layout point to their starts. A
@@ -4428,6 +4501,8 @@ int main(int argc, char **argv)
     reopenWholeBook();
     chapterStartsNeedNoRead();
     fullBuildWaitsForRoom();
+    turnBeforePublication();
+    reflowBeforePublication();
     spineItemStartsInOneWalk();
     largeWholeBookRecord();
     retiredUntilIdle();

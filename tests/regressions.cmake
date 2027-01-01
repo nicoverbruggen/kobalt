@@ -258,9 +258,10 @@ function(kobalt_regressions group)
             set(test_timeout 120)
         endif()
         if(check STREQUAL "chapter_slices")
-            # The turn matrix and layout checks each need their own process budget.
+            # Each group needs its own process budget, including the stop-check sweep.
             kobalt_add_regression(${group}.${name} "${executable}" layout ${test_timeout} "${group};${lane}")
             kobalt_add_regression(${group}.${name}.turns "${executable}" turns ${test_timeout} "${group};${lane}")
+            kobalt_add_regression(${group}.${name}.continuity "${executable}" continuity ${test_timeout} "${group};${lane}")
         elseif(check STREQUAL "mixed_writing")
             # Each page is an independent book. Give it its own process budget
             # and let CTest distribute the expensive tap grids across workers.

@@ -598,6 +598,9 @@ private:
     std::function<bool()> sliceInterrupt_;
     // Set while a slice is replaced: the old one can still come back.
     bool replacingSlice_ = false;
+    // Native comparisons can opt into private geometry on one styled tree.
+    // Keep the existing snapshot until device memory and latency are known.
+    size_t sliceCandidateBytes_ = 0;
     // Finds the end of the slice after a layout. With `searched`, the pages
     // are those of the last search, which found none to end the slice at.
     void cutSlice(bool searched = false);
@@ -644,6 +647,10 @@ private:
     // work is lost.
     FullDocument prepareFullDocumentWith(const std::function<bool()> &current, bool cachedOnly,
                                          void (*start)(QThread *));
+    void discardStaleBuilds(const QString &key);
+    bool makeRoomForBuild(bool starting);
+    bool startFullBuild(const QString &key, void (*start)(QThread *));
+    FullDocument finishFullBuild(const QString &key);
     struct FullBuild;
     std::shared_ptr<FullBuild> building_;
     // The document of the whole book that prepareFullDocument() built, with

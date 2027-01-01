@@ -12,6 +12,8 @@
 #include "publication/local_resources.h"
 #include "support/qt_compat.h"
 #include "storage/reader_storage.h"
+#include "storage/bookmark_store.h"
+#include "storage/highlight_store.h"
 #include "storage/record_writer.h"
 #include <fb2def.h>
 #include <lvtinydom.h>
@@ -1281,6 +1283,9 @@ static void checkCompatibility(const QByteArray &bytes, const QString &root, boo
                 prepare(cached, true);
                 require(cached.openedFromCache(),
                         "The upgraded engine discarded the previous cache");
+                if (!cached.resourceStats()["model_layout_reused"].toBool())
+                    std::printf("Compatibility scene %d reused the parsed book and repaginated\n",
+                                scene);
                 prepare(fresh, false);
                 require(cached.pages() == fresh.pages() && cached.title() == fresh.title(),
                         "Previous-engine cache changed page count or title");
@@ -1312,7 +1317,9 @@ static void checkCompatibility(const QByteArray &bytes, const QString &root, boo
             file.close();
             kobalt::EngineDocument reopened(kobalt::test::readerFonts());
             prepare(reopened, true);
-            require(reopened.openedFromCache() && reopened.saveDocumentCache(),
+            require(reopened.openedFromCache()
+                            && reopened.resourceStats()["model_layout_reused"].toBool()
+                            && reopened.saveDocumentCache(),
                     "Cannot reopen the upgraded cache");
             require(QFileInfo(path).lastModified() == oldTime,
                     "The upgraded cache rebuilt its layout on every reopening");
@@ -1404,7 +1411,9 @@ static void terminalStyleInvalidatesLayout()
 
 // A whole-book build that opened the parsed book from the cache and is given up leaves that
 // cache valid. One that parsed the book and is given up leaves no cache that looks valid.
-static void wholeBookBuild(const QByteArray &bytes, bool saveBeforeTurn)
+enum class HybridSave { InterruptedBuild, BeforeTurn, AcrossTurn, CloseBeforeAdoption };
+
+static void wholeBookBuild(const QByteArray &bytes, HybridSave save)
 {
     QTemporaryDir cacheRoot;
     require(cacheRoot.isValid(), "Cannot create a document cache directory");
@@ -1415,7 +1424,40 @@ static void wholeBookBuild(const QByteArray &bytes, bool saveBeforeTurn)
             [&] { ready = kobalt::storage::prepareDocumentCache(paths, [] { return false; }); });
     require(ready, "Cannot prepare the Kobo document cache");
     const QByteArray fingerprint(64, 'a'), policy("stopped-build-test");
+    const QString identity = QStringLiteral("file:///hybrid.epub");
+    const auto annotations = [&](kobalt::EngineDocument &reader, bool saveMarks) {
+        kobalt::BookmarkStore bookmarks(paths.annotations(), identity, fingerprint, "Hybrid",
+                                        paths.database());
+        kobalt::HighlightStore highlights(paths.annotations(), identity, fingerprint, "Hybrid",
+                                          paths.database());
+        require(bookmarks.load() && highlights.load(), "Cannot load Hybrid annotations");
+        if (saveMarks) {
+            const auto created = QDateTime::currentDateTimeUtc();
+            const auto word = reader.annotationPageEdges().first;
+            require(!word.text.isEmpty(), "The chapter needs a word to highlight");
+            bookmarks.setBookmarks({ { reader.pageStart(reader.page()), "Title",
+                                       reader.pageExcerpt(reader.page()), created } });
+            highlights.setHighlights(
+                    { { "passage", word.start, word.end, word.text, "Title", created } });
+            require(bookmarks.save() && highlights.save(), "Cannot save Hybrid annotations");
+            return;
+        }
+        require(bookmarks.bookmarks().size() == 1 && highlights.highlights().size() == 1,
+                "A stepped save lost a bookmark or highlight");
+        const auto &mark = bookmarks.bookmarks().first();
+        const auto &hit = highlights.highlights().first();
+        const int page = reader.pagesOf({ mark.position }).value(0, -1);
+        require(page >= 0 && reader.pageExcerpt(page) == mark.excerpt
+                        && reader.textRange(hit.start, hit.end).text == hit.text
+                        && !reader.pageRangeRects(page, { { hit.start, hit.end } })
+                                    .value(0)
+                                    .isEmpty(),
+                "A reopened bookmark or highlight changed passage");
+    };
     const QSize size(1072, 1328);
+    QString passage;
+    QImage displayed;
+    int exactPages = 0;
     QString error;
     const auto cacheFiles = [&] {
         return QDir(cacheDirectory).entryList({ "*.cr3" }, QDir::Files);
@@ -1447,15 +1489,37 @@ static void wholeBookBuild(const QByteArray &bytes, bool saveBeforeTurn)
                 chapter.prepareFullDocument([&] { return stopAt <= 0 || ++calls < stopAt; });
         require((result == kobalt::Engine::FullDocument::Ready) == (stopAt <= 0),
                 "The whole-book build did not stop where the test stopped it");
-        if (saveBeforeTurn) {
+        if (save != HybridSave::InterruptedBuild) {
+            if (save == HybridSave::AcrossTurn || save == HybridSave::CloseBeforeAdoption) {
+                annotations(chapter, true);
+                require(!chapter.saveDocumentCacheStep(1), "The save must have another step");
+                if (save == HybridSave::CloseBeforeAdoption) {
+                    passage = chapter.position();
+                    displayed = chapter.image(chapter.page());
+                    return;
+                }
+                const auto position = chapter.position();
+                require(chapter.setChapterMode(false, {}, {}) && chapter.position() == position,
+                        "A pending cache write moved the passage during adoption");
+                require(chapter.turnInWindow(1), "Cannot turn during a cache save");
+                chapter.releaseRetired();
+                passage = chapter.position();
+                displayed = chapter.image(chapter.page());
+                exactPages = chapter.pages();
+            }
+            const auto shown = chapter.position();
+            const auto image = chapter.image(chapter.page());
             bool done = false;
             for (int step = 0; !done && step < 100; ++step)
                 done = chapter.saveDocumentCacheStep(20);
             const auto files = cacheFiles();
             require(done && files.size() == 1 && dirty(files.first()) == 0,
-                    "The completed Hybrid layout did not save before the first turn");
-            require(chapter.bookFraction() >= 0 && chapter.fullDocumentReady(),
-                    "Saving the completed layout replaced the visible chapter");
+                    "The completed Hybrid layout left an unfinished cache");
+            require(chapter.position() == shown && chapter.image(chapter.page()) == image,
+                    "Saving a Hybrid layout changed the displayed page");
+            if (save == HybridSave::BeforeTurn)
+                require(chapter.bookFraction() >= 0 && chapter.fullDocumentReady(),
+                        "Saving the completed layout replaced the visible chapter");
             return;
         }
         if (result == kobalt::Engine::FullDocument::Ready)
@@ -1467,12 +1531,25 @@ static void wholeBookBuild(const QByteArray &bytes, bool saveBeforeTurn)
         kobalt::EngineDocument again(kobalt::test::readerFonts());
         again.setDocumentCache(cacheDirectory, fingerprint, policy, 1024 * 1024);
         require(again.open(bytes, size, {}, &error), qPrintable(error));
+        if (!passage.isEmpty())
+            require(again.goTo(passage) && again.position() == passage
+                            && (!exactPages || again.pages() == exactPages)
+                            && samePixels(again.image(again.page()), displayed),
+                    "Reopening after a stepped save changed the reading passage or pagination");
+        if (!passage.isEmpty())
+            annotations(again, false);
         return again.openedFromCache();
     };
 
-    if (saveBeforeTurn) {
+    if (save != HybridSave::InterruptedBuild) {
         build(0);
-        require(opensFromCache(), "The idle Hybrid save did not reopen after closing on a chapter");
+        if (save == HybridSave::CloseBeforeAdoption) {
+            const auto files = cacheFiles();
+            const bool complete = files.size() == 1 && dirty(files.first()) == 0;
+            require(opensFromCache() == complete,
+                    "Closing before adoption left an unusable or incomplete cache marked valid");
+        } else
+            require(opensFromCache(), "The completed Hybrid save did not reopen");
         return;
     }
 
@@ -1529,8 +1606,10 @@ int main(int argc, char **argv)
     temporaryFontCopies(bytes);
     parkedCache();
     nodeSaveYields();
-    wholeBookBuild(bytes, false);
-    wholeBookBuild(bytes, true);
+    wholeBookBuild(bytes, HybridSave::InterruptedBuild);
+    wholeBookBuild(bytes, HybridSave::BeforeTurn);
+    wholeBookBuild(bytes, HybridSave::AcrossTurn);
+    wholeBookBuild(bytes, HybridSave::CloseBeforeAdoption);
     standaloneTextLayout();
     standaloneBooks();
     fictionContinuations();

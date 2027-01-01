@@ -351,6 +351,7 @@ public class KobaltActivity extends QtActivity {
         if (!focus) { pageKeys.clear(); if (booxRefresh != null) booxRefresh.cancel(); }
         if (focus) {
             immersive();
+            if (readerRefreshAvailable()) ForkJoinPool.commonPool().execute(BooxRefreshSettings::logFastMode);
             // Keep a focus target in touch mode. Otherwise Android can consume
             // the first Page Up/Down press just to establish keyboard focus.
             View content = findViewById(android.R.id.content);

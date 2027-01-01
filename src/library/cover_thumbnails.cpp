@@ -36,6 +36,11 @@ public:
                 const auto *provider = BookProviders::builtIn().resolve({ book.second });
                 if (provider && provider->preview) {
                     const auto preview = provider->preview(file, book.second, size);
+                    if (preview.result == BookPreview::Result::Deferred) {
+                        // The file is present. Show its title initial until a preview fits.
+                        done(book.first, QImage(), false);
+                        continue;
+                    }
                     missing = preview.result != BookPreview::Result::Ok
                             || (book.first.startsWith("file-")
                                 && book.first.mid(5).toLatin1() != preview.fingerprint);

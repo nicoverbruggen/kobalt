@@ -375,7 +375,7 @@ void Store::scan(bool onOpen)
         const bool unavailable = book.folder.isEmpty() && !QFileInfo(book.key).isFile();
         marked = marked || book.unavailable != unavailable;
         book.unavailable = unavailable;
-        if (book.folder.isEmpty() && !unavailable && book.metadata < metadataVersion)
+        if (book.folder.isEmpty() && !unavailable && book.needsMetadata())
             outdated.append(book.key);
     }
     if (marked && changed)

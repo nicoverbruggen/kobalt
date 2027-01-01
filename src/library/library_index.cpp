@@ -24,6 +24,17 @@ T named(const QString &name, const char *const (&names)[N], T fallback)
 }
 } // namespace
 
+bool Book::needsMetadata() const
+{
+    // Version 2 cached over-limit Markdown as unreadable. Leave unrelated
+    // books alone so an upgrade does not reread the entire shelf.
+    if (metadataVersion == 3 && metadata == 2)
+        return hidden
+                && (name.endsWith(".md", Qt::CaseInsensitive)
+                    || name.endsWith(".markdown", Qt::CaseInsensitive));
+    return metadata < metadataVersion;
+}
+
 QString Book::displayTitle() const
 {
     if (!title.isEmpty())
@@ -304,7 +315,7 @@ Index::Plan Index::plan(const QString &folder, const QVector<Entry> &files,
         present.insert(file.key);
         const auto known = books.constFind(file.key);
         if (known == books.constEnd() || known->size != file.size
-            || known->modified != file.modified || known->metadata < metadataVersion
+            || known->modified != file.modified || known->needsMetadata()
             || (!known->folder.isEmpty() && known->name != file.name))
             result.read.append(file);
     }

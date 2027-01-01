@@ -5,6 +5,7 @@
 #include "library/library_index.h"
 #include "library/library_store.h"
 #include "library/scanner.h"
+#include "publication/whole_book_memory.h"
 #include "storage/record_writer.h"
 #include "storage/profile_database.h"
 #include "storage/reader_storage.h"
@@ -420,6 +421,19 @@ void checkFixedLibrary(const QTemporaryDir &root)
                         && store.index().books.contains(outside),
                 "Hidden, unsupported, protected or unreadable books restricted the Library");
 
+        const auto note = preferred + "/private.md";
+        write(note, "# Private");
+        kobalt::setMemorySampleProvider([] { return kobalt::MemorySample{ 500000, 100000 }; });
+        scan(store);
+        kobalt::setMemorySampleProvider({});
+        require(!checkedOutside.load() && !store.fixedFolderSelected()
+                        && !store.index().books.contains(outside),
+                "A deferred private book exposed the public shelf");
+        scan(store);
+        require(store.fixedFolderSelected() && store.index().books.contains(note),
+                "The private shelf did not recover after memory pressure");
+        require(QFile::remove(note), "Remove the private note");
+
         auto settings = store.index().settings;
         settings.checkAtStart = false;
         store.setSettings(settings);
@@ -783,8 +797,26 @@ int main(int argc, char **argv)
         require(plan.read.size() == 1 && plan.read.first().key == "/books/new.epub"
                         && plan.removed.isEmpty(),
                 "An unchanged book was read again, or a new one was missed");
+        {
+            Index old;
+            Book rejected;
+            rejected.name = "Long.MaRkDoWn";
+            rejected.key = "/books/" + rejected.name;
+            rejected.folder = "/books";
+            rejected.size = 10 * 1024 * 1024 + 1;
+            rejected.metadata = 2;
+            rejected.hidden = true;
+            old.books.insert(rejected.key, rejected);
+            const Entry entry{ rejected.key, rejected.folder, rejected.name, rejected.size, 0 };
+            require(old.plan("/books", { entry }).read.size() == 1,
+                    "Retry Markdown hidden by the old size limit");
+        }
+        auto unchanged = loaded;
+        unchanged.books["/books/a.epub"].metadata = 2;
+        require(unchanged.plan("/books", listing).read.size() == 1,
+                "The Markdown upgrade must not reread unchanged EPUBs");
         auto outdated = loaded;
-        outdated.books["/books/a.epub"].metadata = metadataVersion - 1;
+        outdated.books["/books/a.epub"].metadata = 1;
         require(outdated.plan("/books", { { "/books/a.epub", "/books", "a.epub", 5, 6 } })
                                 .read.size()
                         == 1,
@@ -1656,7 +1688,7 @@ int main(int argc, char **argv)
         Index stale;
         require(stale.loadDatabase(folder), "Could not open the single book catalogue");
         auto &oldBook = stale.books[QFileInfo(bookPath).absoluteFilePath()];
-        oldBook.metadata = metadataVersion - 1;
+        oldBook.metadata = 1;
         require(stale.saveDatabase(folder), "Could not prepare outdated metadata");
         write(bookPath, epub("Emma revised", "Jane Austen", true, { 0, 0 }));
         {

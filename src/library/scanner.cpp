@@ -208,6 +208,7 @@ FolderChoice listPreferred(Source &source, const Index &index, const Folder &roo
         return FolderChoice::Unavailable;
     complete = source.list({ preferred, {} }, files, cancelled);
     bool found = false;
+    bool deferred = false;
     for (auto &file : files) {
         if (cancelled.load())
             return FolderChoice::Unavailable;
@@ -216,22 +217,24 @@ FolderChoice listPreferred(Source &source, const Index &index, const Folder &roo
             continue;
         const auto known = index.books.constFind(file.key);
         if (known != index.books.constEnd() && known->size == file.size
-            && known->modified == file.modified && known->metadata >= metadataVersion) {
+            && known->modified == file.modified && !known->needsMetadata()) {
             found = !known->hidden;
             continue;
         }
         auto device = source.open(file);
         if (device) {
             inspected.metadata = readBookMetadata(*device, file.name);
+            if (inspected.metadata.result == BookMetadata::Result::Deferred)
+                deferred = true;
             found = inspected.metadata.result == BookMetadata::Result::Ok;
             if (found)
                 inspected.key = file.key;
         }
     }
-    // An incomplete private listing cannot prove the shelf is empty.
+    // An incomplete listing or deferred inspection cannot rule out a private shelf.
     if (found)
         return FolderChoice::Preferred;
-    return complete ? FolderChoice::Root : FolderChoice::Unavailable;
+    return complete && !deferred ? FolderChoice::Root : FolderChoice::Unavailable;
 }
 
 bool hasPreferredBooks(const Index &index, const QString &preferred)

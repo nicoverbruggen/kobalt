@@ -55,6 +55,7 @@ struct Book
     // on a USB stick that is not connected. Checked on every scan, never saved.
     bool unavailable = false;
     QJsonObject information{};
+    bool needsMetadata() const;
     QString displayTitle() const;
     QString titleText() const;
     QString authorText() const;

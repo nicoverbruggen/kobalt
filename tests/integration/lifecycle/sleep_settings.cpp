@@ -1,6 +1,8 @@
 #include "ui/controls/buttons/caption_button.h"
 #include "suite.h"
 #include "fixture.h"
+#include "publication/publication.h"
+#include "publication/whole_book_memory.h"
 #include "render/sleep_paint.h"
 #include <QPainter>
 
@@ -426,6 +428,35 @@ void ReaderLifecycleTests::activityCoverReplacement()
     request();
     QTRY_VERIFY(done);
     QVERIFY(image.isNull() && missing);
+
+    // Existing document, verified once, now temporarily over the preview budget.
+    const auto story = root.filePath("The crossing.md");
+    const auto pages = QByteArray("The boat drifted slowly across the lake.\n\n").repeated(125000);
+    QFile file(story);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(pages), pages.size());
+    file.close();
+    const QString key =
+            "file-"
+            + QString::fromLatin1(
+                    kobalt::Publication::document("The crossing.md", pages).fingerprint());
+    const auto check = [&](qint64 available) {
+        kobalt::setMemorySampleProvider(
+                [available] { return kobalt::MemorySample{ 448932, available }; });
+        done = false;
+        thumbnails.request({ { key, story } }, QSize(32, 32),
+                           [&](const QString &, const QImage &cover, bool gone) {
+                               image = cover;
+                               missing = gone;
+                               done = true;
+                           });
+        const bool returned = QTest::qWaitFor([&] { return done; }, 5000);
+        kobalt::setMemorySampleProvider({});
+        return returned && image.isNull() && !missing;
+    };
+    QVERIFY(check(178752));
+    QVERIFY(QFileInfo::exists(story));
+    QVERIFY2(check(114688), "A deferred preview was reported as a missing book");
 }
 
 void ReaderLifecycleTests::sleepCustomEditorShowsTheCover_data()

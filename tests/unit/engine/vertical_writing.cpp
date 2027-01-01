@@ -883,6 +883,11 @@ static void checkMixedBoxes()
     } cases[] = {
         { "block", "<div class='@'><p>一二三</p><p>四五六</p></div>" },
         { "paragraph", "<p class='@'>一二三</p>" },
+        // A change of writing mode applies the rules twice. LeakSanitizer checks
+        // that the first pass releases all four temporary pseudo-element styles.
+        { "pseudo-elements", "<p class='@ d'>一二三</p>",
+          ".d::before{content:'春'}.d::after{content:'秋'}"
+          ".d::first-letter{color:#222}.d::first-line{color:#333}" },
         { "bordered block", "<div class='@' style='border:2px solid;padding:1em'>一二三</div>" },
         { "table", "<table class='@'><tr><td>一二</td><td>三四</td></tr></table>" },
         { "collapsed table",

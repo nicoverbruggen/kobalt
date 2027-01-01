@@ -11720,6 +11720,21 @@ void setNodeStyle( ldomNode * enode, css_style_ref_t parent_style, LVFontRef par
     setNodeStyleWithMode( enode, parent_style, parent_font, docFragmentIdx, css_wm_inherit );
 }
 
+// Blaze: each pass owns the temporary styles used to decide which pseudo-elements
+// to create. Release them before retrying with a different writing mode or sharing
+// the finished style.
+static void clearPseudoElementStyles( css_style_rec_t * style )
+{
+    delete style->pseudo_elem_before_style;
+    style->pseudo_elem_before_style = NULL;
+    delete style->pseudo_elem_after_style;
+    style->pseudo_elem_after_style = NULL;
+    delete style->pseudo_elem_first_letter_catcher_style;
+    style->pseudo_elem_first_letter_catcher_style = NULL;
+    delete style->pseudo_elem_first_line_style;
+    style->pseudo_elem_first_line_style = NULL;
+}
+
 // Blaze: own_writing_mode is css_wm_inherit, or the mode that the style sheets give this element.
 static void setNodeStyleWithMode( ldomNode * enode, css_style_ref_t parent_style, LVFontRef parent_font,
                                   int docFragmentIdx, css_writing_mode_t own_writing_mode )
@@ -11911,6 +11926,7 @@ static void setNodeStyleWithMode( ldomNode * enode, css_style_ref_t parent_style
     // from the parent. Apply the rules again when the element turns out to have another direction.
     if ( own_writing_mode == css_wm_inherit && pstyle->writing_mode != css_wm_inherit
             && css_wm_is_vertical(pstyle->writing_mode) != css_wm_is_vertical(parent_style->writing_mode) ) {
+        clearPseudoElementStyles( pstyle );
         setNodeStyleWithMode( enode, parent_style, parent_font, docFragmentIdx, pstyle->writing_mode );
         return;
     }
@@ -12849,8 +12865,6 @@ static void setNodeStyleWithMode( ldomNode * enode, css_style_ref_t parent_style
             // this pseudo element can be generated
             requires_pseudo_element_before = true;
         }
-        delete pstyle->pseudo_elem_before_style;
-        pstyle->pseudo_elem_before_style = NULL;
     }
     if ( pstyle->pseudo_elem_after_style ) {
         if ( pstyle->pseudo_elem_after_style->display != css_d_none
@@ -12860,25 +12874,20 @@ static void setNodeStyleWithMode( ldomNode * enode, css_style_ref_t parent_style
             // this pseudo element can be generated
             requires_pseudo_element_after = true;
         }
-        delete pstyle->pseudo_elem_after_style;
-        pstyle->pseudo_elem_after_style = NULL;
     }
     if ( pstyle->pseudo_elem_first_letter_catcher_style ) {
         if ( pstyle->pseudo_elem_first_letter_catcher_style->display != css_d_none ) {
             // Not "display: none": this pseudo element can be generated
             requires_has_first_letter_attribute = true;
         }
-        delete pstyle->pseudo_elem_first_letter_catcher_style;
-        pstyle->pseudo_elem_first_letter_catcher_style = NULL;
     }
     if ( pstyle->pseudo_elem_first_line_style ) {
         if ( pstyle->pseudo_elem_first_line_style->display != css_d_none ) {
             // Not "display: none": the ::first-line pseudo element can be generated
             requires_has_first_line_attribute = true;
         }
-        delete pstyle->pseudo_elem_first_line_style;
-        pstyle->pseudo_elem_first_line_style = NULL;
     }
+    clearPseudoElementStyles( pstyle );
 
     if ( nodeElementId == el_pseudoElem && (enode->hasAttribute(attr_Before) || enode->hasAttribute(attr_After)) ) {
         // Pseudo element ->content may need some update if it contains

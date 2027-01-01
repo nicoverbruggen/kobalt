@@ -44,16 +44,9 @@ esac
 archive=Kobalt-nickel-$qt$suffix.zip
 source "$launcher/cmake/kobuild.sh"
 if [[ $root == "$launcher" ]] && use_kobuild kobo; then
-    if [[ $mode == --check ]]; then
-        if [[ $diagnostics == ON && $target != *-eval ]] &&
-            { [[ -n ${KOBUILD_ARM_RUNNER:-}${KOBUILD_ARM_KERNEL:-} ]] || command -v qemu-arm >/dev/null; }; then
-            build_kobuild "${target%%-*}" --check
-            exit 0
-        fi
-    else
-        build_kobuild "$target" "$variant" "$archive"
-        exit 0
-    fi
+    if [[ $mode == --check ]]; then variant=--check; fi
+    build_kobuild "$target" "$variant" "$archive"
+    exit 0
 fi
 image=$(sh "$scripts/sdk-image.sh" "${target%%-*}")
 engine=${CONTAINER_ENGINE:-docker}

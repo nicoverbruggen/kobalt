@@ -45,7 +45,7 @@ case $1 in
 esac
 ENGINE
 chmod +x "$scratch/engine"
-export KOBALT_DEPENDENCY_PROBE_LOG="$scratch/probes"
+export KOBALT_BUILD_BACKEND=container KOBALT_DEPENDENCY_PROBE_LOG="$scratch/probes"
 PATH="$scratch/ready" CONTAINER_ENGINE="$scratch/not-installed" /bin/bash \
     "$root/tools/launcher/check-dependencies.sh" mac > "$scratch/output" 2>&1
 grep -q 'Install Docker Desktop' "$scratch/output"
@@ -64,7 +64,7 @@ for mode in stopped ready timeout; do
 done
 if grep -q '^pull$' "$scratch/probes"; then echo 'Dependency checks must not pull images' >&2; exit 1; fi
 # A missing native installation should suggest setup without probing Docker.
-CI= KOBALT_VERBOSE_DIAGNOSTICS=OFF KOBALT_BUILD_BACKEND=native KOBUILD_HOME="$scratch/uninstalled" \
+CI= KOBALT_VERBOSE_DIAGNOSTICS=OFF KOBALT_BUILD_BACKEND=auto KOBUILD_HOME="$scratch/uninstalled" \
     /bin/bash "$root/tools/launcher/check-dependencies.sh" mac > "$scratch/output" 2>&1
 grep -q 'prepare-dependencies.sh --native' "$scratch/output"
 # Reader evaluation builds must respect the same backend as regular builds.

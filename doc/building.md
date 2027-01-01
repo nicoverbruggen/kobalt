@@ -33,7 +33,7 @@ The hook checks the commits entering the remote `develop` branch. It leaves othe
 Use [kobuild v1.0.0-rc.2](https://github.com/nicoverbruggen/kobuild/releases/tag/v1.0.0-rc.2) on Apple Silicon or on Linux x86-64 or ARM64. Install the [Mac](#mac) or [Linux](#linux) desktop prerequisites for the font generator. Linux needs glibc 2.38 or newer, libstdc++, zlib, PCRE2-16, binutils and GNU tar. The Mac archive includes GNU tar. Use a checkout without spaces on a filesystem that supports hard links.
 
 ```sh
-bash platforms/prepare-dependencies.sh --native
+bash platforms/prepare-dependencies.sh
 bash cmake/kobo/build.sh qt5
 bash cmake/kobo/build.sh qt6
 bash cmake/kindle/build.sh
@@ -44,11 +44,11 @@ When upgrading from RC1, rerun native setup and use a fresh build directory so c
 
 Setup checks the host archive's SHA-256 against `cmake/install-kobuild.cmake` before extraction. Set `KOBUILD_ARCHIVE` to a downloaded host tar to use the same check offline. The installer checks `current/version` and `current/commit` against the pins after installation and before reusing a cached SDK. If the installed files disagree with the archive stamp, run setup with a fresh `KOBUILD_HOME`. The default is `build/reader-sdk/`. To share the SDK, use the same dedicated absolute path without spaces for setup and builds.
 
-Setup also prepares library sources and generates the font table. It uses the desktop build's Qt when available. Set `CMAKE_PREFIX_PATH` to the Qt prefix to select it explicitly. Repeat setup after changing the fonts or the generator.
+Setup also prepares library sources and generates the font table. It uses the desktop build's Qt when available. Set `CMAKE_PREFIX_PATH` to the Qt prefix to select it explicitly. The default setup is the same as `--native`. Native builds update the table incrementally when fonts or generator inputs change.
 
-The platform scripts and launcher prefer the prepared native SDK. They keep separate outputs under `build/kobuild/<target>/` and use the same [local exports](#local-package-exports). Set `KOBALT_BUILD_BACKEND=container` to use the pinned images or `KOBALT_BUILD_BACKEND=native` to require the SDK for a supported build. In the default `auto` mode, an explicit container engine or target image selects the container. A failed native build reports the error without retrying in Docker.
+The launcher and platform scripts use the native SDK by default for Kobo, Kindle, PocketBook and Android debug and evaluation builds. The outputs stay under `build/kobuild/<target>/` and use the same [local exports](#local-package-exports). If the SDK is missing or out of date, repeat setup. Select `KOBALT_BUILD_BACKEND=container` for the older SDKs. In `auto` mode, an explicit Android, Kindle or PocketBook image override also selects that image. `CONTAINER_ENGINE` alone selects a runtime, never a compiler. Use `KOBALT_BUILD_BACKEND=native` to ignore target image overrides.
 
-Native Kobo packages default to verbose diagnostics. With `KOBALT_VERBOSE_DIAGNOSTICS=OFF`, native packages use `build/kobuild/release/<target>/`. Native Kobo evaluation builds use `build/eval-device/native/<target>/` and copy the checked ZIP to the usual [Kobo](#kobo) evaluation directory. The local Kobo OTA test server uses containers. Native Kobo adapter tests need `qemu-arm` on Linux. On Mac, configure `KOBUILD_ARM_RUNNER` or set `KOBUILD_ARM_KERNEL` to a trusted ARMv7 Linux kernel with `qemu-system-arm` and `cpio` installed. Without a runner, `--check` uses the container. Cross-checkout checks also use containers.
+Native Kobo packages default to verbose diagnostics. With `KOBALT_VERBOSE_DIAGNOSTICS=OFF`, native packages use `build/kobuild/release/<target>/`. Native Kobo evaluation builds use `build/eval-device/native/<target>/` and copy the checked ZIP to the usual [Kobo](#kobo) evaluation directory. Kobo OTA fixture builds use the same SDK. Adapter tests run with `qemu-arm`, an explicit `KOBUILD_ARM_RUNNER` or a trusted ARMv7 `KOBUILD_ARM_KERNEL` with `qemu-system-arm` and `cpio`. Without any of these, the pinned Kobo image runs QEMU offline with read-only mounts of the source and native SDK. Prepare the image first. Cross-checkout checks retain the older image path for compatibility.
 
 For Android debug builds, set `JAVA_HOME` to JDK 21, `ANDROID_HOME` to the Android SDK and `QT_HOST_PATH` to Qt 6.11.3. Install Android platform 36, Build Tools 36.0.0 and NDK 27.2.12479018. Run `bash platforms/prepare-dependencies.sh --native-android` to prepare the SDK and the ARM64 Qt kit, then `bash cmake/android/build.sh`. Android release builds and signing use the prepared image.
 
@@ -58,7 +58,7 @@ The [Kindle and PocketBook evaluation commands](release-evaluation.md#kindle-and
 
 The fallback images come from kobuild v0.7.0 and the PocketBook Rockchip image from v0.8.0. The v1.0.0-rc.2 release supplies native archives.
 
-From this checkout, run `bash platforms/prepare-dependencies.sh` to pull the pinned Kobo Qt 5, Kobo Qt 6, Android, Linux desktop, Kindle and PocketBook SDK images. Start Docker first, or set `CONTAINER_ENGINE=podman` to use Podman. The script prints the target count and streams the engine’s layer progress. It then verifies and caches the pinned library and runtime font archives in the shared [dependency cache](#dependency-cache). Rerun it after an interruption or a pin change. Cached layers and verified archives can be reused. The first build still compiles libraries for its target. Android Gradle downloads and device validation fixtures are separate.
+From this checkout, run `bash platforms/prepare-dependencies.sh --container` to pull the pinned Kobo Qt 5, Kobo Qt 6, Android, Linux desktop, Kindle and PocketBook SDK images. Start Docker first, or set `CONTAINER_ENGINE=podman` to use Podman. The script prints the target count and streams the engine’s layer progress. It then verifies and caches the pinned library and runtime font archives in the shared [dependency cache](#dependency-cache). Rerun it after an interruption or a pin change. Cached layers and verified archives can be reused. The first build still compiles libraries for its target. Android Gradle downloads and device validation fixtures are separate.
 
 ## Developer launcher
 
@@ -122,15 +122,15 @@ After changes to fonts, assets or cache policy, repeat the build and test comman
 
 ### Kobo compatibility checks
 
-Run `cmake --build --preset mac-kobo-checks` from the repository root to check both Kobo SDKs. This optional target builds the Kobo adapter tests with both SDKs and runs them against the firmware Qt libraries. Native tests use `build/kobuild/tests/qt5/` and `build/kobuild/tests/qt6/`. The container path also links the mod library. For test coverage, see [Pewter](validation/kobo.md#pewter-the-fake-nickel). It skips installation ZIP creation and package checks. Ordinary Mac app and test builds do not run it. Workers can use it when their change needs Kobo checks. Require the quick Qt 5 syntax check, the quick native tests and targeted feature tests for local integration. Use the SDK compile, link and adapter tests for nightly, release or final validation of integrated changes on `develop` or `main`. Follow [Release evaluation](release-evaluation.md) for performance comparisons.
+Run `cmake --build --preset mac-kobo-checks` from the repository root to check both Kobo SDKs. This optional target builds the Kobo adapter tests with both SDKs and runs them against the firmware Qt libraries. Native tests use `build/kobuild/tests/qt5/` and `build/kobuild/tests/qt6/`. Both paths link the mod library. With `KOBALT_VERBOSE_DIAGNOSTICS=OFF`, the native check uses `build/kobuild/release/tests/<target>/`. For test coverage, see [Pewter](validation/kobo.md#pewter-the-fake-nickel). It skips installation ZIP creation and package checks. Ordinary Mac app and test builds do not run it. Workers can use it when their change needs Kobo checks. Require the quick Qt 5 syntax check, the quick native tests and targeted feature tests for local integration. Use the SDK compile, link and adapter tests for nightly, release or final validation of integrated changes on `develop` or `main`. Follow [Release evaluation](release-evaluation.md) for performance comparisons.
 
-From the repository root, use `bash cmake/kobo/build.sh qt5 --check` or `qt6 --check` for one SDK. Set `KOBALT_CHECK_SOURCE_ROOT` only when using a newer check runner against another explicitly selected checkout. Checks reuse the selected checkout's incremental Kobo build directories and the shared dependency cache. A first check in a new worktree still compiles the application objects; later checks rebuild only stale inputs. The checks use the real SDKs and catch compile and link errors, including code hidden behind platform conditionals and in the test programs. The mod library and the tests share one compiled set of application objects. The tests check what the firmware adapters ask Nickel to do; they do not replace package or device validation. Missing Docker access or a prepared image fails the check without downloading or building an SDK.
+From the repository root, use `bash cmake/kobo/build.sh qt5 --check` or `qt6 --check` for one SDK. Set `KOBALT_CHECK_SOURCE_ROOT` only when using a newer check runner against another explicitly selected checkout. Checks reuse the selected checkout's incremental Kobo build directories and the shared dependency cache. A first check in a new worktree still compiles the application objects; later checks rebuild only stale inputs. The checks use the real SDKs and catch compile and link errors, including code hidden behind platform conditionals and in the test programs. The mod library and the tests share one compiled set of application objects. The tests check what the firmware adapters ask Nickel to do; they do not replace package or device validation. An unavailable runner fails the check without switching compilers.
 
 ### Kobo syntax check
 
 The syntax check uses empty placeholders for generated `.moc` and `moc_*.cpp` includes. The SDK builds generate and compile the real meta-object code.
 
-Run `cmake -P cmake/kobo/syntax.cmake` from the repository root to find Kobo compile errors on the Mac in seconds. It checks every source that the Kobo Qt5 and Qt6 builds compile, including the C files and the Kobo test programs. The Mac's clang reads each source in syntax-only mode against the headers of the prepared images. Each lane uses the flags, definitions and warnings of its Kobo build. The check and `cmake/targets/kobo.cmake` read the same source lists, definitions and compile options from `cmake/kobo/sources.cmake`. Add a Kobo source, definition or option there, so the check and the build cannot differ. The check repeats only the flags of the image's compiler wrappers. It uses the placeholder `syntax-check` for the version and the cache policies.
+Run `cmake -P cmake/kobo/syntax.cmake` from the repository root to find Kobo compile errors on the Mac in seconds. It checks every source that the Kobo Qt5 and Qt6 builds compile, including the C files and the Kobo test programs. The native SDK compiler wrappers use the package sysroots and headers. Without the SDK, host Clang can use the cached image headers. Set `KOBALT_BUILD_BACKEND=native` to require the native SDK. Each lane uses the flags, definitions and warnings of its Kobo build. The check and `cmake/targets/kobo.cmake` read the same source lists, definitions and compile options from `cmake/kobo/sources.cmake`. Add a Kobo source, definition or option there, so the check and the build cannot differ. Only the legacy path repeats the image compiler flags. It uses the placeholder `syntax-check` for the version and the cache policies.
 
 | Lane | Headers |
 | --- | --- |
@@ -154,7 +154,7 @@ cmake -DSDK=qt5 -DCHANGED_FROM=develop -P cmake/kobo/syntax.cmake
 - The checker compares desktop headers and their template and asset inputs with hashes recorded at configuration. If the record is missing or a header is stale, rerun `cmake --preset mac` or `cmake --preset linux` from the repository root, then retry.
 - If no targets match, the command reports that it checked nothing. Use the full command for integration. Omit `CHANGED_FROM` when passing explicit paths. Unsupported explicit sources are errors.
 
-The first run of a lane copies its SDK headers out of the prepared image into `sdk-headers/` in the [dependency cache](#dependency-cache), so all worktrees share one copy for each image. This needs a running container engine and the image from `cmake/sdk-image.sh`. Later runs do not use the container engine until that image pin or the copy recipe in the script changes. The check never pulls or builds an image.
+Only the legacy path copies its SDK headers out of the prepared image into `sdk-headers/` in the [dependency cache](#dependency-cache), so all worktrees share one copy for each image. This needs a running container engine and the image from `cmake/sdk-image.sh`. Later runs do not use the container engine until that image pin or the copy recipe in the script changes. The check never pulls or builds an image.
 
 On the development Mac, a first run of one lane, including the header copy, took 7 to 12 seconds. A first check of both lanes with copied headers took 15 seconds while other builds ran. A run with no changes takes less than a second.
 
@@ -220,7 +220,7 @@ Keep the shared `ControlIcon` enum stable. Changing it recompiles controls acros
 
 The build generates `bundled_font_data.inc` in the build directory. The [font generator](../tools/fonts/generate.cpp) checks the staged single-face fonts against the manifest and inspects them with FreeType and Blaze. The engine and Library theme look up faces by verified SHA-256 digest. Unknown files use FreeType discovery. The CJK collection has its own face index list.
 
-Desktop builds and the `kindle-native` preset run the generator before compiling the engine adapter. Local native device builds use the table from [native setup](#native-sdk). Container builds generate it in the pinned Linux SDK and share `build/font-metadata/` within this checkout. Use those scripts for device builds. The device SDK alone cannot build and run the native generator.
+Desktop builds and the `kindle-native` preset run the generator before compiling the engine adapter. The [native SDK](#native-sdk) shares a single host generator across device builds. CI uses the Linux test build’s table. Local Android release builds can reuse the host generator. Explicit container builds use the Linux SDK for the table in `build/font-metadata/`.
 
 After changing fonts or inspection code, run the following checks on Mac. The test compares the table with the verified bundle and compares compiled registration with dynamic discovery.
 
@@ -301,8 +301,8 @@ The `qt5` and `qt6` presets consume prepared kobuild SDKs, including Sensors. Co
 ```sh
 docker pull ghcr.io/nicoverbruggen/kobuild:nickel-qt5-v0.7.0
 docker pull ghcr.io/nicoverbruggen/kobuild:nickel-qt6-v0.7.0
-bash cmake/kobo/build.sh qt5
-bash cmake/kobo/build.sh qt6
+KOBALT_BUILD_BACKEND=container bash cmake/kobo/build.sh qt5
+KOBALT_BUILD_BACKEND=container bash cmake/kobo/build.sh qt6
 ```
 
 The container launcher pins these images by digest. It mounts this worktree and the [dependency cache](#dependency-cache), configures CMake, which builds missing reader dependencies, and builds the application and installation ZIP. It does not pull or repair SDKs. Configure and build/package durations are printed separately. Parallelism defaults to two; set `JOBS` to change it.
@@ -332,10 +332,10 @@ Use the optional [Node.js server](../tools/ota/serve.mjs) with CMake on a truste
 ```sh
 id=$(node -p "require('node:crypto').randomBytes(24).toString('hex')")
 trial="http://192.168.1.40:8080/ota/trial/$id"
-KOBALT_BUILD_BACKEND=container KOBALT_UPDATE_API_URL="$trial" bash cmake/kobo/build.sh qt5
+KOBALT_UPDATE_API_URL="$trial" bash cmake/kobo/build.sh qt5
 # Install the first build. After advancing to the next commit, keep the same shell.
-KOBALT_BUILD_BACKEND=container KOBALT_UPDATE_API_URL="$trial" bash cmake/kobo/build.sh qt5
-node tools/ota/serve.mjs "$trial" build/kobo-qt5/Kobalt-nickel-qt5-diagnostic.zip
+KOBALT_UPDATE_API_URL="$trial" bash cmake/kobo/build.sh qt5
+node tools/ota/serve.mjs "$trial" build/kobuild/qt5/Kobalt-nickel-qt5-diagnostic.zip
 ```
 
 The server checks the version, build number, reader checksum and embedded URL. It holds a copy of the ZIP in memory. Stop it with Ctrl-C and restart it to change the offer.
@@ -348,7 +348,7 @@ A path segment named `trial` selects the fixed Trial channel. For HTTP, use `/ot
 
 ### Page-turn diagnostic package
 
-Run `bash cmake/kobo/build.sh qt5-diagnostic` for firmware 4, or `qt6-diagnostic` for firmware 5 and 6. These use the regular reader with verbose diagnostics compiled on. They do not include the evaluation player or test books. Outputs stay in `build/kobo-qt5-diagnostic/` or `build/kobo-qt6-diagnostic/`; package names end in `-diagnostic.zip`. CI release packages keep verbose logging off unless `.adds/kobalt/diagnostics-enabled` exists or `KOBALT_DIAGNOSTICS=1` is set at startup. See [page-turn diagnostics](validation/diagnostics.md#page-turn-diagnostics) for event meanings and limits.
+Run `bash cmake/kobo/build.sh qt5-diagnostic` for firmware 4, or `qt6-diagnostic` for firmware 5 and 6. These use the regular reader with verbose diagnostics compiled on. They do not include the evaluation player or test books. Native outputs stay in `build/kobuild/qt5/` or `build/kobuild/qt6/`. Package names end in `-diagnostic.zip`. CI release packages keep verbose logging off unless `.adds/kobalt/diagnostics-enabled` exists or `KOBALT_DIAGNOSTICS=1` is set at startup. See [page-turn diagnostics](validation/diagnostics.md#page-turn-diagnostics) for event meanings and limits.
 
 ## Android
 
@@ -356,7 +356,7 @@ The Android project builds a signed debug APK through Qt's standard CMake `apk` 
 
 ```sh
 docker pull ghcr.io/nicoverbruggen/kobuild:android-v0.7.0
-bash cmake/android/build.sh
+KOBALT_BUILD_BACKEND=container bash cmake/android/build.sh
 ```
 
 All release builds require both `arm64-v8a` and `armeabi-v7a`. For a release or a universal debug APK, set `QT_ANDROID_ARMV7_PATH` to an absolute path to the matching Qt 6.11.3 ARMv7 kit. To use the same prebuilt Qt Base and Qt Sensors archives as CI, start with a new directory. Run the download command once.
@@ -385,17 +385,17 @@ For a local evaluation package, see [Kindle and PocketBook benchmarks](release-e
 
 Kobalt for Kindle is a reader for recent jailbroken Kindles. Its display adapter supports MediaTek, Wario, Rex and Zelda controllers. It uses touch input and stock power and light services. Run it from the Kindle Library with its scriptlet or through an extension launcher such as KUALA. The launcher returns to the stock interface when Kobalt exits.
 
-The [native build](#native-sdk) produces both runtimes in one command. The stock firmware check still needs the two offscreen plugins from a container build. Run `KOBALT_BUILD_BACKEND=container bash cmake/kindle/build.sh` once after pulling the images to prepare those plugins. Run the normal build again to export the native ZIP before verification. The verifier selects the ZIP with the same backend setting as the build.
+The [native build](#native-sdk) produces both runtimes in one command. The stock firmware check needs both pinned SDK images for their offscreen plugins. If a plugin is missing, the verifier reads it from the image without rebuilding the application. The verifier selects the ZIP with the same backend setting as the build.
 
 The container build pins both kobuild v0.7.0 SDKs by digest. Each provides Qt 6.8.3 and an ARM toolchain for its firmware ABI. Both images run as Linux amd64 and need emulation on ARM64 hosts. Run these commands from the Kobalt root:
 
 ```sh
 docker pull --platform linux/amd64 "$(sh cmake/sdk-image.sh kindle)"
 docker pull --platform linux/amd64 "$(sh cmake/sdk-image.sh kindle-softfp)"
-bash cmake/kindle/build.sh
+KOBALT_BUILD_BACKEND=container bash cmake/kindle/build.sh
 bash cmake/kindle/sdk/prepare-runtime.sh
 KOBALT_KINDLE_TARGET=kindle-softfp bash cmake/kindle/sdk/prepare-runtime.sh
-bash cmake/kindle/verify-package.sh
+KOBALT_BUILD_BACKEND=container bash cmake/kindle/verify-package.sh
 ```
 
 The launcher uses the [shared dependency cache](#dependency-cache) and writes `Kobalt-kindle-universal.zip` under `build/kobuild/kindle/` or `build/kindle/` and its `.sha256` checksum. The ZIP includes `Kobalt-build.json` with the compiled first-parent commit count as `buildNumber`, the source revision, modified flag and a checksum for each executable. `cmake/kindle/archive.cmake` selects runtime files from the incremental installation, excludes user profiles, logs and asset-verification caches, and rejects symlinks. Entry order and modification times are fixed, but libarchive also records creation and access times, so regenerated ZIP checksums can differ. Neither archive bytes nor compiler output are guaranteed to match across runs. To regenerate only the ZIP after a successful container build, run `cmake -DBUILD="$PWD/build/kindle" -P cmake/kindle/archive.cmake` from the repository root.
@@ -491,9 +491,11 @@ Stop and reap run-owned helper processes and remove temporary profiles, staging 
 
 `.github/workflows/ci.yml` builds both Kobo ZIPs, the universal Kindle ZIP, the universal PocketBook ZIP and a signed Android release APK on branch pushes and tags. Helper checks validate version inputs, source pins and missing-key failures. Once the supersession check allows a run, the desktop build starts alongside the helper checks. Platform builds and desktop test shards wait for the checks to pass. `native-build` compiles the suite once in the pinned kobuild Linux image `linux-v0.7.0`. By default, three `native-tests` jobs run it with `tools/ci/native-tests.sh`. Branch runs use representative variants. Tags, including manual runs on a tag, require all variants. Android builds the unsigned release APK and runs unit tests without signing credentials. After all native shards pass, the signing job checks the APK digest before it loads the key. The draft requires the native checks, verified packages and source archive.
 
-CI uses the Linux native SDK for diagnostic Kobo packages and both Kindle and PocketBook ABIs. The pinned Linux desktop image supplies Qt for font generation and the desktop suite. Diagnostic Kobo jobs install `qemu-user` for the ARM tests. After the tests pass, CI runs the package build in the same `build/kobuild/tests/qt5/` or `build/kobuild/tests/qt6/` directory. Ninja reuses the tested objects. Tagged Kobo builds with release logging and Android release jobs use container SDKs.
+CI uses the pinned native Linux SDK for both Kobo targets and both Kindle and PocketBook ABIs on every branch and tag. The pinned Linux desktop image supplies Qt for font generation and the desktop suite. Android release jobs use the Android container SDK.
 
-Device jobs share an exact cache entry for `bundled_font_data.inc`. The key covers the bundled fonts, manifest, generator, font inspection code, Blaze, Linux SDK and dependency recipes. On a miss, each job generates its table and the Qt 5 job saves one copy for subsequent runs. A hit skips the Linux image pull and font generator for that device. Each device build still checks its staged assets against the manifest.
+Kobo jobs install `qemu-user` for the ARM adapter tests. Tests and packaging use the same logging mode and Ninja directory, so packaging reuses the tested objects. Branches and nightly and interim tags use `build/kobuild/tests/<target>/` with verbose diagnostics. Other tags use `build/kobuild/release/tests/<target>/` with release logging. RC2 opens the diagnostic ZIP name for its binary checks. During those checks a temporary link points to the release ZIP. CI copies the checked archive to `build/release/Kobalt-<target>.zip` and records its SHA-256 and SDK identity in `build-<target>.json`.
+
+CI builds the Linux test suite once. On a font cache miss, `native-fonts` runs the build and shares its `bundled_font_data.inc`. On an exact hit the device jobs can start alongside `native-build`. That job checks the restored table against the freshly generated one before starting the test shards. A mismatch blocks signing and release. Keep the key current when generator inputs change. Each device job verifies the SHA-256 of its copy and still checks its staged assets against the manifest.
 
 Kindle and PocketBook compile each ABI on a separate runner. Each runtime archive carries the installed tree with its permissions, the SDK identity and the compiled build header. The assembly jobs check the SDK digest, source revision and build number, then run the same universal packagers as local builds. Each Kobo job runs the [Kobo adapter tests](validation/kobo.md#pewter-the-fake-nickel) before it builds its package, and checks the system archive member, numeric root ownership and executable permissions. Desktop application builds and screenshot galleries run locally through the Mac or Linux presets; they are not CI jobs.
 
@@ -501,7 +503,7 @@ CI saves the compiled dependency cache separately for Linux, both Kobo targets, 
 
 Linux limits the desktop compiler cache (`ccache`) to 1.5 GB. Platform jobs use the checksum-pinned `ccache` binary in `.github/actions/compiler-cache`. Native Kobo builds run `ccache` after the SDK launcher sets the compiler environment. CI keeps a separate object cache per target and SDK digest. After restoring the cache, CI resets the statistics so each job reports its own hits and misses. Each commit can save an updated cache. Reruns of the same commit reuse that cache without saving another copy. Signing keys and test profiles are not cached.
 
-The package jobs use the runner's available CPUs by default. Set `JOBS` to select another limit. In CI, the Kobo container CPU allowance follows `JOBS` unless `KOBALT_DOCKER_CPUS` overrides it. Local platform launchers still default to two jobs.
+The package jobs use the runner's available CPUs by default. Set `JOBS` to select another limit. Local platform launchers still default to two jobs.
 
 Newer branch runs cancel older runs on the same branch. A release-tag push cancels automatic `main` and `develop` runs for the exact same commit. A branch push skips its build when a release run for that commit is active or already successful. Failed release runs do not suppress a later branch build. Manual runs remain explicit requests; a tag does not cancel them. Tags never cancel another tag or a branch run for a different commit.
 

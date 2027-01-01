@@ -80,71 +80,85 @@ jobs:
           node tools/ci/native-shards.test.cjs
           bash tools/ci/test.sh
 
-  native-build:
+  # On a cold cache the Linux test build provides the table. On a hit,
+  # release the device jobs first and verify the table in the parallel build.
+  native-fonts:
     needs: superseded
     if: needs.superseded.outputs.proceed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
+    env: &native-env
       KOBALT_TEST_SHARDS: ${{ inputs.native_shards || '3' }}
+      KOBALT_BENCHMARK_LINKERS: ${{ inputs.benchmark_linkers && '1' || '0' }}
+      KOBALT_NATIVE_LINKER: ${{ inputs.native_linker || 'lld' }}
+      KOBALT_NATIVE_AUTOGEN_DEPENDS: ${{ inputs.native_autogen_depends || 'ON' }}
     outputs:
-      shards: ${{ steps.plan.outputs.shards }}
+      cached: ${{ steps.cache.outputs.cache-hit }}
+      sha256: ${{ steps.fonts.outputs.sha256 }}
+      shards: ${{ steps.build.outputs.shards }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Cache compiled dependencies
+      - id: cache
         uses: actions/cache@v5
         with:
-          path: build/dependency-cache
-          key: deps-v3-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('cmake/dependencies.cmake', 'cmake/sdk-image.sh', 'dependencies/**', 'CMakePresets.json') }}
-      - name: Cache native compilation
-        uses: actions/cache@v5
-        with:
-          path: build/ccache
-          key: objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/sdk-image.sh') }}-${{ github.sha }}
-          restore-keys: objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/sdk-image.sh') }}-
-      - name: Build native tests
+          path: build/font-metadata/bundled_font_data.inc
+          key: >-
+            fonts-v1-${{ runner.os }}-${{ runner.arch }}-${{
+              hashFiles('assets/manifest.json', 'assets/fonts/**', 'assets/CMakeLists.txt',
+                'tools/fonts/**', 'src/assets/font*', 'src/engine/blaze/**',
+                'CMakeLists.txt', 'CMakePresets.json', 'cmake/targets/desktop.cmake',
+                'cmake/sdk-image.sh', 'cmake/dependencies.cmake', 'cmake/build-container.sh',
+                'dependencies/**') }}
+      - id: build
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/build-native
+      - name: Identify the shared font table
+        id: fonts
         env:
-          KOBALT_COMPILER_CACHE: '1'
-          KOBALT_BENCHMARK_LINKERS: ${{ inputs.benchmark_linkers && '1' || '0' }}
-          KOBALT_NATIVE_LINKER: ${{ inputs.native_linker || 'lld' }}
-          KOBALT_NATIVE_AUTOGEN_DEPENDS: ${{ inputs.native_autogen_depends || 'ON' }}
-        run: bash tools/ci/native-tests.sh build
-      - uses: actions/cache/restore@v5
-        with:
-          path: build/costs-1.txt
-          key: costs-v1-1-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: costs-v1-1-
-      - uses: actions/cache/restore@v5
-        with:
-          path: build/costs-2.txt
-          key: costs-v1-2-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: costs-v1-2-
-      - uses: actions/cache/restore@v5
-        with:
-          path: build/costs-3.txt
-          key: costs-v1-3-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: costs-v1-3-
-      - name: Balance test shards from previous CTest timings
-        id: plan
-        run: node tools/ci/native-shards.cjs
-      - name: Pack test executables and CTest configuration
-        shell: bash
-        run: bash tools/ci/pack-native.sh | zstd -T0 -3 -o build/native-tests.tar.zst
+          CACHED: ${{ steps.cache.outputs.cache-hit }}
+        run: |
+          file=build/font-metadata/bundled_font_data.inc
+          if [[ $CACHED != true ]]; then
+            mkdir -p build/font-metadata
+            cp build/desktop-linux/bundled_font_data.inc "$file"
+          fi
+          test -s "$file"
+          echo "sha256=$(sha256sum "$file" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
-          name: native-test-runtime
-          path: build/native-tests.tar.zst
-          compression-level: 0
+          name: bundled-font-data
+          path: build/font-metadata/bundled_font_data.inc
+          if-no-files-found: error
           retention-days: 1
-      - uses: actions/upload-artifact@v7
+
+  native-build:
+    needs: native-fonts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env: *native-env
+    outputs:
+      shards: ${{ steps.build.outputs.shards || needs.native-fonts.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v7
+        if: needs.native-fonts.outputs.cached == 'true'
         with:
-          name: native-build-timings
-          path: build/desktop-linux/.ninja_log
-          include-hidden-files: true
-          retention-days: 7
+          fetch-depth: 0
+          persist-credentials: false
+      - id: build
+        if: needs.native-fonts.outputs.cached == 'true'
+        uses: ./.github/actions/build-native
+      - name: Check the cached table against the Linux build
+        if: needs.native-fonts.outputs.cached == 'true'
+        env:
+          SHA256: ${{ needs.native-fonts.outputs.sha256 }}
+        run: echo "$SHA256  build/desktop-linux/bundled_font_data.inc" | sha256sum -c -
+      - name: Require the test shard plan
+        env:
+          SHARDS: ${{ steps.build.outputs.shards || needs.native-fonts.outputs.shards }}
+        run: jq -e 'length > 0' <<< "$SHARDS"
 
   native-tests:
     needs: [validation, native-build]
@@ -180,7 +194,7 @@ jobs:
           key: costs-v1-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   build-kobo:
-    needs: validation
+    needs: [validation, native-fonts]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -192,28 +206,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - &restore-font-table
-        name: Restore shared font table
-        id: fonts
-        uses: actions/cache/restore@v5
+      - &download-font-table
+        uses: actions/download-artifact@v8
         with:
-          path: build/font-metadata/bundled_font_data.inc
-          key: >-
-            fonts-v1-${{ runner.os }}-${{ runner.arch }}-${{
-              hashFiles('assets/manifest.json', 'assets/fonts/**', 'assets/CMakeLists.txt',
-                'tools/fonts/**', 'src/assets/font*', 'src/engine/blaze/**',
-                'CMakeLists.txt', 'CMakePresets.json', 'cmake/targets/desktop.cmake',
-                'cmake/sdk-image.sh', 'cmake/dependencies.cmake', 'cmake/build-container.sh',
-                'dependencies/**') }}
-      - name: Prepare ARM test runner for diagnostic Kobo builds
-        id: kobo
+          name: bundled-font-data
+          path: build/font-metadata
+      - name: Prepare ARM test runner for Kobo builds
         if: startsWith(matrix.target, 'qt')
-        env:
-          VERSION: ${{ needs.validation.outputs.version }}
         run: |
-          verbose=$(bash tools/ci/diagnostics.sh "$VERSION")
-          echo "diagnostics=$verbose" >> "$GITHUB_OUTPUT"
-          if [[ $verbose == ON ]] && ! command -v qemu-arm; then
+          if ! command -v qemu-arm; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends qemu-user
           fi
@@ -222,18 +223,17 @@ jobs:
         with:
           path: build/dependency-cache
           key: >-
-            deps-v3-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{
-              steps.kobo.outputs.diagnostics == 'OFF' && 'container' || 'native' }}-${{
+            deps-v3-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-native-${{
               hashFiles('cmake/dependencies.cmake', 'cmake/install-kobuild.cmake',
                 'cmake/sdk-image.sh', 'dependencies/**', 'CMakePresets.json') }}
       - uses: ./.github/actions/compiler-cache
         with:
           target: ${{ matrix.target }}
-          native: ${{ !startsWith(matrix.target, 'qt') || steps.kobo.outputs.diagnostics == 'ON' }}
+          native: 'true'
       - name: Build and verify Kobo package or compiled runtime
         env:
           KOBALT_BUILD_BACKEND: native
-          KOBALT_CI_FONT_CACHE_HIT: ${{ steps.fonts.outputs.cache-hit }}
+          KOBALT_CI_FONT_SHA256: ${{ needs.native-fonts.outputs.sha256 }}
           TARGET: ${{ matrix.target }}
           KOBALT_READER_UPDATE_URL: ${{ vars.KOBALT_READER_UPDATE_URL }}
           KOBALT_UPDATE_API_URL: ${{ vars.KOBALT_UPDATE_API_URL }}
@@ -244,13 +244,6 @@ jobs:
             *) bash tools/ci/build.sh "$TARGET" --runtime ;;
           esac
           CCACHE_DIR="$PWD/build/compiler-cache" build/ci-bin/ccache --show-stats
-      # One writer for the table shared by all device jobs.
-      - name: Save shared font table
-        if: matrix.target == 'qt5' && steps.fonts.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: build/font-metadata/bundled_font_data.inc
-          key: ${{ steps.fonts.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v7
         if: startsWith(matrix.target, 'qt')
         with:
@@ -268,7 +261,7 @@ jobs:
           retention-days: 1
 
   build-kindle:
-    needs: validation
+    needs: [validation, native-fonts]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -278,7 +271,7 @@ jobs:
     steps: *reader-steps
 
   build-pocketbook:
-    needs: validation
+    needs: [validation, native-fonts]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -324,7 +317,7 @@ jobs:
     steps: *universal-steps
 
   build-android:
-    needs: validation
+    needs: [validation, native-fonts]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -339,7 +332,7 @@ jobs:
         with:
           path: build/dependency-cache
           key: deps-v3-${{ runner.os }}-${{ runner.arch }}-android-${{ hashFiles('cmake/dependencies.cmake', 'cmake/sdk-image.sh', 'dependencies/**', 'CMakePresets.json') }}
-      - *restore-font-table
+      - *download-font-table
       - name: Cache Gradle packages
         uses: actions/cache@v5
         with:
@@ -355,7 +348,7 @@ jobs:
         id: unsigned
         env:
           KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
-          KOBALT_CI_FONT_CACHE_HIT: ${{ steps.fonts.outputs.cache-hit }}
+          KOBALT_CI_FONT_SHA256: ${{ needs.native-fonts.outputs.sha256 }}
           KOBALT_ANDROID_UPDATE_API_URL: ${{ vars.KOBALT_ANDROID_UPDATE_API_URL }}
         run: |
           export QT_ANDROID_ARMV7_PATH="$RUNNER_TEMP/qt-armv7"

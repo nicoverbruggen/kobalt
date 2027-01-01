@@ -142,7 +142,7 @@ public:
             });
         }
         auto *controls = new QHBoxLayout;
-        status = new QLabel("Ready. Kobo builds use the native SDK or prepared container images.");
+        status = new QLabel("Ready. Kobo builds use the native SDK by default.");
         status->setWordWrap(true);
         stop = new QPushButton("Stop");
         stop->setEnabled(false);

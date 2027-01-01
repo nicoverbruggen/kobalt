@@ -1,6 +1,5 @@
-# Checks the sources that the Kobo builds compile with the Mac's clang in
-# syntax-only mode, against the headers of the prepared Kobo SDK images. See
-# doc/building.md#kobo-syntax-check.
+# Check Kobo sources with the installed native SDK. The legacy path uses
+# host Clang with cached image headers. See doc/building.md#kobo-syntax-check.
 #
 #   cmake [-DSDK=qt5|qt6|all] [-DEVAL=ON] -P cmake/kobo/syntax.cmake [file...]
 #
@@ -25,7 +24,7 @@
 # lane that compiles them. A header argument checks the whole selected lanes,
 # because the depfiles decide which sources include it.
 #
-# The first run of a lane copies the SDK headers out of its prepared image into
+# With the legacy SDK, the first run copies headers out of its prepared image into
 # the shared dependency cache, at <cache>/sdk-headers/<sdk>-<key>/. The key is
 # a hash of the pinned image digest in cmake/sdk-image.sh and the copy
 # recipe below, so all worktrees share one copy per image, and later runs need
@@ -270,10 +269,34 @@ if(NOT targets)
     return()
 endif()
 
+# Use the same compiler, sysroot and compatibility fixes as the package.
+# Retain the host Clang path for machines with just the shared header cache.
+execute_process(COMMAND bash -c [=[
+    root=$1
+    source "$root/cmake/kobuild.sh"
+    if use_kobuild kobo && kobuild_ready; then
+        cd "${KOBUILD_HOME:-$root/build/reader-sdk}/current" && pwd -P
+    fi
+]=] bash "${root}" OUTPUT_VARIABLE native OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+if(native)
+    message(STATUS "Kobo syntax checks with native kobuild: ${native}")
+    set(ENV{KOBUILD_ARM_SDK} "${native}/host")
+    set(qt5_driver "${native}/qt5/bin/kobo-")
+    set(qt6_driver "${native}/qt6/bin/")
+elseif("$ENV{KOBALT_BUILD_BACKEND}" STREQUAL "native")
+    message(FATAL_ERROR "Run bash platforms/prepare-dependencies.sh --native for this host.")
+else()
+    message(STATUS "Kobo syntax checks with host Clang and legacy SDK headers")
+endif()
+
 # Find the SDK header entries of both SDKs. Ninja needs the paths of every
 # lane, also of lanes that this run does not check.
 kobalt_dependency_cache_root("${root}" "$ENV{KOBALT_DEPENDENCY_CACHE}" cache)
 foreach(sdk qt5 qt6)
+    if(native)
+        set(${sdk}_sdk "${native}/${sdk}")
+        continue()
+    endif()
     execute_process(COMMAND sh "${root}/cmake/sdk-image.sh" ${sdk}
         RESULT_VARIABLE status OUTPUT_VARIABLE image OUTPUT_STRIP_TRAILING_WHITESPACE)
     if(NOT status EQUAL 0 OR NOT image MATCHES "@sha256:[0-9a-f]+$")
@@ -296,7 +319,9 @@ endif()
 # The retired Qt5-only check kept its own copy of the headers here.
 file(REMOVE_RECURSE "${root}/build/qt5-syntax")
 foreach(sdk IN LISTS sdks)
-    prepare_sdk("${sdk}" "${${sdk}_image}" "${${sdk}_sdk}")
+    if(NOT native)
+        prepare_sdk("${sdk}" "${${sdk}_image}" "${${sdk}_sdk}")
+    endif()
 endforeach()
 
 # Find the configured desktop build for generated and dependency headers.
@@ -365,13 +390,12 @@ endforeach()
 # Flags of the Kobo builds: those of the compiler wrappers of the images (made
 # by kobuild), which this script repeats, and those of
 # cmake/kobo/sources.cmake.
-find_program(clang clang++ REQUIRED)
-execute_process(COMMAND "${clang}" -print-resource-dir
-    RESULT_VARIABLE status OUTPUT_VARIABLE resources OUTPUT_STRIP_TRAILING_WHITESPACE)
-if(NOT status EQUAL 0)
-    message(FATAL_ERROR "Cannot run ${clang}")
+if(NOT native)
+    find_program(clang clang++ REQUIRED)
+    execute_process(COMMAND "${clang}" -print-resource-dir
+        OUTPUT_VARIABLE resources OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+    set(target -target armv7a-unknown-linux-gnueabihf -mfloat-abi=hard -mfpu=neon -fPIC -fsyntax-only -nostdinc -DNDEBUG)
 endif()
-set(target -target armv7a-unknown-linux-gnueabihf -mfloat-abi=hard -mfpu=neon -fPIC -fsyntax-only -nostdinc -DNDEBUG)
 # GCC's -Werror set, without the clang warnings that GCC 11 does not report,
 # and with the GCC -Wextra warnings that clang leaves out of -Wextra.
 set(warnings ${kobo_warning_options} -Wno-unused-private-field -Wno-c++20-extensions
@@ -438,7 +462,13 @@ foreach(lane qt5 qt6 qt5-eval qt6-eval)
         list(TRANSFORM kobo_eval_definitions PREPEND "-D" OUTPUT_VARIABLE eval_defines)
         list(APPEND lane_defines ${eval_defines})
     endif()
-    set(lane_target ${target} ${${sdk}_target})
+    if(native)
+        set(lane_target -O2 -fPIC -fsyntax-only -DNDEBUG)
+        set(${sdk}_cxx_library -std=gnu++17)
+        set(${sdk}_system_includes "")
+    else()
+        set(lane_target ${target} ${${sdk}_target})
+    endif()
     set(lane_qt ${${sdk}_qt_includes})
     file(MAKE_DIRECTORY "${work}/${lane}")
     write_response_file("${work}/${lane}/cxx.rsp" ${lane_target} ${warnings} ${kobo_code_options} ${lane_defines} ${kobalt_includes} ${lane_qt} ${${sdk}_cxx_library} ${${sdk}_system_includes})
@@ -474,12 +504,20 @@ write_response_file("${work}/validation-test.rsp" ${shared_definitions})
 # dependencies of the others.
 set(ninja "ninja_required_version = 1.10\n")
 foreach(lane qt5 qt6 qt5-eval qt6-eval)
+    string(REGEX REPLACE "-eval$" "" sdk "${lane}")
     set(lane_stamps "")
     foreach(kind cxx c test)
         ninja_path(response "${work}/${lane}/${kind}.rsp")
         set(language "")
         if(kind STREQUAL "c")
             set(language "-x c")
+        endif()
+        if(native)
+            if(kind STREQUAL "c")
+                set(clang "${${sdk}_driver}cc")
+            else()
+                set(clang "${${sdk}_driver}c++")
+            endif()
         endif()
         string(APPEND ninja "rule ${lane}_${kind}\n"
             "  command = \"${clang}\" ${language} @${response} $defines -MD -MF $out.d -MT $out $in && \"${CMAKE_COMMAND}\" -E touch $out\n"

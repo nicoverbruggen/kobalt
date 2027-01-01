@@ -8,13 +8,13 @@ mkdir -p build
 scratch=$(mktemp -d "$root/build/release-check.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 bash tools/git/test.sh
-# The SDK is opt-in. Preparing e-readers alone must not switch Android or CI.
+# The compiler is a policy choice, independent of the installed SDK and runner.
 (
     source cmake/kobuild.sh
     unset CONTAINER_ENGINE KOBALT_BUILD_BACKEND KOBALT_UPDATE_TEST_SERVER KOBALT_ANDROID_IMAGE KOBUILD_HOME KOBALT_FONT_TABLE
     root=$scratch/setup
     mkdir -p "$root/build/kobuild"
-    if use_kobuild kobo; then exit 1; fi
+    use_kobuild kobo
     KOBALT_BUILD_BACKEND=native use_kobuild kobo
     # An SDK is ready only if both its version and its commit match the pins.
     mkdir -p "$root/cmake" "$root/build/reader-sdk/current/host" "$root/build/kobuild/font-metadata"
@@ -37,22 +37,12 @@ bash tools/git/test.sh
     echo 1.0.0-rc.2 > "$root/build/reader-sdk/current/version"
     echo 'set(commit PENDING)' > "$root/cmake/install-kobuild.cmake"
     if kobuild_ready; then exit 1; fi
-    kobuild_ready() { return 0; }
-    export ANDROID_HOME="$scratch/android" QT_HOST_PATH="$scratch/qt" JAVA_HOME="$scratch/jdk"
-    export QT_ANDROID_ARM64_PATH="$scratch/android-qt"
-    use_kobuild kobo
-    if use_kobuild android || KOBALT_BUILD_BACKEND=container use_kobuild kobo ||
-        CONTAINER_ENGINE=podman use_kobuild kobo ||
-        KOBALT_UPDATE_TEST_SERVER=ON use_kobuild kobo; then exit 1; fi
-    CI=true use_kobuild kobo
-    mkdir -p "$JAVA_HOME/bin" "$QT_HOST_PATH/bin" "$QT_ANDROID_ARM64_PATH" \
-        "$ANDROID_HOME"/{platforms/android-36,ndk/27.2.12479018,build-tools/36.0.0}
-    touch "$ANDROID_HOME/platforms/android-36/android.jar"
-    for tool in "$JAVA_HOME/bin/java" "$QT_HOST_PATH/bin/androiddeployqt" "$ANDROID_HOME/build-tools/36.0.0/apksigner"; do
-        touch "$tool"
-        chmod +x "$tool"
+    for family in kobo android kindle pocketbook; do
+        CONTAINER_ENGINE=podman use_kobuild "$family"
+        if KOBALT_BUILD_BACKEND=container use_kobuild "$family"; then exit 1; fi
     done
-    use_kobuild android
+    KOBALT_UPDATE_TEST_SERVER=ON use_kobuild kobo
+    CI=true use_kobuild kobo
     if KOBALT_ANDROID_IMAGE=test use_kobuild android; then exit 1; fi
     # Reject an altered host archive before unpacking or installing it.
     cp cmake/install-kobuild.cmake "$root/cmake/"
@@ -118,9 +108,10 @@ for version in v1.0-nightly v1.0-nightly.12 v1.0-interim.3; do
     [[ $(GITHUB_REF=refs/tags/$version bash tools/ci/diagnostics.sh "$version") == ON ]]
 done
 # Exercise the real CI wrapper with fixture SDK/package builders.
+export KOBALT_BUILD_BACKEND=container
 mkdir -p "$scratch/ci/tools/ci" "$scratch/ci/cmake/kobo" "$scratch/ci-bin"
 cp tools/ci/{build,diagnostics}.sh "$scratch/ci/tools/ci/"
-cp cmake/{source-info.cmake,kobuild.sh} "$scratch/ci/cmake/"
+cp cmake/{source-info.cmake,kobuild.sh,host-fonts.cmake} "$scratch/ci/cmake/"
 echo '{"buildNumber":42001}' > "$scratch/ci/source-info.json"
 printf '#!/bin/bash\nprintf "%%s\\n" "$KOBALT_RELEASE_VERSION"\n' > "$scratch/ci/tools/ci/version.sh"
 printf '#!/bin/bash\necho "fixture-$1"\n' > "$scratch/ci/cmake/sdk-image.sh"
@@ -142,7 +133,7 @@ for target in qt5 qt6; do
     for channel in release interim; do
         if [[ $channel == release ]]; then ref=refs/tags/v1.0-beta.6; expected=OFF
         else ref=refs/heads/develop; expected=ON; fi
-        KOBALT_DOCKER_CPUS=2 JOBS=3 GITHUB_REF=$ref KOBALT_RELEASE_VERSION=v1.0-beta.6 PATH="$scratch/ci-bin:$PATH" \
+        KOBALT_BUILD_BACKEND=container KOBALT_DOCKER_CPUS=2 JOBS=3 GITHUB_REF=$ref KOBALT_RELEASE_VERSION=v1.0-beta.6 PATH="$scratch/ci-bin:$PATH" \
             bash "$scratch/ci/tools/ci/build.sh" "$target"
         [[ $(cat "$scratch/ci/build/release/Kobalt-$target.zip") == "$expected" ]]
         jq -e '.buildNumber == 42001' "$scratch/ci/build/release/build-$target.json" >/dev/null
@@ -171,6 +162,13 @@ SH
 done
 jq -e '.armhfSdk == "fixture-pocketbook-armhf" and .sdk == "fixture-pocketbook"' "$scratch/ci/build/release/build-pocketbook.json" >/dev/null
 (cd "$scratch/ci/build/release" && shasum -a 256 -c Kobalt-kindle-universal.zip.sha256)
+# RC2's temporary diagnostic name is for reading the release, never writing.
+ln -s Kobalt-nickel-qt5.zip "$scratch/Kobalt-nickel-qt5-diagnostic.zip"
+if (cd "$scratch" && KOBALT_NATIVE_KOBO_DIAGNOSTICS=OFF cmake -DOUTPUT="$scratch/Kobalt-nickel-qt5-diagnostic.zip" \
+    -P "$root/cmake/kobo/package.cmake") > "$scratch/alias.log" 2>&1; then
+    echo 'Accepted a diagnostic write through the release alias' >&2; exit 1
+fi
+grep -q 'Cannot write a native release through a ZIP alias' "$scratch/alias.log"
 # The ABI jobs transfer the install tree and compiled build identity. Exercise
 # both sides through the public wrapper, including a stale runtime rejection.
 (
@@ -215,23 +213,46 @@ CMAKE
     # Exercise the native CI matrix without downloading the real host archive.
     export KOBALT_BUILD_BACKEND=native KOBALT_FONT_TABLE="$PWD/table" KOBUILD_HOME="$PWD/sdk"
     mkdir -p sdk
-    touch table
+    echo fonts > table
     cp "$scratch/ci-bin/docker" "$scratch/ci-bin/qemu-arm"
     echo 'load_build_config() { export FIXTURE_OTA="$*"; }' > cmake/build-container.sh
     echo 'execute_process(COMMAND "${CMAKE_COMMAND}" -E echo registered)' > cmake/load-lock.cmake
     echo 'execute_process(COMMAND "${CMAKE_COMMAND}" -E echo native-sdk)' > cmake/install-kobuild.cmake
     cat > sdk/kobuild <<'SH'
 set -eu
+if [[ $1 == prepare ]]; then
+    mkdir -p "$KOBUILD_BUILD_ROOT/font-metadata"
+    echo prepared > "$KOBUILD_BUILD_ROOT/font-metadata/bundled_font_data.inc"
+    exit 0
+fi
+[[ -s $KOBALT_FONT_TABLE ]]
 if [[ $2 == qt* ]]; then
     [[ $FIXTURE_OTA == "$PWD KOBALT_UPDATE_API_URL ON" ]]
     [[ $CMAKE_C_COMPILER_LAUNCHER == "$PWD/build/ci-bin/ccache" && $CMAKE_CXX_COMPILER_LAUNCHER == "$CMAKE_C_COMPILER_LAUNCHER" ]]
+    mode=$KOBALT_NATIVE_KOBO_DIAGNOSTICS
     if [[ $1 == test ]]; then
         [[ ${FAIL_ADAPTER:-0} == 0 ]] || exit 17
         mkdir -p "$KOBUILD_BUILD_ROOT/tests/$2"
-        touch "$KOBUILD_BUILD_ROOT/tests/$2/tested"
+        echo "$mode" > "$KOBUILD_BUILD_ROOT/tests/$2/tested"
     else
-        [[ $1 == build && -f $KOBUILD_BUILD_ROOT/$2/tested ]]
-        echo tested > "$KOBUILD_BUILD_ROOT/$2/Kobalt-nickel-$2-diagnostic.zip"
+        cd "$KOBUILD_BUILD_ROOT/$2"
+        [[ $1 == build && $(cat tested) == "$mode" ]]
+        rm tested
+        diagnostic="Kobalt-nickel-$2-diagnostic.zip"
+        archive=$diagnostic
+        if [[ $mode == OFF ]]; then
+            archive="Kobalt-nickel-$2.zip"
+            [[ $(readlink "$diagnostic") == "$archive" ]]
+        fi
+        if [[ ${WRONG_OUTPUT:-0} == 1 ]]; then
+            rm "$diagnostic"
+            echo wrong > "$diagnostic"
+            exit 0
+        fi
+        echo "$2 $mode" > "$archive"
+        # Both RC2 package inspectors open this name, even for releases.
+        [[ $(cat "$diagnostic") == "$2 $mode" ]]
+        [[ ${FAIL_INSPECTION:-0} == 0 ]] || exit 18
     fi
     exit 0
 fi
@@ -253,21 +274,54 @@ SH
     fi
     export KOBALT_PLATFORM_CCACHE=1
     for target in qt5 qt6; do
-        GITHUB_REF=refs/heads/develop bash tools/ci/build.sh "$target"
-        [[ $(cat "build/release/Kobalt-$target.zip") == tested ]]
-        jq -e '.sdk == "native-sdk"' "build/release/build-$target.json" >/dev/null
+        for ref in heads/develop heads/main tags/v1.0-nightly.1 tags/v1.0-interim.2 tags/v1.0-beta.6 tags/v1.0-RC.1 tags/v1.0; do
+            version=${ref#tags/}
+            case $ref in
+                heads/*) expected=ON; version=v1.0-beta.6 ;;
+                *-nightly.*|*-interim.*) expected=ON ;;
+                *) expected=OFF ;;
+            esac
+            GITHUB_REF=refs/$ref KOBALT_RELEASE_VERSION=$version bash tools/ci/build.sh "$target"
+            zip="build/release/Kobalt-$target.zip"
+            [[ $(cat "$zip") == "$target $expected" ]]
+            jq -e --arg sha "$(shasum -a 256 "$zip" | awk '{print $1}')" --arg target "$target" --arg version "$version" \
+                '.sdk == "native-sdk" and .target == $target and .version == $version and .buildNumber == 42001 and .sha256 == $sha' \
+                "build/release/build-$target.json" >/dev/null
+        done
+        release="build/kobuild/release/tests/$target"
+        [[ ! -L $release/Kobalt-nickel-$target-diagnostic.zip ]]
+        # The previous successful release left a valid ZIP in the same tree.
+        if WRONG_OUTPUT=1 GITHUB_REF=refs/tags/v1.0-beta.6 bash tools/ci/build.sh "$target"; then
+            echo 'Accepted a stale release ZIP after a diagnostic-only build' >&2; exit 1
+        fi
+        if FAIL_INSPECTION=1 GITHUB_REF=refs/tags/v1.0-beta.6 bash tools/ci/build.sh "$target"; then
+            echo 'A failed SDK inspection did not block packaging' >&2; exit 1
+        else
+            [[ $? == 18 ]]
+        fi
+        [[ ! -L $release/Kobalt-nickel-$target-diagnostic.zip ]]
     done
-    # A restored table skips the Linux SDK pull and the font generator.
+    # A direct build without a table uses the native generator. Workflow
+    # consumers must reject missing or changed output from the Linux job.
+    env -u KOBALT_FONT_TABLE GITHUB_REF=refs/heads/develop bash tools/ci/build.sh qt5
+    [[ $(<build/kobuild/font-metadata/bundled_font_data.inc) == prepared ]]
     mkdir -p build/font-metadata
-    echo cached > build/font-metadata/bundled_font_data.inc
-    env -u KOBALT_FONT_TABLE CI=true KOBALT_CI_FONT_CACHE_HIT=true GITHUB_REF=refs/heads/develop \
-        bash tools/ci/build.sh qt5 > "$scratch/restore-fonts.log"
-    grep -Fxq 'Using cached font table' "$scratch/restore-fonts.log"
+    table=build/font-metadata/bundled_font_data.inc
+    for value in '' changed fonts; do
+        printf '%s' "$value" > "$table"
+        if env -u KOBALT_FONT_TABLE KOBALT_CI_FONT_SHA256="$(printf fonts | shasum -a 256 | awk '{print $1}')" \
+            GITHUB_REF=refs/heads/develop bash tools/ci/build.sh qt5; then
+            [[ $value == fonts ]]
+        else
+            [[ $value != fonts ]]
+        fi
+    done
     if FAIL_ADAPTER=1 GITHUB_REF=refs/heads/develop bash tools/ci/build.sh qt5; then
         echo 'A failed adapter test did not block packaging' >&2; exit 1
     fi
-    GITHUB_REF=refs/tags/v1.0-beta.6 bash tools/ci/build.sh qt5
-    jq -e '.sdk == "fixture-qt5"' build/release/build-qt5.json >/dev/null
+    if FAIL_ADAPTER=1 GITHUB_REF=refs/tags/v1.0-beta.6 bash tools/ci/build.sh qt6; then
+        echo 'A failed release adapter test did not block packaging' >&2; exit 1
+    fi
 )
 env -u JOBS -u KOBALT_DOCKER_CPUS GITHUB_REF=refs/heads/develop KOBALT_RELEASE_VERSION=v1.0-beta.6 PATH="$scratch/ci-bin:$PATH" \
     bash "$scratch/ci/tools/ci/build.sh" qt6
@@ -451,18 +505,43 @@ grep -Fx 'https://kobo.example.org/ota' "$scratch/export-engine.log" > /dev/null
 grep -Fx 'v9.8.7-beta.6' "$scratch/export-engine.log" > /dev/null
 grep -F 'fffffff OFF' "$scratch/export-engine.log" > /dev/null
 
-# A missing or empty cache entry must still generate the table on device builds.
-mkdir -p "$exported/build/font-metadata"
-for state in empty restored; do
-    table="$exported/build/font-metadata/bundled_font_data.inc"
-    : > "$table"
-    if [[ $state == restored ]]; then echo cached > "$table"; fi
-    env -u KOBALT_RELEASE_VERSION CI=true KOBALT_CI_FONT_CACHE_HIT=true CONTAINER_ENGINE="$scratch/container-engine" \
-        KOBALT_TEST_ENGINE_LOG="$scratch/$state.log" bash "$exported/cmake/android/build.sh"
-    grep -Fq 'cmake --preset android' "$scratch/$state.log"
-done
-grep -Fq -- '--target kobalt-font-metadata' "$scratch/empty.log"
+# The verified workflow table must also reach the Android container.
+table="$exported/build/font-metadata/bundled_font_data.inc"
+mkdir -p "$(dirname "$table")"
+echo fonts > "$table"
+env -u KOBALT_RELEASE_VERSION KOBALT_FONT_TABLE="$table" KOBALT_CI_FONT_SHA256="$(shasum -a 256 "$table" | awk '{print $1}')" \
+    CONTAINER_ENGINE="$scratch/container-engine" KOBALT_TEST_ENGINE_LOG="$scratch/restored.log" bash "$exported/cmake/android/build.sh"
+grep -Fq 'cmake --preset android' "$scratch/restored.log"
 if grep -Fq -- '--target kobalt-font-metadata' "$scratch/restored.log"; then exit 1; fi
+
+# The launcher must use the native test compiler for both diagnostic modes,
+# even with a container engine configured. Only the runner may call it.
+(
+    cd "$exported"
+    unset KOBALT_BUILD_BACKEND
+    export KOBUILD_HOME="$PWD/sdk" KOBALT_FONT_TABLE="$table" CONTAINER_ENGINE=false
+    mkdir -p sdk/current/host
+    echo 'set(commit abc123)' > cmake/install-kobuild.cmake
+    echo abc123 > sdk/current/commit
+    echo 1.0.0-rc.2 > sdk/current/version
+    echo "$(uname -s)-$(uname -m)" > sdk/current/host/platform
+    cat > sdk/kobuild <<'SH'
+set -eu
+[[ $1 == test && $2 == "$TARGET" && $KOBALT_NATIVE_KOBO_DIAGNOSTICS == "$MODE" ]]
+[[ $KOBALT_NATIVE_UPDATE_TEST_SERVER == ON && $KOBUILD_BUILD_ROOT == "$OUTPUT" ]]
+exit "${EXIT_STATUS:-0}"
+SH
+    for target in qt5 qt6; do
+        for mode in OFF ON; do
+            output="$PWD/build/kobuild"
+            if [[ $mode == OFF ]]; then output+=/release; fi
+            TARGET=$target MODE=$mode OUTPUT=$output KOBALT_VERBOSE_DIAGNOSTICS=$mode KOBALT_UPDATE_TEST_SERVER=ON \
+                bash cmake/kobo/build.sh "$target" --check
+        done
+    done
+    if TARGET=qt5 MODE=ON OUTPUT="$PWD/build/kobuild" KOBALT_VERBOSE_DIAGNOSTICS=ON KOBALT_UPDATE_TEST_SERVER=ON \
+        EXIT_STATUS=17 bash cmake/kobo/build.sh qt5 --check; then exit 1; else [[ $? == 17 ]]; fi
+)
 
 # Local configuration is mandatory even when the URL is already exported.
 if env -u GITHUB_ACTIONS -u KOBALT_CONTAINER_BUILD_ORIGIN KOBALT_UPDATE_API_URL=https://kobo.example.org/ota \
@@ -552,7 +631,7 @@ echo 'PASS: public OTA build configuration'
 
 # Direct builds enable diagnostics; an explicit release choice must survive
 # container launch, and diagnostic targets must stay verbose in either mode.
-export KOBALT_UPDATE_API_URL=https://kobo.example.org/ota
+export KOBALT_UPDATE_API_URL=https://kobo.example.org/ota JOBS=2
 for target in qt5 qt6; do
     for mode in default ON OFF; do
         log="$scratch/diagnostics-$target-$mode.log"

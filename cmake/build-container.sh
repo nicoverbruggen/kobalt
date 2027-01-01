@@ -44,9 +44,18 @@ own_build_container() {
 # A device SDK cannot run its ARM binaries on the builder. Share a native
 # Blaze build across device targets, including parallel builds of both ABIs.
 prepare_font_metadata() (
-    if [[ ${CI:-} == true && ${KOBALT_CI_FONT_CACHE_HIT:-} == true &&
-          -s $root/build/font-metadata/bundled_font_data.inc ]]; then
+    if [[ -n ${KOBALT_CI_FONT_SHA256:-} && ${KOBALT_FONT_TABLE:-} == "$root/build/font-metadata/bundled_font_data.inc" ]]; then
         return 0
+    fi
+    # The release APK still needs the Android image. Use the host generator
+    # when the native SDK is prepared, even for this cross-build.
+    if [[ ${KOBALT_ANDROID_RELEASE:-0} == 1 && ${KOBALT_BUILD_BACKEND:-} != container ]] && kobuild_ready; then
+        cd "$root"
+        kobuild_environment
+        prepare_kobuild_fonts
+        mkdir -p build/font-metadata
+        cmake -E copy_if_different "$KOBUILD_BUILD_ROOT/font-metadata/bundled_font_data.inc" build/font-metadata/
+        return
     fi
     local image sdk_id
     image=${KOBALT_LINUX_IMAGE:-$(sh "$root/cmake/sdk-image.sh" linux)}

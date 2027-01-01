@@ -37,18 +37,19 @@ fi
 cores=${KOBALT_VALIDATE_CPUS:-$(sysctl -n hw.ncpu 2> /dev/null || getconf _NPROCESSORS_ONLN)}
 [[ "$cores" =~ ^[1-9][0-9]*$ ]] || { echo 'KOBALT_VALIDATE_CPUS must be a positive number' >&2; exit 2; }
 # The Mac suite alone runs 6 tests at a time. Below 10 cores there is no room
-# for the container lanes beside it, so the lanes take turns.
+# for the Linux and Kobo lanes beside it, so the lanes take turns.
 parallel=${KOBALT_VALIDATE_PARALLEL:-auto}
 case "$parallel" in
     auto) [[ $cores -ge 10 ]] && parallel=1 || parallel=0 ;;
     0|1) ;;
     *) echo 'KOBALT_VALIDATE_PARALLEL must be auto, 0 or 1' >&2; exit 2 ;;
 esac
-# Each container lane gets about a quarter of the cores, at least two, and no
-# more than the container engine has. An explicit JOBS or KOBALT_DOCKER_CPUS wins.
+# Split the cores with the Mac suite. Only query the engine for container builds.
 share=$((cores / 4 > 2 ? cores / 4 : 2))
-engine_cpus=$("${CONTAINER_ENGINE:-docker}" info --format '{{.NCPU}}' 2> /dev/null || true)
-[[ ! "$engine_cpus" =~ ^[1-9][0-9]*$ || "$engine_cpus" -ge "$share" ]] || share=$engine_cpus
+if [[ " ${lanes[*]} " == *" linux"* || ${KOBALT_BUILD_BACKEND:-} == container ]]; then
+    engine_cpus=$("${CONTAINER_ENGINE:-docker}" info --format '{{.NCPU}}' 2> /dev/null || true)
+    [[ ! "$engine_cpus" =~ ^[1-9][0-9]*$ || "$engine_cpus" -ge "$share" ]] || share=$engine_cpus
+fi
 
 logs="$root/build/validate"
 mkdir -p "$logs"
@@ -100,7 +101,7 @@ run_lane() {
     return $status
 }
 
-echo "Validating ${lanes[*]} on $cores cores, $([[ $parallel == 1 ]] && echo "in parallel, $share CPUs per container lane" || echo "one lane at a time")"
+echo "Validating ${lanes[*]} on $cores cores, $([[ $parallel == 1 ]] && echo "in parallel, $share jobs per Linux or Kobo lane" || echo "one lane at a time")"
 # Each lane runs in its own process group, so that stopping the run stops
 # every lane, and build.sh removes its containers.
 set -m

@@ -53,12 +53,21 @@ if [[ $# == 0 ]]; then
     exit 0
 fi
 if [[ $# == 2 && $1 == --runtime ]]; then
-    [[ -f "$root/build/$target/sdk-platforms/libqoffscreen.so" ]] ||
-        fail 'prepare the offscreen plugins with KOBALT_BUILD_BACKEND=container bash cmake/kindle/build.sh first'
+    # The native SDK omits this test plugin. Read it from the pinned SDK
+    # image without compiling a second copy of the reader.
+    plugins=$root/build/$target/sdk-platforms
+    if [[ ! -s $plugins/libqoffscreen.so ]]; then
+        plugins=$2/$target
+        mkdir -p "$plugins"
+        sdk=$(sh "$root/cmake/sdk-image.sh" "$target")
+        docker run --rm --pull=never --network=none --platform linux/amd64 --entrypoint cat \
+            "$sdk" /sdk/qt/plugins/platforms/libqoffscreen.so > "$plugins/libqoffscreen.so"
+    fi
+    mkdir -p "$root/build/$target"
     image=$(bash "$root/cmake/kindle/sdk/prepare-runtime-image.sh")
     exec docker run --rm --pull=never --init \
         --label kobalt.purpose=kindle-userspace-check \
-        -v "$2:/archive:ro" -v "$root:/work" -e KOBALT_KINDLE_TARGET="$target" -v "$root/build/$target-sdk:/fixture" \
+        -v "$2:/archive:ro" -v "$plugins:/platforms:ro" -v "$root:/work" -e KOBALT_KINDLE_TARGET="$target" -v "$root/build/$target-sdk:/fixture" \
         --workdir /work "$image" bash /work/cmake/kindle/verify-package.sh --inside
 fi
 [[ $# == 1 && "$1" == --inside && "$root" == /work ]] || {
@@ -131,7 +140,7 @@ bash /work/cmake/kindle/power-bridge-test.sh /work/build/$target/test-tmp
 
 # The SDK offscreen plugin uses the same FreeType database as the device QPA.
 # qemu-user executes ARM userspace; it does not emulate a Kindle kernel or EPDC.
-[[ -f /work/build/$target/sdk-platforms/libqoffscreen.so ]] || fail 'matching SDK offscreen plugin missing; rebuild the application'
+[[ -s /platforms/libqoffscreen.so ]] || fail 'matching SDK offscreen plugin missing'
 mkdir -p "$profile/tmp" "$profile/runtime"
 chmod 700 "$profile/runtime"
 log=/work/build/$target/arm-smoke.log
@@ -140,7 +149,7 @@ ulimit -c 0
 timeout --signal=TERM --kill-after=10s 180s qemu-arm -cpu "$cpu" -L "$sysroot" \
     -E "LD_LIBRARY_PATH=$app/lib" \
     -E QT_QPA_PLATFORM=offscreen \
-    -E QT_QPA_PLATFORM_PLUGIN_PATH=/work/build/$target/sdk-platforms \
+    -E QT_QPA_PLATFORM_PLUGIN_PATH=/platforms \
     -E "QT_PLUGIN_PATH=$app/plugins" \
     -E "QT_QPA_FONTDIR=$bundle/assets/fonts" \
     -E "TMPDIR=$profile/tmp" \

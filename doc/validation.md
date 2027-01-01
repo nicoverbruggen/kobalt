@@ -130,17 +130,17 @@ Verify touch, panel refresh, sleep and wake, and return to the stock interface o
 
 ## Parallel validation
 
-On a Mac, `bash tools/ci/validate.sh` runs `mac`, `linux-extra` and `kobo`. The `mac` lane records the full native suite. The `linux-extra` lane builds the Linux tests in the pinned image and runs the host, storage, engine and timing checks selected in `tests/areas.cmake`. The `kobo` lane checks both Kobo SDKs. To skip the SDKs, use `bash tools/ci/validate.sh mac linux-extra`.
+On a Mac, `bash tools/ci/validate.sh` runs `mac`, `linux-extra` and `kobo`. The `mac` lane records the full native suite. The `linux-extra` lane builds the Linux tests in the pinned image and runs the host, storage, engine and timing checks selected in `tests/areas.cmake`. The `kobo` lane builds with the [native SDK](building.md#native-sdk) by default and runs both sets of ARM tests with QEMU. A container can provide QEMU without compiling the reader. To skip the SDKs, use `bash tools/ci/validate.sh mac linux-extra`.
 
 The paired run enables all data variants on both systems. It compares the full CTest inventories in `build/validate/` after both lanes pass. Test names, commands, arguments and properties must match after accounting for the build and tool paths. Linux must also run `platform.screensaver-loader`, `platform.pocketbook-instance-lock` and `lifecycle.usbStorageLifetime`. These tests use Linux system calls. If a registration differs, check both inventories. A shared registration can still exercise different code on each system. Include tests of platform-specific paths in the Linux selection.
 
 Use `bash tools/ci/validate.sh mac linux` for both full suites, or `bash tools/ci/validate.sh linux` for Linux alone. Linux hosts default to `linux` and `kobo`. CI keeps its full Linux suite and sharding. Each lane writes its log to `build/validate/<lane>.log`. The run fails if a lane or the comparison fails.
 
-- With 10 or more cores, the lanes run at the same time. Each container lane gets about a quarter of the cores, at least two and no more than the container engine has. The `kobo` lane passes its share as `JOBS` and `KOBALT_DOCKER_CPUS`. The `linux` lane passes it as `JOBS` only, which limits its compile and test jobs but not its container. The `mac` lane keeps the settings of its presets.
+- With 10 or more cores, the lanes run at the same time. The Linux and Kobo lanes each get about a quarter of the cores, at least two and no more than the container engine has. The `kobo` lane passes its share as `JOBS` and `KOBALT_DOCKER_CPUS`. The `linux` lane passes it as `JOBS` only, which limits its compile and test jobs but not its container. The `mac` lane keeps the settings of its presets.
 - With fewer cores, the lanes run one after another with their usual settings.
-- `KOBALT_VALIDATE_PARALLEL=0` or `1` forces the choice. `KOBALT_VALIDATE_CPUS` sets the core count. An explicit `JOBS` or `KOBALT_DOCKER_CPUS` applies to the container lanes.
+- `KOBALT_VALIDATE_PARALLEL=0` or `1` forces the choice. `KOBALT_VALIDATE_CPUS` sets the core count. An explicit `JOBS` or `KOBALT_DOCKER_CPUS` applies to the Linux and Kobo lanes.
 - The run registers with the evaluation lock for its whole length ([Machine load](release-evaluation.md#machine-load)). Performance comparisons need an idle machine, so an evaluation waits for the run, and the run waits for an evaluation. The Kobo builds of the run do not register again.
-- Stopping the run, for example with Ctrl-C, stops every lane and removes their Kobo build containers.
+- Stopping the run, for example with Ctrl-C, stops every lane and cleans up its temporary containers.
 - In a worktree without a desktop build, the `mac` lane configures one first. It finds Qt through `CMAKE_PREFIX_PATH`.
 - It does not build packages or run device checks.
 

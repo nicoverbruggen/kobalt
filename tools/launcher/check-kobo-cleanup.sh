@@ -49,6 +49,7 @@ for quota in 0 0.00; do
         exit 1
     }
 done
+export KOBALT_BUILD_BACKEND=container
 # Cleanup is shared with SDK checks. A fixture engine must never record a package pass.
 for result in 0 17; do
     actual=0

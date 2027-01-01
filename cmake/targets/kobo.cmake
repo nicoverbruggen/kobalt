@@ -98,6 +98,9 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/embedded_resources.h" CONTENT
 # so do the Kobo adapter tests (KOBALT_BUILD_TESTS). NickelHook's loader stays
 # in the mod library only.
 set(kobo_targets kobalt-code kobalt-hooks kobalt)
+if(DEFINED ENV{KOBALT_NATIVE_UPDATE_TEST_SERVER})
+    set(KOBALT_UPDATE_TEST_SERVER "$ENV{KOBALT_NATIVE_UPDATE_TEST_SERVER}")
+endif()
 add_subdirectory("${kobo_directory}/update" update)
 add_library(kobalt-bootstrap MODULE "${kobo_directory}/update/bootstrap.cpp" "${CMAKE_CURRENT_BINARY_DIR}/nhplugin.h")
 set_target_properties(kobalt-bootstrap PROPERTIES OUTPUT_NAME kobalt)
@@ -474,5 +477,5 @@ if(KOBALT_BUILD_TESTS)
     set_tests_properties(pewter.core-loading PROPERTIES LABELS "pewter;kobo;qt${KOBALT_QT_MAJOR}"
         ENVIRONMENT "${test_environment}" TIMEOUT 60)
     list(APPEND tests kobalt-core-loading-tests kobalt-core-loading-core kobalt-core-loading-mod)
-    add_custom_target(kobo-tests DEPENDS ${tests})
+    add_custom_target(kobo-tests DEPENDS kobalt ${tests})
 endif()

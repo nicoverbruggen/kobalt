@@ -1,6 +1,11 @@
 if(OTA_REQUIRED AND NOT OTA_CONFIGURED)
     message(FATAL_ERROR "Set KOBALT_UPDATE_API_URL at configure time to package a public Kobo build")
 endif()
+# RC2 reads the release ZIP through a diagnostic alias. Never let a
+# misconfigured diagnostic build write its ZIP through that link.
+if("$ENV{KOBALT_NATIVE_KOBO_DIAGNOSTICS}" STREQUAL "OFF" AND IS_SYMLINK "${OUTPUT}")
+    message(FATAL_ERROR "Cannot write a native release through a ZIP alias: ${OUTPUT}")
+endif()
 set(stage "${CMAKE_CURRENT_BINARY_DIR}/package-stage")
 if(QT_MAJOR EQUAL 5)
     set(member "usr/local/Kobo/imageformats")

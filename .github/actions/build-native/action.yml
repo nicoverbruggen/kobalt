@@ -1,0 +1,59 @@
+name: Build the Linux test suite
+description: Compile the tests once and publish the shard plan, executables and build timings.
+outputs:
+  shards:
+    description: CTest shard indices
+    value: ${{ steps.plan.outputs.shards }}
+runs:
+  using: composite
+  steps:
+    - name: Cache compiled dependencies
+      uses: actions/cache@v5
+      with:
+        path: build/dependency-cache
+        key: deps-v3-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('cmake/dependencies.cmake', 'cmake/sdk-image.sh', 'dependencies/**', 'CMakePresets.json') }}
+    - name: Cache native compilation
+      uses: actions/cache@v5
+      with:
+        path: build/ccache
+        key: objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/sdk-image.sh') }}-${{ github.sha }}
+        restore-keys: objects-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/sdk-image.sh') }}-
+    - name: Build native tests
+      env:
+        KOBALT_COMPILER_CACHE: '1'
+      shell: bash
+      run: bash tools/ci/native-tests.sh build
+    - uses: actions/cache/restore@v5
+      with:
+        path: build/costs-1.txt
+        key: costs-v1-1-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: costs-v1-1-
+    - uses: actions/cache/restore@v5
+      with:
+        path: build/costs-2.txt
+        key: costs-v1-2-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: costs-v1-2-
+    - uses: actions/cache/restore@v5
+      with:
+        path: build/costs-3.txt
+        key: costs-v1-3-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: costs-v1-3-
+    - name: Balance test shards from previous CTest timings
+      id: plan
+      shell: bash
+      run: node tools/ci/native-shards.cjs
+    - name: Pack test executables and CTest configuration
+      shell: bash
+      run: bash tools/ci/pack-native.sh | zstd -T0 -3 -o build/native-tests.tar.zst
+    - uses: actions/upload-artifact@v7
+      with:
+        name: native-test-runtime
+        path: build/native-tests.tar.zst
+        compression-level: 0
+        retention-days: 1
+    - uses: actions/upload-artifact@v7
+      with:
+        name: native-build-timings
+        path: build/desktop-linux/.ninja_log
+        include-hidden-files: true
+        retention-days: 7

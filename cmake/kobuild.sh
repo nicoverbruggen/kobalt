@@ -24,18 +24,10 @@ use_kobuild() {
         auto|native) ;;
         *) echo 'KOBALT_BUILD_BACKEND must be auto, native or container' >&2; exit 2 ;;
     esac
-    if [[ $1 == kobo && ${KOBALT_UPDATE_TEST_SERVER:-OFF} != OFF ]]; then return 1; fi
+    # A missing SDK or a configured container engine must not change compilers.
     if [[ $mode == auto ]]; then
-        [[ -z ${CONTAINER_ENGINE:-} ]] && kobuild_ready || return 1
         case $1 in
-            android)
-                [[ -z ${KOBALT_ANDROID_IMAGE:-} ]] || return 1
-                local android=${ANDROID_HOME:-$HOME/Library/Android/sdk}
-                [[ -x ${JAVA_HOME:-$android/jdk/jdk-21.0.12.1+1/Contents/Home}/bin/java &&
-                   -x ${QT_HOST_PATH:-$HOME/Qt/6.11.3/macos}/bin/androiddeployqt &&
-                   -d ${QT_ANDROID_ARM64_PATH:-${KOBUILD_HOME:-$root/build/reader-sdk}/android/current} &&
-                   -f $android/platforms/android-36/android.jar && -d $android/ndk/27.2.12479018 &&
-                   -x $android/build-tools/36.0.0/apksigner ]] || return 1 ;;
+            android) [[ -z ${KOBALT_ANDROID_IMAGE:-} ]] || return 1 ;;
             kindle) [[ -z ${KOBALT_KINDLE_SDK_IMAGE:-}${KOBALT_KINDLE_SOFTFP_SDK_IMAGE:-} ]] || return 1 ;;
             pocketbook) [[ -z ${KOBALT_POCKETBOOK_SDK_IMAGE:-}${KOBALT_POCKETBOOK_ARMHF_SDK_IMAGE:-} ]] || return 1 ;;
         esac
@@ -49,14 +41,10 @@ kobuild_ready() {
     commit=$(sed -n 's/^set(commit \([0-9a-f]*\))$/\1/p' "$root/cmake/install-kobuild.cmake" 2>/dev/null) || return 1
     [[ -n $commit && -f $sdk/commit && $(<"$sdk/commit") == "$commit" &&
        -f $home/kobuild && -f $sdk/version && $(<"$sdk/version") == 1.0.0-rc.2 &&
-       -f $sdk/host/platform && $(<"$sdk/host/platform") == "$(uname -s)-$(uname -m)" &&
-       -s ${KOBALT_FONT_TABLE:-$root/build/kobuild/font-metadata/bundled_font_data.inc} ]]
+       -f $sdk/host/platform && $(<"$sdk/host/platform") == "$(uname -s)-$(uname -m)" ]]
 }
 
-prepare_kobuild() {
-    kobuild_environment
-    cd "$root"
-    cmake -P cmake/install-kobuild.cmake
+prepare_kobuild_fonts() (
     # Prefer the same Qt as the desktop build over an unrelated system Qt.
     local host qt
     case $(uname -s) in Darwin) host=mac ;; Linux) host=linux ;; esac
@@ -64,7 +52,14 @@ prepare_kobuild() {
         qt=$(sed -n 's/^Qt6_DIR:PATH=//p' "build/desktop-$host/CMakeCache.txt")
         if [[ -n $qt ]]; then export CMAKE_PREFIX_PATH="$qt/../../.."; fi
     fi
-    bash "$KOBUILD_HOME/kobuild" prepare
+    cmake "-DSETUP=${1:-OFF}" -P cmake/host-fonts.cmake
+)
+
+prepare_kobuild() {
+    kobuild_environment
+    cd "$root"
+    cmake -P cmake/install-kobuild.cmake
+    prepare_kobuild_fonts ON
     if [[ $1 == --native-android ]]; then
         bash "$KOBUILD_HOME/kobuild" prepare android
     fi
@@ -77,6 +72,23 @@ lock_kobuild_output() {
     read -r registered <&3 && [[ $registered == registered ]] || { echo 'Cannot lock the native build output' >&2; exit 1; }
 }
 
+# RC2 opens the diagnostic filename for its ELF checks. Give it a temporary
+# link to the package that Kobalt builds and verifies in this output tree.
+build_kobuild_kobo_package() (
+    local target=$1 archive=$2
+    local directory="$KOBUILD_BUILD_ROOT/$target" diagnostic="Kobalt-nickel-$target-diagnostic.zip"
+    if [[ $archive != "$diagnostic" ]]; then
+        local alias="$directory/$diagnostic"
+        mkdir -p "$directory"
+        if [[ ! -L $alias || $(readlink "$alias") != "$archive" ]]; then
+            ln -s "$archive" "$alias"
+        fi
+        trap 'rm -f "$alias"' EXIT
+    fi
+    bash "$KOBUILD_HOME/kobuild" build "$target"
+    [[ -s $directory/$archive && ! -L $directory/$archive ]] || { echo "Missing native Kobo package: $archive" >&2; exit 1; }
+)
+
 # Use one lock for both halves of a universal ZIP. The SDK builds into its
 # own tree so no CMake cache can switch between Clang and a container SDK.
 build_kobuild() {
@@ -87,9 +99,13 @@ build_kobuild() {
         echo 'Run bash platforms/prepare-dependencies.sh --native for this host.' >&2
         exit 2
     fi
-    export KOBALT_FONT_TABLE="${KOBALT_FONT_TABLE:-$KOBUILD_BUILD_ROOT/font-metadata/bundled_font_data.inc}"
+    if [[ -z ${KOBALT_FONT_TABLE:-} ]]; then
+        prepare_kobuild_fonts
+        export KOBALT_FONT_TABLE="$KOBUILD_BUILD_ROOT/font-metadata/bundled_font_data.inc"
+    fi
+    [[ -s $KOBALT_FONT_TABLE ]] || { echo "Missing font table: $KOBALT_FONT_TABLE" >&2; exit 1; }
     export KOBALT_NATIVE_EVAL=OFF
-    if [[ $variant == eval || ( $family == android && ${KOBALT_ANDROID_EVAL:-0} == 1 ) ]]; then
+    if [[ $variant == eval || $family == qt*-eval || ( $family == android && ${KOBALT_ANDROID_EVAL:-0} == 1 ) ]]; then
         export KOBALT_NATIVE_EVAL=ON
         export KOBUILD_BUILD_ROOT="$root/build/eval-device/native"
     fi
@@ -97,18 +113,26 @@ build_kobuild() {
         export KOBUILD_BUILD_ROOT="$KOBUILD_BUILD_ROOT/universal"
     fi
     local lock=$family
-    if [[ $family == qt* ]]; then lock=${family%%-*}; fi
-    if [[ $variant == --check ]]; then lock=tests/$lock; fi
-    if [[ $family == qt* && $variant == release ]]; then
-        export KOBUILD_BUILD_ROOT="$root/build/kobuild/release"
+    if [[ $family == qt* ]]; then
+        lock=${family%%-*}
+        export KOBALT_NATIVE_KOBO_DIAGNOSTICS=$diagnostics
+        export KOBALT_NATIVE_UPDATE_TEST_SERVER=${KOBALT_UPDATE_TEST_SERVER:-OFF}
+        if [[ $diagnostics == OFF && $family != *-eval ]]; then
+            export KOBUILD_BUILD_ROOT="$root/build/kobuild/release"
+        fi
     fi
-    if [[ $family == qt*-eval ]]; then
+    if [[ $variant == --check ]]; then lock=tests/$lock; fi
+    if [[ $family == qt*-eval && $variant != --check ]]; then
         lock_kobuild_output "$lock" "$root/build/kobo-$family"
     else
         lock_kobuild_output "$lock"
     fi
     if [[ $variant == --check ]]; then
-        bash "$KOBUILD_HOME/kobuild" test "$family"
+        target=${family%%-*}
+        if [[ -z ${KOBUILD_ARM_RUNNER:-}${KOBUILD_ARM_KERNEL:-} ]] && ! command -v qemu-arm >/dev/null; then
+            export KOBUILD_ARM_RUNNER="$root/cmake/kobo/run-qemu.sh"
+        fi
+        bash "$KOBUILD_HOME/kobuild" test "$target"
         return
     fi
     info=$(cmake -P cmake/source-info.cmake)
@@ -118,23 +142,10 @@ build_kobuild() {
         qt5*|qt6*)
             target=${family%%-*}
             id=kobo-$target
-            export KOBALT_NATIVE_KOBO_DIAGNOSTICS=$diagnostics
             local archive=$3
             package="$target/$archive"
             cmake -DMODE=begin "-DRUN=kobo:$family" "-DDIAGNOSTICS=$diagnostics" -P cmake/validation-record.cmake || true
-            (
-                # Both SDK checks open the diagnostic filename. Point them at
-                # this build's ZIP only for the duration of their checks.
-                local alias="$KOBUILD_BUILD_ROOT/$target/Kobalt-nickel-$target-diagnostic.zip"
-                if [[ $variant == eval || $variant == release ]]; then
-                    mkdir -p "$KOBUILD_BUILD_ROOT/$target"
-                    if [[ ! -L $alias || $(readlink "$alias") != "$archive" ]]; then
-                        ln -s "$archive" "$alias"
-                    fi
-                    trap 'rm -f "$alias"' EXIT
-                fi
-                bash "$KOBUILD_HOME/kobuild" build "$target"
-            )
+            build_kobuild_kobo_package "$target" "$archive"
             ;;
         android)
             id=$android_id

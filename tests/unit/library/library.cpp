@@ -254,16 +254,19 @@ void checkFixedLibrary(const QTemporaryDir &root)
         return (path == outside && excludeOutside.load()) || path.endsWith("/protected.epub");
     };
     const auto source = std::make_shared<LocalSource>(options);
-    const auto scan = [&](Store &store, bool onOpen = false) {
-        checkedOutside.store(false);
-        store.scan(onOpen);
-        require(!store.index().books.contains(outside),
-                "The global book remained available while checking the private folder");
+    const auto waitForScan = [](Store &store) {
         QElapsedTimer elapsed;
         elapsed.start();
         while (store.scanning() && elapsed.elapsed() < 10000)
             QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
         require(!store.scanning(), "The fixed Library scan did not finish");
+    };
+    const auto scan = [&](Store &store, bool onOpen = false) {
+        checkedOutside.store(false);
+        store.scan(onOpen);
+        require(!store.index().books.contains(outside),
+                "The global book remained available while checking the private folder");
+        waitForScan(store);
     };
     const auto checkNested = [&](Store &store) {
         scan(store);
@@ -273,6 +276,35 @@ void checkFixedLibrary(const QTemporaryDir &root)
                 "The dedicated Library did not show only its nested EPUB3");
     };
 
+    {
+        // My Books can open an original TXT before Kobalt receives its first scan result.
+        const auto drive = root.filePath("stories");
+        const auto story = drive + "/Story #1.txt";
+        const auto other = drive + "/Story #2.txt";
+        write(story, QByteArray("The island came into view at dawn.\n\n").repeated(150));
+        write(other, "The sea was calm.");
+        Store store(root.filePath("stories-profile"), source);
+        store.setFixedFolder({ drive, "Kobo" }, drive + "/.adds/kobalt/books");
+        store.scan(true);
+        store.setOpened(story);
+        store.setProgress(story, 23, false);
+        require(store.index().books.isEmpty(), "An early opening bypassed shelf selection");
+        waitForScan(store);
+        const auto &shelf = store.index();
+        const auto recent = shelf.recentBooks({}, 5, [](const Book &) { return true; });
+        const auto home = arrange(shelf, { Sort::Opened, Filter::Reading, {} });
+        require(shelf.visibleCount() == 2, "Both text stories should be indexed");
+        require(recent.size() == 1 && recent.first()->key == story,
+                "The text opened from My Books is missing from Recent");
+        require(home.size() == 1 && home.first()->key == story && home.first()->percent == 23,
+                "Home lost the text or its early progress");
+        store.save();
+        Index saved;
+        require(saved.loadDatabase(store.profileDirectory())
+                        && saved.books.value(story).opened == home.first()->opened
+                        && saved.books.value(story).percent == 23,
+                "The first scan did not save the early opening and progress");
+    }
     {
         Store store(root.filePath("host-only-profile"), source);
         store.setFixedFolder({ device, "Kobo" }, preferred);

@@ -214,8 +214,7 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
         auto change = Change::Scan;
         if (known != data.books.constEnd()) {
             // A changed file keeps its place in the library and its progress.
-            // New books have no opening date. Only a visibility change can
-            // remove a row or restore an earlier sleep-screen selection.
+            // A visibility change can remove a row or restore an earlier sleep-screen selection.
             if (known->hidden != book.hidden && (book.hidden || known->opened > 0))
                 change = Change::Books;
             retireCover(known->cover);
@@ -224,8 +223,17 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
             book.percent = known->percent;
             book.finished = known->finished;
             book.mark = known->mark;
-        } else
+        } else {
             book.added = now();
+            const auto prior = pendingOpens.take(book.key);
+            if (prior.opened) {
+                restoreRecent(book.key);
+                book.opened = prior.opened;
+                book.percent = prior.percent;
+                book.finished = prior.finished;
+                change = Change::Books;
+            }
+        }
         data.books.insert(book.key, book);
         readCount += !book.hidden;
         touchBook(book.key, change);
@@ -544,8 +552,14 @@ void Store::restoreRecent(const QString &key)
 
 void Store::setOpened(const QString &key)
 {
-    if (!data.books.contains(key))
+    if (!data.books.contains(key)) {
+        if (fixed) {
+            auto &pending = pendingOpens[key];
+            pending.opened = now();
+            pending.finished = false;
+        }
         return;
+    }
     auto &book = data.books[key];
     restoreRecent(key);
     book.opened = now();
@@ -557,8 +571,14 @@ void Store::setOpened(const QString &key)
 
 void Store::setProgress(const QString &key, int percent, bool finished)
 {
-    if (!data.books.contains(key))
+    if (!data.books.contains(key)) {
+        auto pending = pendingOpens.find(key);
+        if (pending != pendingOpens.end()) {
+            pending->percent = qBound(0, percent, 100);
+            pending->finished = finished;
+        }
         return;
+    }
     auto &book = data.books[key];
     book.percent = qBound(0, percent, 100);
     book.finished = finished;

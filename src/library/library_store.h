@@ -117,6 +117,16 @@ private:
     // Keep out-of-scope books in the catalogue with their original marks,
     // progress and covers. Only the active shelf is exposed to the UI.
     std::unique_ptr<Index> fixed;
+
+    // My Books can open and close a document before the scanner delivers its row.
+    struct PendingOpen
+    {
+        qint64 opened = 0;
+        int percent = 0;
+        bool finished = false;
+    };
+
+    QHash<QString, PendingOpen> pendingOpens;
     QHash<QString, QString> hostCovers;
     QString preferredFolder;
     bool inScope(const QString &key) const;

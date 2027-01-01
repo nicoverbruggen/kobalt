@@ -178,12 +178,17 @@ protected:
         }
         bool full = firstFrame;
         int direction = 0;
+        QRect body;
         for (auto *window : QGuiApplication::topLevelWindows()) {
             const int turn = window->property("kobalt.pageTurnDirection").toInt();
-            if (turn) {
+            const QRect pageBody = window->property("kobalt.pageTurnBody").toRect();
+            if (turn || !pageBody.isEmpty()) {
                 if (!mWindowStack.isEmpty() && window == mWindowStack.first()->window()
-                    && window->isVisible())
+                    && window->isVisible()) {
                     direction = turn;
+                    body = toPanel.mapRect(pageBody);
+                }
+                window->setProperty("kobalt.pageTurnBody", {});
                 window->setProperty("kobalt.pageTurnDirection", 0);
             }
             if (window->property("kobalt.fullRefresh").toBool()) {
@@ -202,15 +207,16 @@ protected:
             direction = 0;
         }
         const QRect refreshArea = full ? panel.rect() : rect;
-        const bool hq = pocketbook::paintForRefresh(panel, refreshArea, firstFrame, [&] {
-            if (store) {
-                store->lock();
-                copyToPanel(store->image(), damage);
-                store->unlock();
-            } else {
-                copyToPanel(mScreenImage, damage);
-            }
-        });
+        const auto bands = pocketbook::paintForRefresh(
+                panel, refreshArea, firstFrame, full ? QRect() : body, toPanel.m11() == 0, [&] {
+                    if (store) {
+                        store->lock();
+                        copyToPanel(store->image(), damage);
+                        store->unlock();
+                    } else {
+                        copyToPanel(mScreenImage, damage);
+                    }
+                });
         if (pbtrace::tracing()) {
             if (canvas->addr != panel.constBits())
                 pbtrace::mark("panel-image-detached");
@@ -231,23 +237,29 @@ protected:
             }
             pbtrace::mark(store ? "direct-frame" : "composed-frame", changed, rect);
         }
-        pbtrace::mark(full ? "full-submit" : "partial-submit", damage.rectCount(), refreshArea);
+        const bool hq = bands.first().hq;
         if (full) {
+            pbtrace::mark("full-submit", damage.rectCount(), refreshArea);
             if (hq)
                 FullUpdateHQ();
             else
                 FullUpdate();
             firstFrame = false;
-        } else if (!hq && direction && logical.width() >= 128 && logical.height() >= 128
+        } else if (bands.size() == 1 && !hq && direction && logical.width() >= 128
+                   && logical.height() >= 128
                    && QGuiApplication::applicationState() == Qt::ApplicationActive) {
             sweep = pocketbook::StripSweep::across(logical, direction, toPanel);
             sweepTimer.start();
             submitStrip();
         } else {
-            if (hq)
-                PartialUpdateHQ(rect.x(), rect.y(), rect.width(), rect.height());
-            else
-                PartialUpdate(rect.x(), rect.y(), rect.width(), rect.height());
+            for (const auto &band : bands) {
+                const auto &area = band.area;
+                pbtrace::mark("partial-submit", band.hq, area);
+                if (band.hq)
+                    PartialUpdateHQ(area.x(), area.y(), area.width(), area.height());
+                else
+                    PartialUpdate(area.x(), area.y(), area.width(), area.height());
+            }
         }
         pbtrace::mark("refresh-return");
         for (auto *fbWindow : mWindowStack) {

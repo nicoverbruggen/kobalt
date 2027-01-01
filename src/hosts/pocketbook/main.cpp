@@ -287,9 +287,19 @@ public:
                 const auto refresh = platform::takeReaderRefresh(reader);
                 if (auto *handle = windowHandle()) {
                     const bool color = qApp->property("kobalt.colorDisplay").toBool();
-                    const bool eligible = !closing && !reader->asleep() && currentWidget() == canvas
+                    const bool turning = !closing && !reader->asleep() && currentWidget() == canvas
                             && !QApplication::activeModalWidget() && refresh.pageTurn
-                            && !refresh.clean && !refresh.strongPageTurn
+                            && !refresh.clean;
+                    QRect body;
+                    if (turning && color) {
+                        if (auto *page = reader->refreshPage()) {
+                            body = page->rect().adjusted(0, page->topHeight(), 0,
+                                                         -page->bottomHeight());
+                            body.translate(page->mapTo(canvas->content, QPoint()));
+                        }
+                    }
+                    handle->setProperty("kobalt.pageTurnBody", body);
+                    const bool eligible = turning && !refresh.strongPageTurn
                             && !platform::pageRefreshContent(reader).needsFullUpdate(reader->rect(),
                                                                                      color);
                     handle->setProperty("kobalt.pageTurnDirection",

@@ -6,6 +6,9 @@
 #include "../publication/zip_fixture.h"
 #include <QCoreApplication>
 #include <QBuffer>
+#include <QDateTime>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -16,6 +19,7 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <QUrl>
+#include <atomic>
 
 using namespace kobalt::library;
 
@@ -170,6 +174,9 @@ int main(int argc, char **argv)
     client.send(client.headers("status") + "\r\n", 403);
     require(client.send(client.headers("status", client.auth()) + "\r\n", 200) == "connected",
             "A paired browser could not check the session");
+    require(page.contains("IntersectionObserver") && page.contains("Save copy")
+                    && page.contains("Search books"),
+            "Browser must offer lazy covers, search and copies");
     require(page.contains("Your e-reader has disconnected.") && page.contains("Reconnecting"),
             "Missing browser connection feedback");
     client.send(client.headers("upload") + "\r\n", 403);
@@ -254,8 +261,43 @@ int main(int argc, char **argv)
     require(state.received == 2 && state.bytes == book.size() * 2 && files(folder).size() == 2
                     && files(staging).isEmpty(),
             "Stopping during transfer did not preserve the completed batch");
+    // A previous session's books and existing files are in scope. The
+    // browser must not cause a metadata scan or generate missing previews.
+    const auto write = [&](const QString &fileName, const QByteArray &data) {
+        QFile file(folder + '/' + fileName);
+        require(file.open(QIODevice::WriteOnly) && file.write(data) == data.size(),
+                "Cannot prepare transfer folder");
+    };
+    require(QDir(folder).mkdir("shelf"), "Create a nested shelf");
+    write("shelf/other.txt", "Nested");
+    write(".hidden.txt", "Hidden");
+    write("incomplete.part.txt", "Partial");
+    write("partial.epub.part", "Partial");
+    write("settings.json", "{}");
+    const QByteArray earlier(190000, 'w');
+    write("earlier.txt", earlier);
+    require(QFile::link(folder + "/earlier.txt", folder + "/shortcut.txt"), "Create link");
+    const QString cover = directory.path() + "/cover.png";
+    QImage cached(8, 12, QImage::Format_RGB32);
+    cached.fill(Qt::black);
+    require(cached.save(cover), "Prepare cached thumbnail");
+    TransferCatalog catalog;
+    TransferCatalog::Entry entry;
+    const QFileInfo original(folder + '/' + name);
+    entry.title = "An indexed book";
+    entry.author = "Author";
+    entry.cover = cover;
+    entry.size = original.size();
+    entry.modified = original.lastModified().toMSecsSinceEpoch();
+    catalog.entries.insert(original.filePath(), entry);
+    catalog.entries.insert(folder + "/earlier.txt", entry); // stale metadata
+    std::atomic_int cacheReads{ 0 };
+    catalog.cachedCover = [&](const QString &, qint64, qint64) {
+        ++cacheReads;
+        return QImage();
+    };
     state = {};
-    server.start("127.0.0.1", folder);
+    server.start("127.0.0.1", folder, {}, catalog);
     until([&] { return !state.url.isEmpty(); });
     const Client next(state);
     require(next.token != client.token, "New session reused credentials");
@@ -263,6 +305,46 @@ int main(int argc, char **argv)
     for (int i = 0; i < 4; ++i)
         next.send(next.headers("pair", "X-Kobalt-Code: invalid\r\n\r\n"), i == 3 ? 429 : 403);
     next.send(next.headers("pair", next.auth()) + "\r\n", 200);
+    const auto get = [&](const QByteArray &route, const QString &file, int status) {
+        return next.send(next.headers(route, next.auth())
+                                 + "X-Kobalt-Name: " + QUrl::toPercentEncoding(file) + "\r\n\r\n",
+                         status);
+    };
+    for (const auto *route : { "books", "thumbnail", "download" })
+        get(route, name, 403);
+    server.allowDownloads(true);
+    for (const auto *route : { "books", "thumbnail", "download" })
+        next.send(next.headers(route) + "\r\n", 403);
+    const auto rows = QJsonDocument::fromJson(get("books", {}, 200)).array();
+    require(rows.size() == 3 && !cacheReads.load(), "Listing must be flat and cache-free");
+    bool indexed = false, plain = false;
+    for (const auto &value : rows) {
+        const auto row = value.toObject();
+        if (row.value("name") == name)
+            indexed = row.value("title") == entry.title && row.value("author") == entry.author
+                    && row.value("format") == "KEPUB.EPUB";
+        if (row.value("name") == "earlier.txt")
+            plain = row.value("title").toString().isEmpty()
+                    && row.value("size").toInt() == earlier.size();
+    }
+    require(indexed && plain, "Use cached metadata only for the matching file");
+    require(!QImage::fromData(get("thumbnail", name, 200), "PNG").isNull() && !cacheReads.load(),
+            "Use the existing Library thumbnail first");
+    get("thumbnail", "earlier.txt", 404);
+    require(cacheReads.load() == 1, "A cache miss should fall back to a format icon");
+    for (const auto *outside : { "../earlier.txt", "shelf/other.txt", ".hidden.txt", "shortcut.txt",
+                                 "settings.json", "partial.epub.part", "incomplete.part.txt" }) {
+        get("download", outside, 404);
+        get("thumbnail", outside, 404);
+    }
+    require(cacheReads.load() == 1, "Do not query caches outside the selected folder");
+    require(get("download", name, 200) == book && get("download", "earlier.txt", 200) == earlier,
+            "Download the complete, unchanged original");
+    server.allowDownloads(false);
+    for (const auto *route : { "books", "thumbnail", "download" })
+        get(route, name, 403);
+    require(state.received == 0 && readFile(folder + "/earlier.txt") == earlier,
+            "Downloads must not trigger an import or change the book");
     const auto upload = [&](const QByteArray &filename, const QByteArray &data) {
         return next.send(next.upload(filename, data.size()) + data, 201);
     };
@@ -291,6 +373,14 @@ int main(int argc, char **argv)
     require(upload("book.FB2.Zip", revision) == "book (2).FB2.Zip"
                     && readFile(folder + "/book (2).FB2.Zip") == revision,
             "FB2 ZIP collision split the compound extension");
+    server.allowDownloads(true);
+    server.stop();
+    until([&] { return state.stopped; });
+    state = {};
+    server.start("127.0.0.1", folder);
+    until([&] { return !state.url.isEmpty(); });
+    const Client fresh(state);
+    fresh.send(fresh.headers("books", fresh.auth()) + "\r\n", 403);
     server.stop();
     until([&] { return state.stopped; });
     for (int i = 0; i < 10; ++i) {

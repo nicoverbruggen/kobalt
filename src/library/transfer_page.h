@@ -76,6 +76,22 @@ li button {padding: 4px 14px; font-size: 14px; min-height: 42px}
 progress {accent-color: var(--ink); width: 100%; height: 7px; display: block; margin-top: 9px}
 .sent small, strong {color: var(--ink)}
 footer {border-top: 1px solid var(--line); padding: 17px 24px; text-align: center; font-size: 15px; color: var(--muted)}
+#tabs {display: flex; padding: 5px 16px 0; border-bottom: 1px solid var(--line); gap: 12px}
+#tabs button {flex: 1; background: transparent; color: var(--muted); border: 0; border-radius: 0;
+  border-bottom: 3px solid transparent; padding: 8px; min-width: 0}
+#tabs button[aria-pressed=true] {border-color: var(--ink); color: var(--ink)}
+#library .title {border: none; padding-bottom: 6px}
+#library .title button {min-height: 38px; font-size: 14px; padding: 4px 12px}
+#search {display: block; width: calc(100% - 32px); margin: 12px auto; text-align: left;
+  font: inherit; letter-spacing: normal; border-color: var(--line); padding: 10px 12px}
+#libraryStatus {font-size: 14px; padding: 4px 16px 16px}
+#books .line {gap: 14px}
+#books small {display: block; margin-top: 2px}
+#books .name, #books small {unicode-bidi: plaintext}
+.cover {width: 46px; height: 66px; flex: none; display: grid; place-items: center;
+  font: bold 10px system-ui; background: var(--ground); border: 1px solid var(--line);
+  box-shadow: inset 3px 0 var(--line); color: var(--muted); overflow: hidden; overflow-wrap: anywhere}
+.cover img {display: block; width: 100%; height: 100%; object-fit: contain; min-height: 0}
 @media (max-width: 480px) {
   body {padding: 24px 12px}
   header, li, .title {padding: 15px 16px}
@@ -90,6 +106,9 @@ footer {border-top: 1px solid var(--line); padding: 17px 24px; text-align: cente
   form div > * {width: 100%; min-width: 0}
   .line {flex-wrap: wrap}
   .info {flex-basis: 145px}
+  #books .info {flex-basis: calc(100% - 62px)}
+  #books button {margin-left: 60px; flex: 1}
+  #tabs {gap: 4px; padding-inline: 8px}
 }
 @media (pointer: coarse) {
   #drag {display: none}
@@ -112,6 +131,16 @@ footer {border-top: 1px solid var(--line); padding: 17px 24px; text-align: cente
   <span id="connection" role="status">Local transfer</span>
 </header>
 <p id="offline" role="alert" hidden>Your e-reader has disconnected.</p>
+<nav id="tabs" aria-label="Transfer direction" hidden>
+  <button type="button" id="sendTab" aria-controls="surface" aria-pressed="true">Send books</button>
+  <button type="button" id="saveTab" aria-controls="library" aria-pressed="false">Download</button>
+</nav>
+<section id="library" hidden>
+  <div class="title"><h2>Books on your reader</h2><button type="button" id="reload">Refresh</button></div>
+  <input type="search" id="search" placeholder="Search title, author, filename or format" aria-label="Search books" hidden>
+  <p id="libraryStatus" role="status"></p>
+  <ol id="books"></ol>
+</section>
 <div id="surface">
   <svg class="art" aria-hidden="true" viewBox="0 0 232 116" fill="var(--paper)" stroke="currentColor"
        stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -171,7 +200,10 @@ function setConnection(state) {
   byId('offline').hidden = state !== 'disconnected';
   byId('choose').disabled = files.disabled = !online;
   list.querySelectorAll('button').forEach(button => button.disabled = !online);
-  if (!online) drop.classList.remove('over');
+  if (!online) {
+    drop.classList.remove('over');
+    setDownloads(false);
+  }
   else run();
 }
 function missed() {
@@ -184,9 +216,11 @@ async function heartbeat() {
   try {
     const response = await fetch('/status', {method: 'POST', cache: 'no-store',
       headers: {Authorization: 'Bearer ' + token}, signal: controller.signal});
-    if (!response.ok || await response.text() !== 'connected') throw Error();
+    const status = await response.text();
+    if (!response.ok || !['downloads', 'connected'].includes(status)) throw Error();
     missedAt = 0;
     setConnection('connected');
+    setDownloads(status === 'downloads');
   } catch {
     missed();
   } finally {
@@ -209,7 +243,8 @@ async function pair(secret) {
     token = answer;
     code.value = '';
     setConnection('connected');
-    setTimeout(heartbeat, 3500);
+    byId('tabs').hidden = false;
+    heartbeat();
     byId('transfer').hidden = false;
     byId('hint').hidden = false;
   } catch {
@@ -324,7 +359,7 @@ files.onchange = () => {
 };
 document.ondragover = event => {
   event.preventDefault();
-  if (online) drop.classList.add('over');
+  if (online && !drop.hidden) drop.classList.add('over');
 };
 document.ondragleave = event => {
   if (!event.relatedTarget) drop.classList.remove('over');
@@ -332,8 +367,141 @@ document.ondragleave = event => {
 document.ondrop = event => {
   event.preventDefault();
   drop.classList.remove('over');
-  if (online) Array.from(event.dataTransfer.files).forEach(enqueue);
+  if (online && !drop.hidden) Array.from(event.dataTransfer.files).forEach(enqueue);
 };
+const shelf = byId('library'), books = byId('books'), search = byId('search');
+const shelfStatus = byId('libraryStatus'), reload = byId('reload');
+let allowed = false, generation = 0, observer, loading = 0;
+const covers = [];
+function setDownloads(enabled) {
+  if (allowed === enabled) return;
+  allowed = enabled;
+  if (!shelf.hidden) refreshBooks();
+}
+function selectTab(save) {
+  byId('sendTab').setAttribute('aria-pressed', String(!save));
+  byId('saveTab').setAttribute('aria-pressed', String(save));
+  shelf.hidden = !save;
+  drop.hidden = byId('hint').hidden = save;
+  byId('queue').hidden = save || !list.childElementCount;
+  refreshBooks();
+}
+byId('sendTab').onclick = () => selectTab(false);
+byId('saveTab').onclick = () => selectTab(true);
+function getBook(route, name) {
+  const headers = {Authorization: 'Bearer ' + token};
+  if (name) headers['X-Kobalt-Name'] = encodeURIComponent(name);
+  return fetch('/' + route, {method: 'POST', headers, cache: 'no-store'});
+}
+function loadCovers() {
+  while (online && allowed && loading < 2 && covers.length) {
+    const icon = covers.shift();
+    if (!icon.isConnected || icon.closest('li').hidden) continue;
+    loading++;
+    getBook('thumbnail', icon.dataset.name).then(async response => {
+      if (!response.ok || !icon.isConnected) return;
+      const image = new Image();
+      image.alt = '';
+      image.onload = image.onerror = event => {
+        URL.revokeObjectURL(image.src);
+        if (event.type === 'load' && icon.isConnected) {
+          icon.textContent = '';
+          icon.appendChild(image);
+        }
+      };
+      image.src = URL.createObjectURL(await response.blob());
+    }).catch(() => {}).finally(() => { loading--; loadCovers(); });
+  }
+}
+function filterBooks() {
+  const term = search.value.toLocaleLowerCase().trim();
+  let count = 0;
+  for (const item of books.children) {
+    item.hidden = !item.dataset.search.includes(term);
+    if (!item.hidden) count++;
+  }
+  shelfStatus.textContent = count ? count + (count === 1 ? ' book' : ' books') + ' in the transfer folder'
+    : term ? 'No matching books.' : 'No books in this folder yet.';
+}
+search.oninput = filterBooks;
+function addBook(book) {
+  const item = document.createElement('li');
+  item.className = 'line';
+  item.innerHTML = '<div class="cover" aria-hidden="true"></div><div class="info"><span class="name"></span>' +
+    '<small class="author"></small><small class="filename"></small><small class="format"></small>' +
+    '<small role="status"></small></div><button type="button">Save copy</button>';
+  item.dataset.search = [book.name, book.title, book.author, book.format].join(' ').toLocaleLowerCase();
+  const icon = item.querySelector('.cover');
+  icon.textContent = book.format.split('.')[0];
+  icon.dataset.name = book.name;
+  item.querySelector('.name').textContent = book.title || book.name;
+  item.querySelector('.author').textContent = book.author;
+  if (book.title && book.name !== book.title) item.querySelector('.filename').textContent = book.name;
+  item.querySelector('.format').textContent = book.format + ' · ' + size(book.size);
+  const button = item.querySelector('button'), result = item.querySelector('[role=status]');
+  button.setAttribute('aria-label', 'Save copy of ' + book.name);
+  button.onclick = async () => {
+    if (!online || !allowed) return;
+    button.disabled = true;
+    result.textContent = 'Downloading…';
+    try {
+      const response = await getBook('download', book.name);
+      if (!response.ok) throw Error();
+      const blob = await response.blob();
+      if (!online || !allowed || blob.size !== book.size) throw Error();
+      const link = document.createElement('a');
+      link.download = book.name;
+      link.href = URL.createObjectURL(blob);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      result.textContent = 'Copy sent to your browser.';
+    } catch {
+      result.textContent = 'Download failed. Refresh the list and try again.';
+    } finally { button.disabled = !online || !allowed; }
+  };
+  books.appendChild(item);
+  if (observer && book.thumbnail) observer.observe(icon);
+}
+async function refreshBooks() {
+  const current = ++generation;
+  if (observer) observer.disconnect();
+  covers.length = 0;
+  books.textContent = '';
+  search.hidden = true;
+  reload.disabled = !allowed || !online;
+  if (shelf.hidden) return;
+  if (!allowed || !online) {
+    shelfStatus.textContent = online ? 'On your reader, turn on “Allow downloads for this session”.'
+                                    : 'Waiting for your reader…';
+    return;
+  }
+  shelfStatus.textContent = 'Looking for books…';
+  reload.disabled = true;
+  try {
+    const response = await getBook('books');
+    if (!response.ok) throw Error();
+    const rows = await response.json();
+    if (generation !== current) return;
+    if ('IntersectionObserver' in window) {
+      observer = new IntersectionObserver(entries => {
+        for (const entry of entries) if (entry.isIntersecting) {
+          observer.unobserve(entry.target);
+          covers.push(entry.target);
+        }
+        loadCovers();
+      }, {rootMargin: '220px'});
+    }
+    rows.sort((a, b) => (a.title || a.name).localeCompare(b.title || b.name));
+    rows.forEach(addBook);
+    search.hidden = !rows.length;
+    filterBooks();
+  } catch {
+    if (current === generation) shelfStatus.textContent = 'Could not load books. Check the reader and refresh.';
+  } finally { if (current === generation) reload.disabled = !online || !allowed; }
+}
+reload.onclick = refreshBooks;
 if (/^#[0-9a-f]{32}$/.test(location.hash)) {
   const secret = location.hash.slice(1);
   history.replaceState(null, '', '/');

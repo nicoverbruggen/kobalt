@@ -409,6 +409,8 @@
 "library.rescan" = "Rescan all folders";
 "library.rescan_books" = "Rescan books";
 "transfer.title" = "Transfer Books";
+"transfer.allow_downloads" = "Allow downloads for this session";
+"transfer.download_note" = "Paired browsers can save copies of books already in this folder.";
 "transfer.offline" = "Connect to Wi-Fi to transfer books.";
 "transfer.no_address" = "Couldn't get a Wi-Fi address. Check your connection and try again.";
 "transfer.checking" = "Wait for the Library to finish scanning or rescan your books.";

@@ -1,14 +1,20 @@
 #include "transfer_server.h"
 #include "book_metadata.h"
+#include "library_store.h"
 #include "transfer_page.h"
 #include "publication/whole_book_memory.h"
 #include "support/main_thread.h"
 #include "support/qt_compat.h"
+#include <QBuffer>
+#include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QHostAddress>
+#include <QImageReader>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMap>
 #include <QNetworkProxy>
 #include <QPointer>
@@ -16,9 +22,11 @@
 #include <QTcpSocket>
 #include <QTemporaryFile>
 #include <QThread>
+#include <QUrl>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
+#include <dirent.h>
 #include <fcntl.h>
 #include <memory>
 #include <sys/stat.h>
@@ -31,6 +39,30 @@
 #include <zlib.h>
 
 namespace kobalt::library {
+TransferCatalog transferCatalog(const Store &store, const QString &directory)
+{
+    TransferCatalog catalog;
+    const auto &books = store.index().books;
+    const auto prefix = directory + '/';
+    for (auto it = books.lowerBound(prefix); it != books.cend() && it.key().startsWith(prefix);
+         ++it) {
+        const auto name = it.key().mid(prefix.size());
+        if (name.contains('/') || bookExtensionStart(name) <= 0)
+            continue;
+        TransferCatalog::Entry entry;
+        entry.title = it->title;
+        entry.author = it->author;
+        entry.size = it->size;
+        entry.modified = it->modified;
+        entry.hidden = it->hidden || it->unavailable;
+        if (!it->cover.contains('/') && !it->cover.contains('\\')
+            && (it->cover.endsWith(".png") || it->cover.startsWith("host:")))
+            entry.cover = store.coverPath(it->cover);
+        catalog.entries.insert(it.key(), entry);
+    }
+    return catalog;
+}
+
 namespace {
 constexpr int maxHeader = 16 * 1024;
 constexpr int blockSize = 64 * 1024;
@@ -156,21 +188,118 @@ QString publish(QTemporaryFile &file, const QString &directory, const QString &n
     return {};
 }
 
+// Open the chosen folder component by component. A download never creates
+// directories, follows a link or accepts a path from the browser.
+struct Descriptor
+{
+    explicit Descriptor(int value) : fd(value) { }
+
+    Descriptor(const Descriptor &) = delete;
+    Descriptor &operator=(const Descriptor &) = delete;
+
+    ~Descriptor()
+    {
+        if (fd >= 0)
+            ::close(fd);
+    }
+
+    int fd;
+};
+
+struct CloseFolder
+{
+    void operator()(DIR *folder) const { ::closedir(folder); }
+};
+
+using Folder = std::unique_ptr<DIR, CloseFolder>;
+
+Folder openFolder(const QString &path, const QString &mount)
+{
+    if (!QDir::isAbsolutePath(path) || path == "/" || path != QDir::cleanPath(path)
+        || !mounted(path, mount))
+        return {};
+    constexpr int flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+    Descriptor current(::open("/", flags));
+    for (const auto &part : path.split('/', qt::skipEmptyParts)) {
+        if (current.fd < 0)
+            return {};
+        Descriptor next(::openat(current.fd, QFile::encodeName(part).constData(), flags));
+        std::swap(current.fd, next.fd);
+    }
+    if (current.fd < 0)
+        return {};
+    Folder folder(::fdopendir(current.fd));
+    if (folder)
+        current.fd = -1; // closedir owns the descriptor until the request is released.
+    return folder;
+}
+
+bool bookAttributes(DIR *folder, const QString &name, struct stat &info)
+{
+    if (!folder || name.isEmpty() || bookName(QUrl::toPercentEncoding(name)) != name)
+        return false;
+    const auto stem = name.left(bookExtensionStart(name)).toLower();
+    if (stem.endsWith(".part") || stem.endsWith(".tmp") || stem.endsWith(".crdownload")
+        || stem.endsWith(".partial") || stem.startsWith("~"))
+        return false;
+    const auto native = QFile::encodeName(name);
+    if (QFile::decodeName(native) != name)
+        return false;
+    return ::fstatat(::dirfd(folder), native.constData(), &info, AT_SYMLINK_NOFOLLOW) == 0
+            && S_ISREG(info.st_mode) && info.st_nlink == 1 && info.st_size > 0;
+}
+
+bool openRegularFile(DIR *folder, const QString &name, QFile &file)
+{
+    const auto native = QFile::encodeName(name);
+    Descriptor owner(::openat(::dirfd(folder), native.constData(),
+                              O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
+    struct stat info;
+    if (owner.fd < 0 || ::fstat(owner.fd, &info) || !S_ISREG(info.st_mode) || info.st_nlink != 1
+        || info.st_size <= 0
+        || !file.open(owner.fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle))
+        return false;
+    owner.fd = -1; // QFile closes it on completion, disconnect or worker shutdown.
+    return true;
+}
+
+QImage indexedCover(const QString &path)
+{
+    if (path.isEmpty())
+        return {};
+    const QFileInfo cached(path);
+    auto parent = openFolder(cached.absolutePath(), {});
+    QFile file;
+    if (!parent || !openRegularFile(parent.get(), cached.fileName(), file)
+        || file.size() > 2 * 1024 * 1024)
+        return {};
+    QImageReader reader(&file);
+    const auto size = reader.size();
+    if (size.isEmpty() || size.width() > 1024 || size.height() > 1024)
+        return {};
+    return reader.read();
+}
+
 using Headers = QMap<QByteArray, QByteArray>;
 
 struct Session
 {
     Session(QString folder, QString mount, const std::atomic_bool &cancel,
+            const std::atomic_bool &allow, const TransferCatalog &index,
             std::function<void(const TransferStatus &)> callback)
         : directory(std::move(folder)),
           requiredMount(std::move(mount)),
           cancelled(cancel),
+          downloads(allow),
+          catalog(index),
           notify(std::move(callback))
     {
     }
 
     const QString directory, requiredMount;
     const std::atomic_bool &cancelled;
+    const std::atomic_bool &downloads;
+    const TransferCatalog &catalog;
     std::function<void(const TransferStatus &)> notify;
     TransferStatus status;
     QByteArray token;
@@ -270,6 +399,7 @@ public:
             deleteLater();
         });
         connect(socket, &QTcpSocket::readyRead, this, [this] { read(); });
+        connect(socket, &QTcpSocket::bytesWritten, this, [this] { scheduleSend(); });
         if (socket->bytesAvailable())
             read();
     }
@@ -290,6 +420,152 @@ private:
     qint64 remaining = 0, fileBytes = 0, sinceSpaceCheck = 0;
     quint32 crc = 0;
     bool answered = false;
+    Folder listing;
+    QFile download;
+    bool firstBook = true, sendQueued = false;
+
+    bool allowed() const
+    {
+        return session.downloads.load() && !session.cancelled.load()
+                && mounted(session.directory, session.requiredMount);
+    }
+
+    // Stat only. The listing and image routes must never read a book.
+    bool describe(DIR *folder, const QString &name, TransferCatalog::Entry &book) const
+    {
+        struct stat info;
+        if (!bookAttributes(folder, name, info))
+            return false;
+        const auto path = session.directory + '/' + name;
+        book.size = info.st_size;
+        book.modified = QFileInfo(path).lastModified().toMSecsSinceEpoch();
+        const auto &entries = session.catalog.entries;
+        const auto found = entries.constFind(path);
+        if (found != entries.cend() && found->size == book.size && found->modified == book.modified)
+            book = *found;
+        return !book.hidden;
+    }
+
+    // Yield to uploads, status checks and cancellation between directory
+    // entries or file blocks. Bound queued output even for a slow phone.
+    void scheduleSend()
+    {
+        if (sendQueued || (!listing && !download.isOpen()) || socket->bytesToWrite() >= blockSize
+            || socket->state() != QAbstractSocket::ConnectedState)
+            return;
+        sendQueued = true;
+        qt::invoke(
+                this,
+                [this] {
+                    sendQueued = false;
+                    if (socket->state() != QAbstractSocket::ConnectedState)
+                        return;
+                    if (!allowed())
+                        return socket->abort();
+                    if (listing) {
+                        errno = 0;
+                        const auto *entry = ::readdir(listing.get());
+                        if (!entry) {
+                            if (errno)
+                                return socket->abort();
+                            listing.reset();
+                            socket->write("]");
+                            socket->disconnectFromHost();
+                            return;
+                        }
+                        const QByteArray raw(entry->d_name);
+                        const auto name = QFile::decodeName(raw);
+                        TransferCatalog::Entry book;
+                        if (!raw.startsWith('.') && QFile::encodeName(name) == raw
+                            && describe(listing.get(), name, book)) {
+                            if (!allowed())
+                                return socket->abort();
+                            const auto split = bookExtensionStart(name);
+                            QJsonObject row;
+                            row["name"] = name;
+                            row["title"] = book.title.left(512);
+                            row["author"] = book.author.left(512);
+                            row["thumbnail"] =
+                                    !book.cover.isEmpty() || bool(session.catalog.cachedCover);
+                            row["format"] = name.mid(split + 1).toUpper();
+                            row["size"] = double(book.size);
+                            if (!firstBook)
+                                socket->write(",");
+                            firstBook = false;
+                            socket->write(QJsonDocument(row).toJson(QJsonDocument::Compact));
+                        }
+                    } else if (download.isOpen()) {
+                        const auto bytes = download.read(qMin<qint64>(remaining, blockSize));
+                        if (bytes.isEmpty() || !allowed() || socket->write(bytes) != bytes.size())
+                            return socket->abort();
+                        remaining -= bytes.size();
+                        session.idle.start();
+                        if (!remaining) {
+                            download.close();
+                            socket->disconnectFromHost();
+                            return;
+                        }
+                    }
+                    deadline.start(30000);
+                    scheduleSend();
+                },
+                Qt::QueuedConnection);
+    }
+
+    void serveBook(bool list, bool thumbnail, const QByteArray &encoded)
+    {
+        if (!allowed())
+            return reply("403 Forbidden", "Allow downloads on your reader for this session.");
+        auto folder = openFolder(session.directory, session.requiredMount);
+        const QByteArray response = "HTTP/1.1 200 OK\r\nCache-Control: no-store\r\n"
+                                    "X-Content-Type-Options: nosniff\r\nConnection: close\r\n";
+        if (list) {
+            if (!folder)
+                return reply("200 OK", "[]");
+            listing = std::move(folder);
+            socket->write(response + "Content-Type: application/json; charset=utf-8\r\n\r\n[");
+        } else {
+            const auto name = bookName(encoded);
+            TransferCatalog::Entry book;
+            if (!describe(folder.get(), name, book))
+                return reply("404 Not Found", "This book is unavailable.");
+            if (thumbnail) {
+                auto image = indexedCover(book.cover);
+                if (image.isNull() && session.catalog.cachedCover)
+                    image = session.catalog.cachedCover(session.directory + '/' + name, book.size,
+                                                        book.modified);
+                QByteArray png;
+                QBuffer output(&png);
+                if (image.isNull() || !output.open(QIODevice::WriteOnly)
+                    || !image.save(&output, "PNG") || !allowed())
+                    return reply("404 Not Found", "No cached cover.");
+                answered = true;
+                socket->write(response + "Content-Type: image/png\r\nContent-Length: "
+                              + QByteArray::number(png.size()) + "\r\n\r\n");
+                socket->write(png);
+                socket->disconnectFromHost();
+                return;
+            }
+            // Only a deliberate Save copy opens and validates the actual file.
+            if (!openRegularFile(folder.get(), name, download) || download.size() != book.size
+                || inspectTransferBook(download, name, &session.cancelled)
+                        != BookPreview::Result::Ok
+                || !download.seek(0) || !allowed()) {
+                download.close();
+                return reply("404 Not Found", "This book is unavailable.");
+            }
+            remaining = download.size();
+            socket->write(response
+                          + "Content-Type: application/octet-stream\r\n"
+                            "Content-Disposition: attachment; filename*=UTF-8''"
+                          + QUrl::toPercentEncoding(name)
+                          + "\r\nContent-Length: " + QByteArray::number(remaining) + "\r\n\r\n");
+        }
+        answered = true;
+        session.idle.start();
+        deadline.start(30000);
+        scheduleSend();
+    }
 
     void release()
     {
@@ -307,14 +583,14 @@ private:
         answered = true;
         release();
         deadline.start(10000);
-        socket->write("HTTP/1.1 " + result
-                      + "\r\nContent-Length: " + QByteArray::number(body.size())
-                      + "\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"
-                        "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; "
-                        "style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; "
-                        "base-uri 'none'; form-action 'none'\r\n"
-                        "X-Content-Type-Options: nosniff\r\nConnection: close\r\nContent-Type: "
-                      + (html ? "text/html" : "text/plain") + "; charset=utf-8\r\n\r\n");
+        socket->write(
+                "HTTP/1.1 " + result + "\r\nContent-Length: " + QByteArray::number(body.size())
+                + "\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"
+                  "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; "
+                  "style-src 'unsafe-inline'; img-src blob:; connect-src 'self'; frame-ancestors 'none'; "
+                  "base-uri 'none'; form-action 'none'\r\n"
+                  "X-Content-Type-Options: nosniff\r\nConnection: close\r\nContent-Type: "
+                + (html ? "text/html" : "text/plain") + "; charset=utf-8\r\n\r\n");
         socket->write(body);
         socket->disconnectFromHost();
     }
@@ -343,7 +619,10 @@ private:
             return reply("200 OK", uploadPage(), true);
         const bool pair = first == "POST /pair HTTP/1.1";
         const bool heartbeat = first == "POST /status HTTP/1.1";
-        if (!pair && !heartbeat && first != "POST /upload HTTP/1.1")
+        const bool list = first == "POST /books HTTP/1.1";
+        const bool save = first == "POST /download HTTP/1.1";
+        const bool thumbnail = first == "POST /thumbnail HTTP/1.1";
+        if (!pair && !heartbeat && !list && !save && !thumbnail && first != "POST /upload HTTP/1.1")
             return reply("404 Not Found", "Not found.");
         const bool paired = headers.value("authorization") == "Bearer " + session.token;
         if (pair && !paired && !session.pair(headers.value("x-kobalt-code"))) {
@@ -359,7 +638,9 @@ private:
             return reply("403 Forbidden", "Open the current link on your reader.");
         // A browser left open must not extend the ten-minute session.
         if (heartbeat)
-            return reply("200 OK", "connected");
+            return reply("200 OK", session.downloads.load() ? "downloads" : "connected");
+        if (list || save || thumbnail)
+            return serveBook(list, thumbnail, headers.value("x-kobalt-name"));
         if (!session.status.receiving.isEmpty())
             return reply("409 Conflict", "Another book is transferring. Try again shortly.");
         bool ok = false;
@@ -547,23 +828,29 @@ public:
 
     // Only read the GUI owner's guarded pointer in GUI-thread callbacks.
     QPointer<TransferServer> owner;
-    std::atomic_bool cancelled{ false };
+    std::atomic_bool cancelled{ false }, downloads{ false };
     TransferStatus result;
+    TransferCatalog catalog;
 
 private:
     const QString address, directory, requiredMount;
 
     void run() override
     {
-        Session session{ directory, requiredMount, cancelled, [this](const TransferStatus &status) {
-                            qt::invoke(
-                                    this,
-                                    [this, status] {
-                                        if (owner && !cancelled.load() && owner->changed)
-                                            owner->changed(status);
-                                    },
-                                    Qt::QueuedConnection);
-                        } };
+        Session session{ directory,
+                         requiredMount,
+                         cancelled,
+                         downloads,
+                         catalog,
+                         [this](const TransferStatus &status) {
+                             qt::invoke(
+                                     this,
+                                     [this, status] {
+                                         if (owner && !cancelled.load() && owner->changed)
+                                             owner->changed(status);
+                                     },
+                                     Qt::QueuedConnection);
+                         } };
         {
             QTcpServer listener;
             if (!cancelled.load()) {
@@ -596,11 +883,12 @@ TransferServer::~TransferServer()
 }
 
 void TransferServer::start(const QString &ipv4, const QString &directory,
-                           const QString &requiredMount)
+                           const QString &requiredMount, TransferCatalog catalog)
 {
     if (worker)
         return;
     worker = new Worker(this, ipv4, directory, requiredMount);
+    worker->catalog = std::move(catalog);
     connect(worker, &QThread::finished, this, [this] {
         const auto result = worker->result;
         worker = nullptr;
@@ -609,6 +897,12 @@ void TransferServer::start(const QString &ipv4, const QString &directory,
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);
     worker->start();
+}
+
+void TransferServer::allowDownloads(bool enabled)
+{
+    if (worker)
+        worker->downloads.store(enabled);
 }
 
 void TransferServer::stop()

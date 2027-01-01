@@ -1,9 +1,31 @@
 #pragma once
+#include <QImage>
+#include <QMap>
 #include <QObject>
 #include <QString>
 #include <functional>
 
 namespace kobalt::library {
+class Store;
+
+// Value snapshot for a worker. No live catalogue or UI objects cross threads.
+struct TransferCatalog
+{
+    struct Entry
+    {
+        QString title, author, cover;
+        qint64 size = 0, modified = 0;
+        bool hidden = false;
+    };
+
+    QMap<QString, Entry> entries;
+    // A platform may have another cache keyed by file attributes. Never
+    // invoke an opening, scanning or cover-generation path on a miss.
+    std::function<QImage(const QString &, qint64, qint64)> cachedCover;
+};
+
+TransferCatalog transferCatalog(const Store &store, const QString &directory);
+
 struct TransferStatus
 {
     // Only qrUrl contains the random session credential. Never log it or code.
@@ -26,7 +48,10 @@ public:
 
     std::function<void(const TransferStatus &)> changed;
     // A removable storage host can require an existing writable mount.
-    void start(const QString &ipv4, const QString &directory, const QString &requiredMount = {});
+    void start(const QString &ipv4, const QString &directory, const QString &requiredMount = {},
+               TransferCatalog catalog = {});
+    // Applies to the current session only. A new worker always starts with it off.
+    void allowDownloads(bool enabled);
     void stop();
 
 private:

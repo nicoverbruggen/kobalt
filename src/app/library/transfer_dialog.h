@@ -15,6 +15,7 @@ public:
     void importing();
     void importFailed();
     std::function<void()> done, hidden;
+    std::function<void(bool)> downloadsChanged;
 
 protected:
     void resizeEvent(QResizeEvent *event) override;

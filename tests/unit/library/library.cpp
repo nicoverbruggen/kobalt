@@ -264,12 +264,16 @@ void checkFixedLibrary(const QTemporaryDir &root)
     const auto scan = [&](Store &store, bool onOpen = false) {
         checkedOutside.store(false);
         store.scan(onOpen);
+        require(!store.fixedFolderSelected(), "An unresolved shelf was a transfer destination");
         require(!store.index().books.contains(outside),
                 "The global book remained available while checking the private folder");
         waitForScan(store);
     };
-    const auto checkNested = [&](Store &store) {
+    const auto checkNested = [&](Store &store, bool canConfirm = true) {
         scan(store);
+        require(store.index().restrictedFolder == preferred, "The private shelf lost its scope");
+        require(store.fixedFolderSelected() == canConfirm,
+                "Only a confirmed private shelf may receive transfers");
         require(!checkedOutside.load(), "A dedicated Library also scanned the rest of the drive");
         require(store.index().visibleCount() == 1 && store.index().books.contains(nested)
                         && !store.index().books.contains(outside),
@@ -495,7 +499,9 @@ void checkFixedLibrary(const QTemporaryDir &root)
         const auto series = preferred + "/Series";
         const auto access = QFile::permissions(series);
         require(QFile::setPermissions(series, QFileDevice::ExeOwner), "Block the private series");
-        checkNested(reopened);
+        // A failed listing keeps the cached shelf, but cannot select a destination.
+        // Privileged test runners may still be able to read the directory.
+        checkNested(reopened, QFileInfo(series).isReadable());
         write(direct, epub("Three", "", true, { 40, 60 }));
         scan(reopened, true);
         require(QFile::setPermissions(series, access), "Restore the private series");
@@ -515,6 +521,7 @@ void checkFixedLibrary(const QTemporaryDir &root)
         reopened.scan();
         require(catalogue.tryAcquire(1, 4000), "The switch to the global catalogue did not start");
         reopened.finishScan();
+        require(!reopened.fixedFolderSelected(), "A cancelled switch selected a transfer folder");
         require(reopened.index().books.contains(nested)
                         && !reopened.index().books.contains(outside),
                 "Cancelling the switch to the global catalogue changed the private shelf");
@@ -541,6 +548,7 @@ void checkFixedLibrary(const QTemporaryDir &root)
                 "Resuming a public book must clear its mark without exposing it on a private shelf");
         require(QDir().rename(device, device + "-offline"), "Could not detach the test Library");
         scan(reopened);
+        require(!reopened.fixedFolderSelected(), "An unavailable shelf allowed transfers");
         require(reopened.index().books.contains(direct)
                         && !reopened.index().books.contains(outside),
                 "A failed listing exposed cached books outside the dedicated Library");
@@ -725,6 +733,20 @@ int main(int argc, char **argv)
     checkMetadataDirection();
     // Metadata from EPUB 3 and EPUB 2 packages, with a percent-encoded cover path.
     {
+        const auto transferable = [](const QByteArray &bytes) {
+            QBuffer buffer;
+            buffer.setData(bytes);
+            buffer.open(QIODevice::ReadOnly);
+            return inspectTransferBook(buffer, "book.epub") == BookMetadata::Result::Ok;
+        };
+        require(transferable(epub("A", "B", true)), "Rejected a valid EPUB");
+        require(!transferable(
+                        epub("A", "B", true, { 10, 10 }, { { "META-INF/license.lcpl", "{}" } })),
+                "Accepted a protected upload");
+        require(!transferable(zip({ { "mimetype", "application/epub+zip" },
+                                    { "META-INF/container.xml", container },
+                                    { "OEBPS/content.opf", "<package/>" } })),
+                "Accepted a package with no content");
         const auto three = metadataOf(epub("Persuasion", "Jane Austen", true));
         require(three.result == BookMetadata::Result::Ok, "An EPUB 3 book was not read");
         require(three.title == "Persuasion" && three.author == "Jane Austen",

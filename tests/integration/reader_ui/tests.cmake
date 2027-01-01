@@ -50,6 +50,7 @@ foreach(check androidKeyboardHandoff widgetKeyboardEntry widgetKeyboardAccents w
         librarySettingsCaptions
         libraryAbout libraryTrialUpdates libraryUpdateSettings updateWindowTakesTouch updateWindowKeepsLargePrintOut
         libraryFolderPicker
+        libraryTransfer
         libraryScanCaption
         libraryUnavailableBook
         libraryThemeSurface

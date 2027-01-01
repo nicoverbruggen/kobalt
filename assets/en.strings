@@ -408,6 +408,33 @@
 "library.check_at_start_description" = "Looks for added, changed and removed files.";
 "library.rescan" = "Rescan all folders";
 "library.rescan_books" = "Rescan books";
+"transfer.title" = "Transfer Books";
+"transfer.offline" = "Connect to Wi-Fi to transfer books.";
+"transfer.no_address" = "Couldn't get a Wi-Fi address. Check your connection and try again.";
+"transfer.checking" = "Wait for the Library to finish scanning or rescan your books.";
+"transfer.instructions" = "Use the same Wi-Fi network on both devices.";
+"transfer.scan" = "SCAN QR CODE";
+"transfer.or" = "OR";
+"transfer.manual" = "OPEN IN BROWSER";
+"transfer.no_pin" = "No PIN needed.";
+"transfer.address" = "Type this address";
+"transfer.pin" = "Enter this PIN";
+"transfer.experimental" = "Wi-Fi transfer is experimental. If it fails, restart your reader, reconnect to Wi-Fi and try again.";
+"transfer.private" = "Books will only appear in Kobalt Library.";
+"transfer.public" = "Books will be saved on your device.";
+"transfer.starting" = "Starting transfer…";
+"transfer.waiting" = "Waiting for books…";
+"transfer.receiving" = "Receiving a book…";
+"transfer.stop" = "Stop transfer";
+/* Arguments: %1 */
+"transfer.one" = "1 book received · %1 MB";
+/* Arguments: %1, %2 */
+"transfer.many" = "%1 books received · %2 MB";
+"transfer.expired" = "The transfer ended after 10 minutes of inactivity.";
+"transfer.lost" = "The Wi-Fi connection changed. Start a new transfer to send more books.";
+"transfer.failed" = "Couldn't receive books. Check your Wi-Fi connection and available space, then try again.";
+"transfer.importing" = "Looking for new books…";
+"transfer.import_failed" = "Your books were saved, but your Kobo hasn't finished refreshing My Books.";
 "library.fixed_folder_body" = "Copy books to %1, then rescan.";
 "library.folders_description" = "Removing a folder removes its books from your library without deleting the files or your reading progress.";
 "library.continue_reading" = "Continue reading";

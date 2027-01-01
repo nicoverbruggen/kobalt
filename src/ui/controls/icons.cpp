@@ -995,7 +995,7 @@ QIcon controlIcon(ControlIcon icon, QColor color, bool sideButtons)
             && icon != ControlIcon::Power && icon != ControlIcon::Battery
             && icon != ControlIcon::ExpandPanel && icon != ControlIcon::CollapsePanel
             && icon != ControlIcon::WikipediaSearch && icon != ControlIcon::BoldSquare
-            && icon != ControlIcon::SearchOptions
+            && icon != ControlIcon::SearchOptions && icon != ControlIcon::WifiHigh
             && (icon < ControlIcon::Lotus || icon > ControlIcon::Gauge)
             && (icon < ControlIcon::SearchChapter || icon > ControlIcon::SearchAfter)
             && (icon < ControlIcon::ClockCountdown || icon > ControlIcon::TextTSlash)

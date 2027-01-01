@@ -182,11 +182,57 @@ Package readPackage(const QByteArray &bytes)
     return result;
 }
 
+bool validTransferEpub(QIODevice &source)
+{
+    Publication publication;
+    QString error;
+    if (!publication.inspect(source, &error) || publication.protectedBook())
+        return false;
+    const auto package = Publication::packagePath(
+            member(source, publication, "META-INF/container.xml", xmlLimit));
+    if (package.isEmpty())
+        return false;
+    // Shelf metadata tolerates incomplete books. For an upload, require a
+    // well-formed package with a spine pointing to actual content. Avoid
+    // decoding covers or loading chapters while the upload is pending.
+    QXmlStreamReader xml(member(source, publication, package, xmlLimit));
+    QSet<QString> items;
+    QString section;
+    bool content = false;
+    int depth = 0;
+    while (!xml.atEnd()) {
+        xml.readNext();
+        if (xml.isDTD() || xml.isEntityReference())
+            return false;
+        if (xml.isEndElement())
+            --depth;
+        if (!xml.isStartElement())
+            continue;
+        ++depth;
+        if (depth == 1 && xml.name() != QStringLiteral("package"))
+            return false;
+        if (depth == 2)
+            section = xml.name().toString();
+        if (depth != 3)
+            continue;
+        if (section == "manifest" && xml.name() == QStringLiteral("item")) {
+            const auto id = xml.attributes().value("id").toString();
+            const auto path = resolve(package, xml.attributes().value("href").toString());
+            if (!id.isEmpty() && publication.sizes().value(path) > 0)
+                items.insert(id);
+        } else if (section == "spine" && xml.name() == QStringLiteral("itemref")
+                   && items.contains(xml.attributes().value("idref").toString())) {
+            content = true;
+        }
+    }
+    return content && !xml.hasError();
+}
+
 } // namespace
 
 const QStringList &localBookExtensions()
 {
-    // Match the compound KePub suffix first.
+    // Opt formats into Wi-Fi explicitly. Match the compound KePub suffix first.
     static const QStringList extensions{ ".kepub.epub", ".epub", ".epub3", ".fb2",
                                          ".fb2.zip",    ".txt",  ".md",    ".markdown" };
     return extensions;
@@ -198,6 +244,19 @@ int bookExtensionStart(const QString &name)
         if (name.endsWith(suffix, Qt::CaseInsensitive))
             return int(name.size() - suffix.size());
     return -1;
+}
+
+BookPreview::Result inspectTransferBook(QIODevice &source, const QString &name,
+                                        const std::atomic_bool *cancelled)
+{
+    using Result = BookPreview::Result;
+    const auto *provider = BookProviders::builtIn().resolve({ name });
+    if (!provider)
+        return Result::Unreadable;
+    if (provider->isLocalEpub())
+        return validTransferEpub(source) ? Result::Ok : Result::Unreadable;
+    return provider->preview ? readBookMetadata(source, name, {}, cancelled).result
+                             : Result::Unreadable;
 }
 
 BookMetadata readBookMetadata(QIODevice &source, const QString &name, QSize maxCover,

@@ -145,6 +145,7 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
     saving.setInterval(500);
     connect(&saving, &QTimer::timeout, this, &Store::queueSave);
     scanner.selected = [this](const QString &scope, const QVector<Scanner::HostBook> &host) {
+        folderSelected = true;
         fixed->restrictedFolder = scope;
         fixed->books.clear();
         fixed->recentOnly.clear();
@@ -330,6 +331,7 @@ void Store::setFixedFolder(const Folder &root, const QString &preferred)
     // Start empty, even with a cached global catalogue. The worker must
     // decide which books can be shown before the first frame lists any.
     preferredFolder = QDir::cleanPath(preferred);
+    folderSelected = false;
     fixed->restrictedFolder = preferredFolder;
 }
 
@@ -356,6 +358,7 @@ void Store::scan(bool onOpen)
     removedFolders.clear();
     readCount = 0;
     if (fixed) {
+        folderSelected = false;
         const auto &root = fixed->folders.first();
         const bool known = data.hasFolder(root.key);
         const bool retireShelf = fixed->restrictedFolder.isEmpty();

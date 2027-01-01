@@ -25,6 +25,15 @@ This guide explains how Kobalt works, what it does with your reading data, how i
 - **Highlights and notes in Kobo's cloud.** Kobalt keeps your bookmarks, highlights and notes on the device. They are not sent to Kobo or to a sync server, and they do not appear in Kobo's own reader.
 - **Firmware.** Kobalt needs a supported Kobo software version: 4.38 or later 4.x with the Qt 5 package, or 5.18 or later with the Qt 6 package. Check your version before you install.
 
+## Send books over Wi-Fi
+
+1. Connect your Kobo or PocketBook and your phone or computer to the same trusted Wi-Fi network. No internet connection is needed. The connection is local and unencrypted. Some guest networks prevent devices from reaching each other.
+2. Choose **More > Transfer Books** in Kobalt Library. With the Library off, choose **Transfer Books** in Manage Kobalt on Kobo or in the Kobalt menu on PocketBook. If needed, PocketBook prompts you to connect.
+3. Scan the QR code. Alternatively, type the full address shown on your reader into a browser and enter the four-digit PIN.
+4. Choose books or drop them onto the page. Keep the page open until the transfers finish, then tap **Done** on your reader.
+
+You can send several DRM-free books at once. Supported formats include EPUB, KEPUB, FB2, FB2.ZIP, UTF-8 plain text and Markdown. Each upload can be up to 200 MB. Markdown and TXT must also fit in the reader’s available memory. Large FictionBooks need free storage for chapters and images. Anyone with the QR link or pairing code on your network can send books while the screen is active. The page cannot list or download your books. See [Transfer Books](reader/library.md#transfer-books) for file locations and interruptions.
+
 ## Syncing your progress
 
 Kobalt can sync in two ways:

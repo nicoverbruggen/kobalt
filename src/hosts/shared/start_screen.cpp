@@ -162,6 +162,7 @@ void StartScreen::buildLibrary()
     view->exitApp = libraryExitAction;
     view->exitToHome = exitDestination == Destination::Home;
     view->openPocketBookIntegration = openPocketBookIntegration;
+    view->transfer = transfer;
     view->providerIds = providerIds;
     view->checkForUpdate = updateCheck;
     view->updatePreference = updatePreference;
@@ -303,6 +304,13 @@ void StartScreen::saveUpdatePreference(const QString &key, const QJsonValue &val
 void StartScreen::setLibraryRescanAction(std::function<void()> action)
 {
     libraryRescanAction = std::move(action);
+}
+
+void StartScreen::setTransferAction(library::TransferAction action)
+{
+    transfer = std::move(action);
+    if (view)
+        view->transfer = transfer;
 }
 
 void StartScreen::setLibraryExitAction(std::function<void()> action,

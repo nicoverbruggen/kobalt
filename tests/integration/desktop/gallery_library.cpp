@@ -1,4 +1,6 @@
 #include "ui/controls/loading.h"
+#include "app/library/transfer_dialog.h"
+#include "library/transfer_server.h"
 #include "support/strings.h"
 #include "app/reader/views/reading_page.h"
 #include "render/page_content.h"
@@ -132,6 +134,48 @@ void ScreenshotTests::screens()
     QVERIFY(fixture.press("settingsClose"));
     QTRY_VERIFY(!fixture.visible("settingsPanel"));
     captureReturnPressed(fixture, name);
+}
+
+void ScreenshotTests::libraryTransfer_data()
+{
+    screenshotVariants();
+}
+
+void ScreenshotTests::libraryTransfer()
+{
+    QFETCH(int, preset);
+    QFETCH(bool, dark);
+    Fixture fixture(dark);
+    QVERIFY(fixture.prepared);
+    selectPreview(fixture, preset);
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
+    auto *parent = start->library();
+    QTRY_COMPARE(parent->size(), librarySize(preset));
+    const auto name = screenshotDevice(preset) + '-' + screenshotTheme(dark);
+    library::Index index;
+    library::LibraryView view(index, {}, parent, "/mnt/onboard");
+    view.setGeometry(parent->rect());
+    view.setDark(dark);
+    view.createSettings = parent->createSettings;
+    view.exitApp = [] { };
+    view.transfer.show = [](QWidget *owner) {
+        auto *dialog = new library::TransferDialog(owner, false);
+        library::TransferStatus state;
+        state.url = "http://192.0.2.42:8080";
+        state.qrUrl = state.url + "/#0123456789abcdef0123456789abcdef";
+        state.code = "0482";
+        dialog->updateStatus(state);
+        dialog->show();
+        return dialog;
+    };
+    view.show();
+    view.findChild<QPushButton *>("libraryMore")->click();
+    auto *entry = view.findChild<QPushButton *>("libraryMoreTransfer");
+    QVERIFY(entry && entry->isVisible());
+    QVERIFY(capture(fixture, name + "-library-transfer-entry"));
+    entry->click();
+    QVERIFY(view.findChild<QWidget *>("transferBooks")->isVisible());
+    QVERIFY(capture(fixture, name + "-library-transfer"));
 }
 
 void ScreenshotTests::librarySettings_data()

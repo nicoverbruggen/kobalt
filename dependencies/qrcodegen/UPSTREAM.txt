@@ -1,0 +1,5 @@
+The C source and header come unchanged from the c directory of
+[Project Nayuki QR Code generator v1.8.0](https://github.com/nayuki/QR-Code-generator/tree/v1.8.0/c).
+The release archive at https://codeload.github.com/nayuki/QR-Code-generator/tar.gz/refs/tags/v1.8.0
+has SHA-256 `2ec0a4d33d6f521c942eeaf473d42d5fe139abcfa57d2beffe10c5cf7d34ae60`.
+Both files include the MIT license. Keep the notice in assets/notices/qrcodegen in sync.

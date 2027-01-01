@@ -24,6 +24,17 @@
   },
   {
     "group": "kobalt",
+    "name": "QR Code generator",
+    "version": "1.8.0",
+    "description": "QR codes for local book transfers. Copyright Project Nayuki.",
+    "license": "MIT",
+    "url": "https://www.nayuki.io/page/qr-code-generator-library",
+    "notices": [
+      "qrcodegen"
+    ]
+  },
+  {
+    "group": "kobalt",
     "name": "Qt",
     "version": "Android 6.11.3; device-supplied on Kobo",
     "description": "Application controls, graphics, networking, sensors and database access. Copyright The Qt Company Ltd. and other contributors. Android bundles Qt and its third-party code. Open-source license texts are included below; Qt also offers commercial licenses.",

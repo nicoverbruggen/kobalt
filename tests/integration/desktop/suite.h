@@ -600,6 +600,8 @@ private slots:
     void otaTrial();
     void librarySettings_data();
     void librarySettings();
+    void libraryTransfer_data();
+    void libraryTransfer();
     void libraryAbout_data();
     void libraryAbout();
     void pocketbookIntegration_data();

@@ -6,6 +6,8 @@
 #include "app/library/book_pages.h"
 #include "app/library/library_view.h"
 #include "app/library/library_settings.h"
+#include "app/library/transfer_dialog.h"
+#include "library/transfer_server.h"
 #include "app/about/acknowledgments.h"
 #include "library/arrangement.h"
 #include "library/library_store.h"
@@ -23,6 +25,7 @@
 #include "ui/dialogs/action_menu.h"
 #include "ui/dialogs/choice_modal.h"
 #include "ui/style/look.h"
+#include "ui/style/fonts.h"
 #include "ui/style/metrics.h"
 #include "ui/style/theme.h"
 #include <QDialog>
@@ -103,6 +106,140 @@ void ReaderUiTests::libraryFolderPicker()
         if (QString::fromLatin1(name) == "libraryFoldersAdd")
             view->findChild<QPushButton *>("libraryFoldersBack")->click();
     }
+}
+
+void ReaderUiTests::libraryTransfer_data()
+{
+    variants();
+}
+
+void ReaderUiTests::libraryTransfer()
+{
+    QFETCH(bool, dark);
+    QFETCH(int, ppi);
+    ui::setDensity(ppi);
+    library::Index index;
+    library::LibraryView view(index, {}, nullptr, "/mnt/onboard");
+    view.resize(ui::px(1072), ui::px(1448));
+    view.setDark(dark);
+    view.show();
+    bool connected = false;
+    int stopped = 0;
+    library::TransferDialog *dialog = nullptr;
+    view.transfer.disabledReason = [&] {
+        return connected ? QString() : strings::get("transfer.offline");
+    };
+    view.transfer.show = [&](QWidget *owner) {
+        const auto scale = ui::textScale();
+        if (dark)
+            ui::setTextScale(ui::largeTextScale(1.25));
+        dialog = new library::TransferDialog(owner, true);
+        ui::setTextScale(scale);
+        dialog->done = [&] { ++stopped; };
+        dialog->show();
+        return dialog;
+    };
+    const auto entry = [&] {
+        view.findChild<QPushButton *>("libraryMore")->click();
+        for (auto *button : view.findChildren<QPushButton *>("libraryMoreTransfer"))
+            if (button->isVisible())
+                return button;
+        return static_cast<QPushButton *>(nullptr);
+    };
+    auto *button = entry();
+    QVERIFY(button && !button->isEnabled());
+    QVERIFY(!ui::controlIcon(ui::ControlIcon::WifiHigh, Qt::black).isNull());
+    QCOMPARE(button->accessibleDescription(), strings::get("transfer.offline"));
+    connected = true;
+    view.refreshTransferAvailability();
+    QVERIFY(button->isVisible() && button->isEnabled());
+    QVERIFY(button->accessibleDescription().isEmpty());
+    view.refreshTransferAvailability(false);
+    QVERIFY(button->isVisible() && !button->isEnabled());
+    QVERIFY(view.dismiss());
+    button = entry();
+    QVERIFY(button && button->isEnabled());
+    button->click();
+    QVERIFY(dialog && dialog->isVisible() && !view.canCaptureForSleep());
+    library::TransferStatus state;
+    state.url = "http://192.168.100.101:44973";
+    state.qrUrl = state.url + "/#0123456789abcdef0123456789abcdef";
+    state.code = "0123";
+    dialog->updateStatus(state);
+    auto *qr = dialog->findChild<QLabel *>("transferQr");
+    auto *code = dialog->findChild<QLabel *>("transferCode");
+    auto *address = dialog->findChild<QLabel *>("transferAddress");
+    auto *finish = dialog->findChild<QPushButton *>("transferDone");
+    auto *destination = dialog->findChild<QLabel *>("transferDestination");
+    auto *notice = dialog->findChild<QLabel *>("transferExperimental");
+    QVERIFY(qr && code && address && finish && destination && notice);
+    QVERIFY(notice->isVisible());
+    QVERIFY(notice->font().italic());
+    auto *scan = dialog->findChild<QLabel *>("transferScan");
+    auto *manual = dialog->findChild<QLabel *>("transferManual");
+    auto *status = dialog->findChild<QLabel *>("transferStatus");
+    QVERIFY(scan && manual && status);
+    QCOMPARE(scan->text(), strings::get("transfer.scan"));
+    QCOMPARE(manual->text(), strings::get("transfer.manual"));
+    const bool stacked = manual->y() > qr->geometry().bottom();
+    QVERIFY(stacked || scan->x() < manual->x());
+    auto *open = dialog->findChild<QLabel *>("transferOpen");
+    QVERIFY(open);
+    const auto pairingOffset = [&] {
+        auto bounds = open->geometry().united(code->geometry());
+        bounds.translate(open->parentWidget()->pos());
+        return qAbs(bounds.center().y() - qr->geometry().center().y());
+    };
+    if (!stacked)
+        QVERIFY(pairingOffset() <= 1);
+    QCOMPARE(status->text(), strings::get("transfer.waiting"));
+    QVERIFY(status->parentWidget() != notice->parentWidget());
+    QCOMPARE(notice->text(), strings::get("transfer.experimental"));
+    QVERIFY(qr->isVisible() && !qr->pixmap().isNull());
+    QCOMPARE(qr->pixmap().toImage().pixelColor(0, 0), QColor(Qt::white));
+    QCOMPARE(address->text(), state.url);
+    QCOMPARE(code->text(), state.code);
+    QVERIFY(code->font().bold());
+    QCOMPARE(code->font().family(), ui::chromeFont().family());
+    QCOMPARE(destination->text(), strings::get("transfer.private"));
+    QVERIFY(view.rect().contains(dialog->card()->geometry()));
+    view.resize(ui::px(760), ui::px(1280));
+    QTRY_VERIFY(manual->y() > qr->geometry().bottom());
+    QVERIFY(address->isVisible() && code->isVisible());
+    QCOMPARE(address->text(), state.url);
+    QVERIFY(view.rect().contains(dialog->card()->geometry()));
+    view.resize(ui::px(1448), ui::px(1072));
+    QCOMPARE(dialog->size(), view.size());
+    QVERIFY(pairingOffset() <= 1);
+    QCOMPARE(scan->geometry().center().y(), manual->geometry().center().y());
+    QVERIFY(view.rect().contains(dialog->card()->geometry()));
+    QVERIFY(qr->pixmap().width() >= 2 * 41);
+    QVERIFY(finish->isVisible());
+    QCOMPARE(finish->text(), strings::get("common.done"));
+    state.receiving = "Novel.epub";
+    dialog->updateStatus(state);
+    QCOMPARE(finish->text(), strings::get("transfer.stop"));
+    finish->click();
+    finish->click();
+    QCOMPARE(stopped, 1);
+    state.receiving.clear();
+    state.stopped = true;
+    state.received = 1;
+    state.bytes = 2300000;
+    dialog->updateStatus(state, true);
+    QVERIFY(!notice->isVisible());
+    QVERIFY(qr->pixmap().isNull() && address->text().isEmpty() && code->text().isEmpty());
+    QVERIFY(dialog->findChild<QLabel *>("modalDescription")->text().contains("2.3 MB"));
+    dialog->importing();
+    QVERIFY(!finish->isEnabled());
+    dialog->importFailed();
+    QVERIFY(finish->isEnabled());
+    bool hidden = false;
+    dialog->hidden = [&] { hidden = true; };
+    dialog->hide();
+    QVERIFY(hidden);
+    delete dialog;
+    QVERIFY(view.canCaptureForSleep());
 }
 
 // Checks that a scan or reorder cannot redirect a press to a different book.

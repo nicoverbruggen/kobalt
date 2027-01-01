@@ -328,6 +328,7 @@ void DesktopTests::libraryRecoveryNotice()
     library::Store store(directory.path(), std::make_shared<library::LocalSource>());
     // As on Kobo: the first scan falls back from a preferred folder that does not exist.
     store.setFixedFolder({ directory.path(), "Books" }, directory.filePath("preferred"));
+    QVERIFY(!store.fixedFolderSelected());
     qreal textScale = 1;
     const auto resetScale = qScopeGuard([] { ui::setLargeText(1); });
     shell::StartScreen start(desktop::readerHostServices().display.presentation, store,
@@ -351,6 +352,7 @@ void DesktopTests::libraryRecoveryNotice()
     store.scan();
     QTRY_VERIFY_WITH_TIMEOUT(!store.scanning(), 10000);
     QTRY_VERIFY(store.index().restrictedFolder.isEmpty());
+    QVERIFY(store.fixedFolderSelected());
     QCoreApplication::processEvents();
     QVERIFY(ok() && shows("recovery.title"));
     // A new view shows the notice again.

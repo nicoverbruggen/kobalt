@@ -1,5 +1,6 @@
 file(GLOB_RECURSE application CONFIGURE_DEPENDS "*.cpp")
-add_library(kobalt_app OBJECT ${application})
+add_library(kobalt_app OBJECT ${application} "${KOBALT_ROOT}/dependencies/qrcodegen/qrcodegen.c")
+set_source_files_properties("${KOBALT_ROOT}/dependencies/qrcodegen/qrcodegen.c" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 set_target_properties(kobalt_app PROPERTIES AUTOMOC OFF POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(kobalt_app PRIVATE
     kobalt_assets kobalt_dictionaries kobalt_engine kobalt_library kobalt_model kobalt_platform

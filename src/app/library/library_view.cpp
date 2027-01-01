@@ -1,6 +1,7 @@
 #include "ui/controls/panel.h"
 #include "ui/controls/buttons/caption_dropdown.h"
 #include "library_view.h"
+#include "transfer_dialog.h"
 #include "ui/controls/text.h"
 #include "ui/style/widget_theme.h"
 #include "library_settings.h"
@@ -309,6 +310,8 @@ QWidget *LibraryView::buildEmpty()
 
 void LibraryView::refresh(bool value, int count, bool immediate)
 {
+    if (moreSheet && moreSheet->isVisible() && (immediate || scanning != value))
+        refreshTransferAvailability();
     scanning = value;
     found = count;
     // A rescan can change which books the Library is allowed to show.
@@ -460,6 +463,10 @@ void LibraryView::prepareForSleep()
 
 void LibraryView::pageButton(int direction)
 {
+    if (transferDialog) {
+        ui::turnVisiblePageControl(transferDialog, direction);
+        return;
+    }
     if (!isVisible() || !isEnabled() || overlay || (sortSheet && sortSheet->isVisible()))
         return;
     if (moreSheet && moreSheet->isVisible()) {
@@ -477,6 +484,8 @@ void LibraryView::pageButton(int direction)
 
 bool LibraryView::dismiss()
 {
+    if (transferDialog)
+        return true;
     if (overlay || (sortSheet && sortSheet->isVisible()) || (moreSheet && moreSheet->isVisible())) {
         dismissOverlay();
         return true;
@@ -868,6 +877,20 @@ void LibraryView::confirmRemove(const QString &key)
     modal->setFocus();
 }
 
+void LibraryView::refreshTransferAvailability(bool connected)
+{
+    auto *row = moreSheet && moreSheet->isVisible() ? moreSheet->action("libraryMoreTransfer")
+                                                    : nullptr;
+    if (!row || !transfer.disabledReason)
+        return;
+    const auto reason = connected ? transfer.disabledReason() : strings::get("transfer.offline");
+    if (row->isEnabled() == reason.isEmpty() && row->accessibleDescription() == reason)
+        return;
+    row->setEnabled(reason.isEmpty());
+    row->setAccessibleDescription(reason);
+    row->update();
+}
+
 void LibraryView::showMoreSheet()
 {
     if (moreSheet && moreSheet->isVisible()) {
@@ -876,7 +899,9 @@ void LibraryView::showMoreSheet()
     }
     closeOverlay();
     const bool words = savedWords && features::enabled(readerPreferences(), features::Words);
-    if (moreSheet && moreSheetWords != words) {
+    if (moreSheet
+        && (moreSheetWords != words
+            || bool(moreSheet->action("libraryMoreTransfer")) != bool(transfer.show))) {
         moreSheet->deleteLater();
         moreSheet = nullptr;
     }
@@ -907,6 +932,23 @@ void LibraryView::showMoreSheet()
                                             if (rescan)
                                                 rescan();
                                         }));
+        }
+        if (transfer.show) {
+            items.append(ui::actionItem(
+                    strings::get("transfer.title"), "libraryMoreTransfer",
+                    ui::ControlIcon::WifiHigh,
+                    [this] {
+                        const auto reason =
+                                transfer.disabledReason ? transfer.disabledReason() : QString();
+                        if (!reason.isEmpty()) {
+                            showNotice(strings::get("transfer.title"), reason);
+                            return;
+                        }
+                        transferDialog = transfer.show(this);
+                        if (transferDialog)
+                            setDark(dark);
+                    },
+                    true));
         }
         if (words)
             items.append(ui::actionItem(
@@ -943,6 +985,7 @@ void LibraryView::showMoreSheet()
     moreSheet->setGeometry(rect());
     moreSheet->fitCard();
     moreSheet->show();
+    refreshTransferAvailability();
     moreSheet->raise();
     moreSheet->setFocus();
 }

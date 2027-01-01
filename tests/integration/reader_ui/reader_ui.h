@@ -61,6 +61,8 @@ private slots:
     void regularIconWeight();
     void libraryFolderPicker_data();
     void libraryFolderPicker();
+    void libraryTransfer_data();
+    void libraryTransfer();
     void libraryPressKeepsBookIdentity();
     void libraryActionButtons_data();
     void libraryActionButtons();

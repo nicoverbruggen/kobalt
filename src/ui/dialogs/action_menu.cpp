@@ -67,7 +67,10 @@ protected:
                                  side, side));
         }
         const auto title = elideInterfaceText(text(), painter.font(), available);
-        if (item.description.isEmpty()) {
+        // An open menu can gain or lose an explanation as a service becomes
+        // available. Keep the same row, its focus and the current page.
+        const auto description = accessibleDescription();
+        if (description.isEmpty()) {
             const QRect label(textLeft, 0, available, height());
             if (needsPrivateText(title, painter.font()))
                 drawSegmentPrivateText(painter, label, title, Qt::AlignLeft);
@@ -75,7 +78,7 @@ protected:
                 drawOpticalText(painter, label, title);
         } else {
             const auto detailFont = interfaceFont(metrics::chrome::descriptionText);
-            const auto detail = elideInterfaceText(item.description, detailFont, available);
+            const auto detail = elideInterfaceText(description, detailFont, available);
             const int titleHeight = interfaceInkBounds(title, painter.font()).height();
             const int detailHeight = interfaceInkBounds(detail, detailFont).height();
             const int gap = px(9);

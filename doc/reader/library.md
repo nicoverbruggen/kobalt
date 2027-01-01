@@ -118,6 +118,15 @@ On Kobo, Tolino, PocketBook, Kindle, Android and desktop, open UTF-8 files with 
 
 Kobalt keeps your Markdown position and annotations in its profile. Both the Markdown source and its rendered HTML must fit in the reader’s memory budget. Empty files, invalid UTF-8 and binary files are unsupported.
 
+## Transfer Books
+
+- On Kobo and PocketBook, [send books from a browser](../guide.md#send-books-over-wi-fi) while Wi-Fi is connected. Each session has a new link and code. The receiver tries port 8080 first. If it is busy, use the alternative port shown on the reader or scan the QR code. The receiver closes after ten minutes without activity, even when a browser is still checking the connection.
+- A green dot means connected. Amber means the browser is trying to reconnect. Transfers pause while offline. If the dot turns red, check the network and the reader. A new session requires pairing again. The transfer list distinguishes sent, skipped and failed books.
+- Books go to `Books/Kobalt/` on internal storage. On Kobo, a private shelf in **Kobalt Library** receives books in `.adds/kobalt/books/` and refreshes only in Kobalt.
+- You can send unprotected `.epub`, `.kepub.epub`, `.epub3`, `.fb2`, `.fb2.zip`, `.txt`, `.md` and `.markdown` files. A FictionBook archive must contain a single FB2 document. Nickel's converted `.txt.epub` files need their original chapter paths and are excluded. Within one session, Kobalt compares completed uploads and skips identical copies even if you rename them. If a different file has the same name or you start a new session, Kobalt adds a number before the extension. The original book and its reading position stay intact.
+- **Stop transfer** cancels the current upload. Sleep, USB storage access and a change of network also end the connection. Completed books stay on the device. Start a new session to retry an interrupted book.
+- **Done** closes the receiver and asks Nickel or PocketBook to scan for completed public books. The open Kobalt Library checks for changes even if automatic checks are off. A successful upload means the file was saved. The device library can take longer or skip a book if its format or folder is excluded.
+
 ## Kobo and Tolino
 
 - In Settings > System, turn on **Show Kobalt Library**. The tab appears the next time you see the navigation bar. You can hide it without closing your book. This choice is off by default. It leaves **Open books automatically in Kobalt** and the long-press reader choice available. Your previous Library visibility setting carries over.

@@ -1,6 +1,7 @@
 #pragma once
 #include "platform/api/reader_update.h"
 #include "app/reader_interface.h"
+#include "app/library/transfer_action.h"
 #include "platform/api/keyboard_controller.h"
 #include <QGraphicsItem>
 #include <QHash>
@@ -80,6 +81,7 @@ public:
     void setUpdates(CheckForUpdate check);
     enum class Destination { Quit, Home };
     void setLibraryRescanAction(std::function<void()> action);
+    void setTransferAction(library::TransferAction action);
     void setLibraryExitAction(std::function<void()> action,
                               std::function<void()> openIntegration = {},
                               Destination destination = Destination::Quit);
@@ -152,6 +154,7 @@ private:
     const QStringList providerIds;
     KeyboardFactory keyboard;
     std::function<void()> libraryExitAction, openPocketBookIntegration, libraryRescanAction;
+    library::TransferAction transfer;
     Destination exitDestination = Destination::Quit;
     CheckForUpdate updateCheck;
     UpdateChannelPreference updatePreference;

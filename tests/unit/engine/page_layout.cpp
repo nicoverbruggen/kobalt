@@ -89,6 +89,29 @@ QVector<QImage> paintedRows(kobalt::EngineDocument &model)
     return rows;
 }
 
+// Separate text nodes give each word an unambiguous source position after the styled line.
+void boldReadingFirstLine()
+{
+    const QByteArray text = "When rain fell over town that night the last train left the station "
+                            "and took our letters north.";
+    auto split = text;
+    split.replace(" ", " </span><span>");
+    for (const auto &style : { "color:red", "color:red;font-weight:bold" }) {
+        const auto css = QByteArray("p:first-line{") + style + "}";
+        const QJsonObject settings{ { "bold_reading", "bold" }, { "text_alignment", "left" } };
+        kobalt::EngineDocument prose(kobalt::test::readerFonts());
+        kobalt::EngineDocument control(kobalt::test::readerFonts());
+        open(prose, "<p>" + text + "</p>", css, settings, { 380, 600 });
+        open(control, "<p><span>" + split + "</span></p>", css, settings, { 380, 600 });
+        const auto page = prose.image(0);
+        const auto firstLine = ink(page, true);
+        require(!firstLine.isEmpty() && firstLine.bottom() < ink(page).top(),
+                "The publisher color should apply to the first line only");
+        require(prose.pages() == 1 && control.pages() == 1 && page == control.image(0),
+                "Bold Reading lost or repeated text after a styled first line");
+    }
+}
+
 void floatingInitialLineHeight()
 {
     kobalt::readingPpi.store(96);
@@ -1315,6 +1338,7 @@ void wrapperMargins()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    boldReadingFirstLine();
     hybridBodySize();
     reportedOpeningInitials();
     floatingInitialLineHeight();

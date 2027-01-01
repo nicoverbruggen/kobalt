@@ -6536,11 +6536,17 @@ void processParagraphHorizontal( LVFormatter* fmt, int start, int end, bool isLa
                     // So, get the node (a cloneNode) and offset at which we stopped on,
                     // get its source node, and try to find it in the normal sequence:
                     // we can then restart on it at the same offset/charindex.
-                    lUInt16 orig_offset = 0;
+                    // Blaze: Bold Reading can split a node into different runs in
+                    // each sequence. Match offsets in the node, keeping object indices.
+                    const auto nodeOffset = [fmt](int pos) {
+                        const auto * src = fmt->m_srcs[pos];
+                        return fmt->m_charindex[pos] + ((src->flags & LTEXT_SRC_IS_OBJECT) ? 0 : src->t.offset);
+                    };
+                    int orig_offset = 0;
                     ldomNode * orig_node = (ldomNode *) fmt->m_srcs[wrapPos]->object;
                     if ( orig_node ) {
                         orig_node = orig_node->getCloneNodeSource();
-                        orig_offset = fmt->m_charindex[wrapPos];
+                        orig_offset = nodeOffset(wrapPos);
                     }
                     // First, skip from here until non-first-line-clone
                     int i = wrapPos;
@@ -6552,7 +6558,7 @@ void processParagraphHorizontal( LVFormatter* fmt, int start, int end, bool isLa
                         while (i < fmt->m_length) {
                             ldomNode * node = (ldomNode *) fmt->m_srcs[i]->object;
                             if ( node == orig_node ) {
-                                if ( fmt->m_charindex[i] == orig_offset ) {
+                                if ( nodeOffset(i) == orig_offset ) {
                                     found = true;
                                     break;
                                 }

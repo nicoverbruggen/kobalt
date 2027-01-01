@@ -48,6 +48,7 @@ The rendering policy is `rendering_version` in `cmake/cache-policy.cmake`, plus 
 - The optional `kobalt.shaping.text.250000` property stores the bounded text count used to choose fast shaping. A cache without it computes the count once.
 - The optional `kobalt.body.font.urem256` property stores the size of the book's body text in 256ths of the default font, for Normalize body text size. Only a document opened with the rule on writes it. A cache without it measures the size once, which needs one extra style pass. Zero means that the part of the book in the cache has no body size.
 - The render context also includes the side allowance each paragraph can use for hanging punctuation and glyph overflow. Two columns with hanging punctuation have a larger allowance. A layout with a different allowance is laid out again.
+- Bold Reading has its own layout version in the render context and [saved page counts](book-state.md#page-estimate). Older layouts could repeat words after a styled first line. Only Bold Reading layouts need recalculating for this change. The parsed book stays available.
 
 EPUB parser format changes:
 

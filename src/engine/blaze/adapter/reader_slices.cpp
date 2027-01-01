@@ -450,6 +450,8 @@ QString EngineDocument::estimateKey(const QJsonObject &settings, int slicePages)
     key["registered_fonts"] = layoutFontDigest();
     key["parser_format"] = parserFormat();
     key["rendering_policy"] = QString::fromLatin1(KOBALT_RENDERING_POLICY);
+    if (key.value("bold_reading").toString() == "bold")
+        key["bold_reading_layout"] = boldReadingLayout;
     if (inpageFootnotes_)
         key["footnote_pagination"] = 2;
     if (!key.value("keep_footnotes_together").toBool() || !inpageFootnotes_)

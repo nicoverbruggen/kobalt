@@ -69,6 +69,10 @@ inline constexpr int markdownCacheFormat = 7;
 inline constexpr int fictionBookCacheFormat = 9;
 inline constexpr int plainTextCacheFormat = 11;
 
+// Zero disables Bold Reading. Nonzero values also identify its layout in Blaze's
+// render context and saved page counts. Version 1 could repeat a styled first line.
+inline constexpr int boldReadingLayout = 2;
+
 inline lUInt32 documentCacheChecksum(const QByteArray &policy, int domVersion, int formatVersion)
 {
     const auto digest = QCryptographicHash::hash(policy + '|' + QByteArray::number(formatVersion)

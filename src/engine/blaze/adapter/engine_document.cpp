@@ -2195,7 +2195,8 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     if (bionicChanged) {
         if (!cacheFingerprint_.isEmpty())
             engine_->getDocProps()->setHex(DOC_PROP_FILE_CRC32, parsedBookChecksum(parserFormat()));
-        engine_->getDocument()->getProps()->setInt("kobalt.bionic.mode", bionic_ == "bold" ? 1 : 0);
+        engine_->getDocument()->getProps()->setInt("kobalt.bionic.mode",
+                                                   bionic_ == "bold" ? boldReadingLayout : 0);
         engine_->requestRender();
     }
     if (resized) {

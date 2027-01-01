@@ -2091,9 +2091,11 @@ The reader supplies the entire list at once. Native tests use `koblazeSetPageSpl
 
 **Summary:** an optional mode draws the first part of each word in bold.
 
-**Code:** [font_selection.cpp](extensions/font_selection.cpp), [lvbionic.h](extensions/lvbionic.h), and `m_readingTexts` in [lvtextfm.h](crengine/include/lvtextfm.h).
+After a styled first line, Blaze resumes at the character offset in the original text node. The same offset within a run can occur in many words. In the [page layout test](../../../tests/unit/engine/page_layout.cpp), the opening “When rain fell over” repeated “rain fell over” on the next line. Reproduced in Blaze with AddressSanitizer.
 
-**Upstream:** not upstream.
+**Code:** [font_selection.cpp](extensions/font_selection.cpp), [lvbionic.h](extensions/lvbionic.h), `m_readingTexts` in [lvtextfm.h](crengine/include/lvtextfm.h) and the first-line restart in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
+
+**Upstream:** The recorded revision also matches the node and the index within the run. By inspection, it adds the text node as a single source and has no Bold Reading runs.
 
 ### Document fonts
 

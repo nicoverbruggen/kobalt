@@ -1226,7 +1226,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     }
     document->getProps()->setString("kobalt.rendering.policy",
                                     Utf8ToUnicode(lString8(KOBALT_RENDERING_POLICY)));
-    document->getProps()->setInt("kobalt.bionic.mode", bionic_ == "bold" ? 1 : 0);
+    document->getProps()->setInt("kobalt.bionic.mode", bionic_ == "bold" ? boldReadingLayout : 0);
     openingTimes_["model_parse_ms"] = double(phase.restart());
     // Keep the package dictionary for untagged text. TextLangMan resolves
     // shaping, line breaking and quotation marks from the XHTML language.

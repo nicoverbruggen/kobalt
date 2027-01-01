@@ -28,6 +28,8 @@ struct BookRequest
     bool migrateKoboCache = false;
     std::function<QString(const QString &, const QByteArray &, const QString &, qint64)>
             chapterCache{};
+    // A My Words passage may still refer to chapters after a progress reset.
+    bool chapterPassage = false;
 };
 
 // Preserve the compound suffix when a host renames a private copy.

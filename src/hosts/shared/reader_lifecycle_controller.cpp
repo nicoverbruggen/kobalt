@@ -317,6 +317,7 @@ void ReaderLifecycleController::begin(BookOpen book)
     lease = std::make_shared<SourceLease>();
     std::shared_ptr<storage::JsonRead> prior;
     if (provider->id == "fb2") {
+        request.chapterPassage = openingPosition.contains("/DocFragment");
         request.cacheDirectory =
                 documentCacheDirectory.isEmpty() ? paths.documentCache() : documentCacheDirectory;
         const auto brand = services().hardware.brand;

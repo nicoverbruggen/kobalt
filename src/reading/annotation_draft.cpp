@@ -7,6 +7,17 @@
 #include <utility>
 
 namespace kobalt {
+namespace {
+bool crossed(const AnnotationDraft::Endpoints &endpoints, const TextRange &range)
+{
+    // A saved endpoint can resolve to a new position in a converted book.
+    // The dragged token still identifies its side, including on the same word.
+    if (range.chosenStart == endpoints.start.start || range.chosenEnd == endpoints.end.end)
+        return false;
+    return range.chosenStart == endpoints.end.start || range.chosenEnd == endpoints.start.end;
+}
+} // namespace
+
 AnnotationDraft::AnnotationDraft(ReaderSession &session, std::function<bool()> interactive)
     : AnnotationDraft(
               { [&session](Endpoints endpoints, std::function<void(TextRange)> done) {
@@ -106,9 +117,16 @@ bool AnnotationDraft::current(quint64 generation, quint64 query) const
 
 bool AnnotationDraft::apply(Endpoints endpoints, TextRange range)
 {
-    const bool reversed = range.chosenStart != endpoints.start.start;
-    if (reversed)
+    const bool reversed = crossed(endpoints, range);
+    if (reversed) {
         std::swap(endpoints.start, endpoints.end);
+        // A saved token has only one edge. After swapping sides it must use
+        // the other edge of the same word when the selection is resolved again.
+        if (endpoints.start.start == endpoints.start.end)
+            endpoints.start.start = endpoints.start.end = range.chosenStart;
+        if (endpoints.end.start == endpoints.end.end)
+            endpoints.end.start = endpoints.end.end = range.chosenEnd;
+    }
     endpoints.startPolicy = range.sentenceStartPolicy;
     endpoints.endPolicy = range.sentenceEndPolicy;
     endpoints_ = std::move(endpoints);
@@ -123,51 +141,50 @@ void AnnotationDraft::resolve(Endpoints endpoints, Ranges excluded,
     const auto generation = generation_, query = ++query_;
     ++geometryQuery_;
     QPointer<AnnotationDraft> guard(this);
-    queries_.range(endpoints,
-                   [guard, generation, query, endpoints, excluded, accepted, ready, keepStart,
-                    rejected](TextRange range) {
-                       if (!guard || !guard->current(generation, query))
-                           return;
-                       if (range.text.isEmpty()) {
-                           if (rejected)
-                               rejected();
-                           return;
-                       }
-                       if (keepStart && range.chosenStart != endpoints.start.start) {
-                           auto start = endpoints.start;
-                           // Saved highlights store a position in place of each token.
-                           // The reversed range gives the original start token's end.
-                           if (start.start == start.end)
-                               start.end = range.chosenEnd;
-                           if (start.end.isEmpty() || start.start == start.end) {
-                               if (rejected)
-                                   rejected();
-                               return;
-                           }
-                           guard->resolve(
-                                   { start, start, endpoints.startPolicy, endpoints.startPolicy },
+    queries_.range(
+            endpoints,
+            [guard, generation, query, endpoints, excluded, accepted, ready, keepStart,
+             rejected](TextRange range) {
+                if (!guard || !guard->current(generation, query))
+                    return;
+                if (range.text.isEmpty()) {
+                    if (rejected)
+                        rejected();
+                    return;
+                }
+                if (keepStart && crossed(endpoints, range)) {
+                    auto start = endpoints.start;
+                    // Saved highlights store a position in place of each token.
+                    // The reversed range gives the original start token's end.
+                    if (start.start == start.end)
+                        start.end = range.chosenEnd;
+                    if (start.end.isEmpty() || start.start == start.end) {
+                        if (rejected)
+                            rejected();
+                        return;
+                    }
+                    guard->resolve({ start, start, endpoints.startPolicy, endpoints.startPolicy },
                                    excluded, accepted, ready, rejected);
-                           return;
-                       }
-                       guard->queries_.overlaps(
-                               range.start, range.end, excluded,
-                               [guard, generation, query, endpoints, range, accepted, ready,
-                                rejected](QVector<int> hits) {
-                                   if (!guard || !guard->current(generation, query))
-                                       return;
-                                   if (!hits.isEmpty()) {
-                                       if (rejected)
-                                           rejected();
-                                       return;
-                                   }
-                                   const bool reversed = guard->apply(endpoints, range);
-                                   guard->dirty_ = true;
-                                   if (accepted)
-                                       accepted(reversed);
-                                   if (guard && guard->current(generation, query))
-                                       guard->refreshGeometry(ready);
-                               });
-                   });
+                    return;
+                }
+                guard->queries_.overlaps(range.start, range.end, excluded,
+                                         [guard, generation, query, endpoints, range, accepted,
+                                          ready, rejected](QVector<int> hits) {
+                                             if (!guard || !guard->current(generation, query))
+                                                 return;
+                                             if (!hits.isEmpty()) {
+                                                 if (rejected)
+                                                     rejected();
+                                                 return;
+                                             }
+                                             const bool reversed = guard->apply(endpoints, range);
+                                             guard->dirty_ = true;
+                                             if (accepted)
+                                                 accepted(reversed);
+                                             if (guard && guard->current(generation, query))
+                                                 guard->refreshGeometry(ready);
+                                         });
+            });
 }
 
 void AnnotationDraft::refreshGeometry(std::function<void()> ready)

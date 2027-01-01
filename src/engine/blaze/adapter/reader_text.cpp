@@ -1231,12 +1231,13 @@ TextRange EngineDocument::annotationRange(const QString &startTokenStart,
         if (start.isEmpty() || start.size() > 4096) {
             return TextRange();
         }
-        auto *unit = windowFirst_ >= 0 ? textDocument(spineItemIndex(start)) : this;
+        const auto anchor = source_->mapPosition(start);
+        auto *unit = windowFirst_ >= 0 ? textDocument(spineItemIndex(anchor)) : this;
         if (!unit)
             return TextRange();
         auto *tokenDoc = unit->engine_->getDocument();
         const KoblazeSourceText tokenSource(unit->slices() ? tokenDoc : nullptr);
-        ldomXPointerEx pointer(tokenDoc->createXPointer(cre(start)));
+        ldomXPointerEx pointer(tokenDoc->createXPointer(cre(anchor)));
         if (!validTextEndpoint(pointer) || (exclusiveEnd && !pointer.prevVisibleChar(true)))
             return TextRange();
         const auto word = sourceWord(unit->engine_.get(), size_, pointer, true, false);
@@ -1332,11 +1333,14 @@ TextRange EngineDocument::annotationRange(const QString &startTokenStart,
     return result;
 }
 
-TextRange EngineDocument::annotationRange(const QString &start, const QString &end)
+TextRange EngineDocument::annotationRange(const QString &rawStart, const QString &rawEnd)
 {
-    if (!engine_ || start.isEmpty() || end.isEmpty() || start.size() > 4096 || end.size() > 4096) {
+    if (!engine_ || rawStart.isEmpty() || rawEnd.isEmpty() || rawStart.size() > 4096
+        || rawEnd.size() > 4096) {
         return {};
     }
+    const auto start = source_->mapPosition(rawStart);
+    const auto end = source_->mapPosition(rawEnd);
     auto *doc = engine_->getDocument();
 #ifdef KOBLAZE_SOURCE_TEXT
     const KoblazeSourceText sourceText(slices() ? doc : nullptr);
@@ -1413,11 +1417,15 @@ QVector<int> EngineDocument::textOrder(const QString &anchor)
     return order;
 }
 
-TextRange EngineDocument::textRange(const QString &start, const QString &end, bool withContext)
+TextRange EngineDocument::textRange(const QString &rawStart, const QString &rawEnd,
+                                    bool withContext)
 {
-    if (!engine_ || start.isEmpty() || end.isEmpty() || start.size() > 4096 || end.size() > 4096) {
+    if (!engine_ || rawStart.isEmpty() || rawEnd.isEmpty() || rawStart.size() > 4096
+        || rawEnd.size() > 4096) {
         return {};
     }
+    const auto start = source_->mapPosition(rawStart);
+    const auto end = source_->mapPosition(rawEnd);
     if (windowFirst_ >= 0) {
         const int a = spineItemIndex(start), b = spineItemIndex(end);
         const int first = qMin(a, b), last = qMax(a, b);
@@ -1544,7 +1552,8 @@ QVector<int> EngineDocument::intersectingRanges(const QString &start, const QStr
         return result;
     }
     if (windowFirst_ >= 0) {
-        const auto first = textOrder(start), last = textOrder(end);
+        const auto first = textOrder(source_->mapPosition(start));
+        const auto last = textOrder(source_->mapPosition(end));
         const auto before = [](const QVector<int> &left, const QVector<int> &right) {
             return std::lexicographical_compare(left.cbegin(), left.cend(), right.cbegin(),
                                                 right.cend());
@@ -1554,10 +1563,12 @@ QVector<int> EngineDocument::intersectingRanges(const QString &start, const QStr
         for (int i = 0; i < ranges.size(); ++i) {
             if (i % 64 == 0)
                 engineActivity().checkpoint();
-            const int a = spineItemIndex(ranges[i].first), b = spineItemIndex(ranges[i].second);
+            const auto from = source_->mapPosition(ranges[i].first);
+            const auto to = source_->mapPosition(ranges[i].second);
+            const int a = spineItemIndex(from), b = spineItemIndex(to);
             if (b < first.front() || a > last.front() || a > b)
                 continue;
-            const auto left = textOrder(ranges[i].first), right = textOrder(ranges[i].second);
+            const auto left = textOrder(from), right = textOrder(to);
             if (!left.isEmpty() && !right.isEmpty() && before(left, right) && before(left, last)
                 && before(first, right))
                 result.append(i);
@@ -1568,12 +1579,12 @@ QVector<int> EngineDocument::intersectingRanges(const QString &start, const QStr
 #ifdef KOBLAZE_SOURCE_TEXT
     const KoblazeSourceText sourceText(slices() ? doc : nullptr);
 #endif
-    auto resolve = [doc](const QString &anchor) {
+    auto resolve = [this, doc](const QString &anchor) {
         ldomXPointerEx pointer;
         if (anchor.isEmpty() || anchor.size() > 4096) {
             return pointer;
         }
-        pointer = ldomXPointerEx(doc->createXPointer(cre(anchor)));
+        pointer = ldomXPointerEx(doc->createXPointer(cre(source_->mapPosition(anchor))));
         if (pointer.isNull() || !pointer.isText() || pointer.getOffset() < 0
             || pointer.getOffset() > pointer.getNode()->getText().length()
             || !pointer.isVisible()) {

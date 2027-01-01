@@ -330,6 +330,107 @@ void standaloneBooks()
     }
 }
 
+void fictionContinuations()
+{
+    using namespace kobalt;
+    QTemporaryDir directory;
+    require(directory.isValid(), "Create a FictionBook continuation fixture");
+    const auto xml = QByteArray("<FictionBook><description><title-info><lang>nl</lang>"
+                                "</title-info></description><body xml:lang='de'><section>"
+                                "<p>Start <emphasis>before</emphasis> ")
+            + QByteArray("\"word\" ").repeated(1000) + "quotedmark "
+            + QByteArray("word ").repeated(2100) + "beforebreak "
+            + QByteArray("\"word\" &amp; ").repeated(2600) + QByteArray("word ").repeated(1250)
+            + "two   spaces\n  afterbreak " + QByteArray("word ").repeated(4884) + "further "
+            + "<emphasis xml:lang='fr'>target</emphasis> ending</p></section>" + "<section><p>"
+            + QByteArray("&quot;word&quot; ").repeated(1000) + "entitymark "
+            + QByteArray("word ").repeated(13000) + "</p></section>" + "<section><p>"
+            + QByteArray("\"word\" ").repeated(1000)
+            + "literalmark <emphasis>x</emphasis> inlinemark " + QByteArray("word ").repeated(13000)
+            + "lastmark</p></section>"
+              "<section><title><p>Part two</p></title><section>"
+              "<title><p>Chapter one</p><p>The lighthouse at dawn</p></title>"
+              "<epigraph><p>The tide is turning.</p><p>Follow the <emphasis>morning star</emphasis>.</p></epigraph>"
+              "<cite><p>We could see the horizon.</p></cite>"
+              "<poem><stanza><v>A seagull flew above the bay.</v></stanza>"
+              "<stanza><v>Over the waves.</v><v>Homeward bound.</v></stanza></poem>"
+              "<p>As our boat reached the harbour we saw the village.</p>"
+            + QByteArray("<p>They waited on the shore while the crew brought the boat in.</p>")
+                      .repeated(8000)
+            + "</section></section></body></FictionBook>";
+    BookRequest request{ directory.filePath("long.fb2") };
+    request.cacheDirectory = directory.filePath("cache");
+    int conversions = 0;
+    request.chapterCache = [&](const QString &dir, const QByteArray &digest,
+                               const QString &temporary, qint64 size) {
+        if (!temporary.isEmpty())
+            ++conversions;
+        return chapterCacheFile(dir, digest, temporary, size);
+    };
+    QFile file(request.path);
+    require(file.open(QIODevice::WriteOnly) && file.write(xml) == xml.size(),
+            "Write a long FictionBook paragraph");
+    file.close();
+    auto provider = BookProviders::builtIn().resolve(request);
+    auto standalone = request;
+    standalone.chapterCache = {};
+    BookInspection original;
+    QString error;
+    auto source = provider->open(standalone, &original, &error);
+    require(bool(source), qPrintable(error));
+    auto sizes = original.publication.sizes();
+    EngineDocument old(test::readerFonts());
+    require(old.openResources(source->resources(std::make_shared<SourceLease>())(sizes, {}, {}),
+                              sizes, QSize(600, 800), {}, &error),
+            qPrintable(error));
+    while (!old.prepareSearch()) { }
+    const auto saved = old.position();
+    require(saved.startsWith("/FictionBook[1]/"), "Start in standalone FictionBook");
+    request.savedPosition = [saved](const QByteArray &) { return saved; };
+    // A lower available-memory sample puts this book over the standalone
+    // budget even with an existing position. Reopen the same conversion twice.
+    setMemorySampleProvider([] { return MemorySample{ 500000, 104096 }; });
+    require(documentByteBudget() >= 128 * 1024 && xml.size() > documentByteBudget(),
+            "Choose streaming conversion on the constrained reader");
+    for (int pass = 0; pass < 2; ++pass) {
+        BookInspection inspection;
+        auto opened = provider->open(request, &inspection, nullptr);
+        require(opened && conversions == 1 && inspection.providerCacheKey == "fb2:chapters:4",
+                "Reuse the conversion with language and inline continuation data");
+        auto resources = opened->resources(std::make_shared<SourceLease>())(
+                inspection.publication.sizes(), {}, {});
+        const auto limit = ResourceCache::budgetBytes;
+        const auto chapters = inspection.publication.sizes().keys().filter(".xhtml");
+        require(chapters.size() > 1, "Split the long FictionBook paragraph across chapters");
+        QByteArray chapter;
+        for (const auto &name : chapters.mid(1)) {
+            chapter = resources->readBounded(name, limit);
+            if (chapter.contains("target"))
+                break;
+        }
+        require(resources->readBounded("book.opf", limit).contains("<dc:language>nl</dc:language>")
+                        && chapter.contains("<p lang=\"de\">")
+                        && chapter.contains("<em lang=\"fr\">target</em>"),
+                "Preserve the book, inherited and inline languages across a paragraph split");
+        EngineDocument converted(test::readerFonts());
+        require(converted.openResources(resources, inspection.publication.sizes(), QSize(600, 800),
+                                        {}, &error),
+                qPrintable(error));
+        for (const auto &word :
+             { "quotedmark", "beforebreak", "afterbreak", "further", "target", "ending",
+               "entitymark", "literalmark", "inlinemark", "lastmark", "lighthouse", "tide",
+               "morning star", "horizon", "seagull", "Homeward", "harbour" }) {
+            const auto hits = old.searchText(word, {}, 2).hits;
+            require(hits.size() == 1, "Locate a unique standalone FictionBook word");
+            const auto &hit = hits.first();
+            require(converted.goTo(hit.start)
+                            && converted.textRange(hit.start, hit.end, true).text == word,
+                    "A standalone highlight changed text across the chapter split");
+        }
+    }
+    setMemorySampleProvider({});
+}
+
 void fictionWindows()
 {
     using namespace kobalt;
@@ -418,6 +519,12 @@ void fictionWindows()
                     qPrintable(error));
             require(book.partOfBook() && book.title() == "Лес",
                     "Expected a FictionBook chapter window");
+            const QString italic = "/FictionBook[1]/body[1]/section[2]/p[2]/emphasis[1]/text()[1].";
+            if (pass == 1)
+                require(!book.pageRangeRects(book.page(), { { italic + "2", italic + "6" } })
+                                 .value(0)
+                                 .isEmpty(),
+                        "Resolve legacy italic text");
             if (pass == 2) {
                 require(samePixels(middle, book.image(book.page())),
                         "Reopen at a legacy paragraph");
@@ -474,12 +581,41 @@ void fictionWindows()
             require(book.goTo(legacy) && book.spineItemOf(book.position()) > 10
                             && !book.searchPage("деревья", book.page()).hits.isEmpty(),
                     "Open an older paragraph position near the midpoint");
-            const auto legacyEnd = legacy.left(legacy.size() - 1) + "12";
+            // End just after «тихо», before the following space.
+            const auto legacyEnd = legacy.left(legacy.size() - 1) + "11";
+            const auto mappedEnd = resources->mapPosition(legacyEnd);
+            const auto oldText = book.textRange(legacy, legacyEnd, true);
+            const auto newText = book.textRange(mapped, mappedEnd, true);
+            require(!oldText.text.isEmpty() && oldText.text == newText.text
+                            && book.annotationRange(legacy, legacyEnd).text == newText.text
+                            && oldText.context == newText.context,
+                    "Read the text and context of a standalone highlight");
+            const auto edited = book.annotationRange(legacy, legacy, legacyEnd, legacyEnd);
+            const auto converted = book.annotationRange(mapped, mapped, mappedEnd, mappedEnd);
+            const auto dragged = book.annotationRange(legacy, legacy, mappedEnd, mappedEnd);
+            require(!edited.text.isEmpty() && edited.text == converted.text
+                            && edited.start == converted.start && edited.end == converted.end
+                            && dragged.start == converted.start && dragged.end == converted.end,
+                    "Resolve both endpoints when editing a standalone highlight");
+            QString oldChapter, newChapter, oldError, newError;
+            require(book.comparePosition(legacyEnd, &oldError) > 0 && oldError.isEmpty(),
+                    "Compare the end of a standalone highlight with its start");
+            int oldPage = -1, newPage = -1;
+            const int before = book.describePosition(legacy, &oldChapter, &oldPage, &oldError, {});
+            const int after = book.describePosition(mapped, &newChapter, &newPage, &newError, {});
+            require(oldError.isEmpty() && newError.isEmpty() && before == after
+                            && oldChapter == newChapter && oldPage == newPage,
+                    "Describe the same passage before and after mapping a standalone bookmark");
             require(book.pagesOf({ legacy }).value(0, -1) == book.page()
                             && !book.pageRangeRects(book.page(), { { legacy, legacyEnd } })
                                         .value(0)
                                         .isEmpty(),
                     "Show an older bookmark and highlight on the resumed page");
+            require(book.intersectingRanges(resources->mapPosition(legacy),
+                                            resources->mapPosition(legacyEnd),
+                                            { { legacy, legacyEnd } })
+                            == QVector<int>{ 0 },
+                    "A new highlight overlaps the mapped legacy range");
             middle = book.image(book.page());
         }
         QFile broken(cached);
@@ -1374,6 +1510,7 @@ int main(int argc, char **argv)
     wholeBookBuild(bytes, true);
     standaloneTextLayout();
     standaloneBooks();
+    fictionContinuations();
     fictionWindows();
     markdownDocuments();
     {

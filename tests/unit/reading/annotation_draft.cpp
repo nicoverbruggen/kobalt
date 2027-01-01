@@ -106,6 +106,41 @@ int main(int argc, char **argv)
                         && draft.endpoints().end.start == punctuation.start,
                 "Returning before the original start must keep the original token selected");
     }
+    // Position conversion changes a saved token's spelling without moving the handle.
+    for (const bool sameWord : { false, true }) {
+        Queries queries;
+        AnnotationDraft draft(queries.callbacks(), [] { return true; });
+        draft.edit(highlight());
+        auto dragged = token(sameWord ? "mapped-start" : "later");
+        dragged.end = "after-word";
+        bool accepted = false;
+        draft.resolve(
+                draft.moved(dragged, 1), {}, [&](bool reversed) { accepted = !reversed; }, {}, {},
+                true);
+        queries.ranges.takeFirst()(range("mapped-start", dragged.end));
+        require(queries.overlaps.size() == 1,
+                "Mapping a saved start must not clamp a forward drag");
+        queries.overlaps.takeFirst()({});
+        require(accepted && draft.endpoints().end.start == dragged.start,
+                "Mapping a saved start must not swap the two handles");
+    }
+    for (int boundary : { 0, 1 }) {
+        Queries queries;
+        AnnotationDraft draft(queries.callbacks(), [] { return true; });
+        draft.edit(highlight());
+        auto dragged = token("word");
+        dragged.end = "after-word";
+        bool swapped = false;
+        draft.resolve(draft.moved(dragged, boundary), {},
+                      [&](bool reversed) { swapped = reversed; }, {}, {});
+        const auto resolved = boundary == 0 ? range("mapped-start", dragged.end)
+                                            : range(dragged.start, "mapped-end");
+        queries.ranges.takeFirst()(resolved);
+        queries.overlaps.takeFirst()({});
+        require(swapped && draft.endpoints().start.start == resolved.chosenStart
+                        && draft.endpoints().end.end == resolved.chosenEnd,
+                "Crossing a saved handle must retain the correct edges for saving");
+    }
     // Rejection, stale replies and destroyed owners must release the save drain.
     for (int ending = 0; ending < 3; ++ending) {
         Queries queries;

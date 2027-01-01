@@ -165,6 +165,20 @@ int main(int argc, char **argv)
         require(late.contains(QString("DocFragment[%1]").arg(pages)) && !late.endsWith(".479999")
                         && after.endsWith("/p[2]/text()[1].1"),
                 "Map offsets and paragraphs after a continuation");
+        const auto words = QByteArray("<FictionBook><body><section><p>")
+                + QByteArray("деревья ").repeated(60000) + "</p></section></body></FictionBook>";
+        archive = test::zipFixture::zip({ { "words.fb2", words } }, {}, true);
+        require(file.open(QIODevice::WriteOnly) && file.write(archive) == archive.size(),
+                "Write a long paragraph with word boundaries");
+        file.close();
+        endpoint = fb2->open(request, &inspection, nullptr);
+        require(bool(endpoint), "Convert a long paragraph with word boundaries");
+        cache = endpoint->resources(lease)({}, {}, {});
+        int count = 0;
+        for (auto name : inspection.publication.names())
+            if (name.endsWith(".xhtml"))
+                count += cache->readBounded(name, 128 * 1024).count("деревья");
+        require(count == 60000, "Paragraph continuations must preserve whole words");
         const auto cdata = QByteArray("<FictionBook><body><p><![CDATA[") + QByteArray(600000, 'a')
                 + "]]></p></body></FictionBook>";
         require(inspect(cdata, "text.fb2").result == BookPreview::Result::Ok, "Stream long CDATA");

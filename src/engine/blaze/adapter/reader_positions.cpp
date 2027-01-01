@@ -79,8 +79,9 @@ EngineDocument::PositionTarget EngineDocument::goToPlatformNearest(const Positio
     return goToFraction(0) ? PositionTarget::Book : PositionTarget::Unavailable;
 }
 
-OpeningResult EngineDocument::restoreSavedPosition(const QString &position)
+OpeningResult EngineDocument::restoreSavedPosition(const QString &requested)
 {
+    const auto position = source_ ? source_->mapPosition(requested) : requested;
     const auto item = spineItemIndex(position);
     if (item < spineItemCount_ && goTo(position))
         return {};
@@ -107,19 +108,21 @@ int EngineDocument::comparePlatformPosition(const PositionCodec &codec, const QS
         return 0;
     }
     const auto anchor = decodePosition(codec, location, error);
-    const int item = spineItemIndex(anchor);
-    if (windowFirst_ >= 0 && item >= 0 && (item < windowFirst_ || item > windowLast_))
-        return item < windowFirst_ ? -1 : 1;
     return anchor.isEmpty() ? 0 : comparePosition(anchor, error);
 }
 
-int EngineDocument::comparePosition(const QString &anchor, QString *error) const
+int EngineDocument::comparePosition(const QString &requested, QString *error) const
 {
     if (!engine_) {
         if (error)
             *error = strings::get("error.cannot_compare_the_reading_positions");
         return 0;
     }
+    const auto anchor = source_->mapPosition(requested);
+    const int item = spineItemIndex(anchor);
+    if (windowFirst_ >= 0 && item >= 0 && item < spineItemCount_
+        && (item < windowFirst_ || item > windowLast_))
+        return item < windowFirst_ ? -1 : 1;
     auto *doc = engine_->getDocument();
     const ldomXPointerEx current(doc->createXPointer(cre(anchor_)));
     const ldomXPointerEx incoming(doc->createXPointer(cre(anchor)));
@@ -131,9 +134,10 @@ int EngineDocument::comparePosition(const QString &anchor, QString *error) const
     return incoming.compare(current);
 }
 
-int EngineDocument::describePosition(const QString &position, QString *chapter, int *page,
+int EngineDocument::describePosition(const QString &requested, QString *chapter, int *page,
                                      QString *error, const std::function<bool()> &current)
 {
+    const auto position = source_ ? source_->mapPosition(requested) : requested;
     const int item = spineItemIndex(position);
     const bool outside =
             windowFirst_ >= 0 && item >= 0 && (item < windowFirst_ || item > windowLast_);

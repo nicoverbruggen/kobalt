@@ -511,6 +511,49 @@ void DesktopTests::readerFindsMovedBook()
     QVERIFY(novel.rename(directory.filePath("moved/novel.fb2")));
     QCOMPARE(read(novel.fileName(), 0), chapter);
     QCOMPARE(QDir(paths.documentCache()).entryList({ "*.fb2.cr3" }, QDir::Files), converted);
+
+    // A My Words reference keeps its chapter coordinates even after a reset
+    // and a normal reopening with enough memory for the standalone parser.
+    auto profile = std::make_unique<Fixture>();
+    QVERIFY(profile->prepared);
+    const auto path = novel.fileName();
+    const auto identity = QUrl::fromLocalFile(path).toString();
+    const auto resetMemory = qScopeGuard([] { setMemorySampleProvider({}); });
+    setMemorySampleProvider([] { return MemorySample{ 500000, 104096 }; });
+    QSignalSpy opened(&profile->window, &desktop::Window::bookOpened);
+    profile->window.openBook(path);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(profile->readingReady());
+    QVERIFY(profile->turnPage(1));
+    SavedWord word;
+    word.position = profile->state().value("position").toString();
+    QVERIFY(word.position.contains("/DocFragment"));
+    auto *page = static_cast<ReadingPage *>(profile->widget("readingPage"));
+    QVERIFY(page && profile->click(page, page->bookmarkCorner().center()));
+    QTRY_VERIFY(page->bookmarked);
+    profile->window.readerWindow()->close();
+    QTRY_VERIFY(profile->window.idle());
+    const auto saved = storage::readBookState(profile->paths, identity).object;
+    word.fingerprint = saved.value("fingerprint").toString();
+    QVERIFY(!word.fingerprint.isEmpty());
+    auto *screen = profile->window.findChild<shell::StartScreen *>();
+    QVERIFY(screen && screen->library());
+    setMemorySampleProvider({});
+    screen->library()->markBook(path, library::Book::Mark::Unread);
+    QVERIFY(!storage::readBookState(profile->paths, identity).object.contains("position"));
+    profile->window.openBook(path);
+    QTRY_COMPARE(opened.count(), 2);
+    QTRY_VERIFY(profile->readingReady());
+    QVERIFY(profile->state().value("position").toString().startsWith("/FictionBook[1]/"));
+    profile->window.readerWindow()->close();
+    QTRY_VERIFY(profile->window.idle());
+    screen->library()->openPassage(path, word);
+    QTRY_COMPARE(opened.count(), 3);
+    QTRY_VERIFY(profile->readingReady());
+    QTRY_COMPARE(profile->state().value("position").toString(), word.position);
+    QTRY_VERIFY(profile->state().value("bookmarked").toBool());
+    profile->window.readerWindow()->close();
+    QTRY_VERIFY(profile->window.idle());
 }
 
 void DesktopTests::readerReopensParsedBook()

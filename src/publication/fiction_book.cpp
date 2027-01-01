@@ -98,6 +98,20 @@ public:
 
     bool windows() const { return legacy; }
 
+    // Qt decodes entities and normalizes CRLF before returning text. Keep
+    // serialized widths only for the text that the streaming reader has
+    // buffered, so standalone DOM offsets still refer to the original XML.
+    const char *textWidths(const QXmlStreamReader &xml)
+    {
+        if (!xml.isCharacters() || xml.isCDATA())
+            return nullptr;
+        const int start = consumed;
+        const auto text = xml.text();
+        for (int i = 0; i < text.size(); ++i)
+            consumed += !text.at(i).isLowSurrogate();
+        return consumed <= widths.size() ? widths.constData() + start : nullptr;
+    }
+
     QByteArray small;
     qint64 expected = -1;
     qint64 retain = 0;
@@ -178,10 +192,28 @@ private:
     int run = 0;
     QByteArray prefix;
     bool entity = false;
+    bool inside = false, cr = false;
+    int consumed = 0, entityWidth = 0;
+    QByteArray widths;
 
     void splitTokens(const QByteArray &bytes)
     {
+        widths.remove(0, consumed);
+        consumed = 0;
         for (char c : bytes) {
+            if (inside && state == Text && c != '<') {
+                if (entity) {
+                    ++entityWidth;
+                    if (c == ';')
+                        widths += char(qMin(entityWidth, 255));
+                } else if (c == '&')
+                    entityWidth = 1;
+                else if (cr && c == '\n' && !widths.isEmpty())
+                    widths[widths.size() - 1] = char(2);
+                else if ((uchar(c) & 0xc0) != 0x80)
+                    widths += char(1);
+            }
+            cr = c == '\r';
             if (state == Text && !entity && run >= 16384 && uchar(c) >= 0xc0) {
                 pending += "<!---->";
                 run = 0;
@@ -221,8 +253,10 @@ private:
                     state = Instruction;
                 else if (prefix == "<![CDATA[")
                     state = CData;
-                else if (c == '>')
+                else if (c == '>') {
+                    inside = true;
                     state = Text;
+                }
             } else {
                 if (prefix.size() >= 3)
                     prefix.remove(0, prefix.size() - 2);
@@ -273,6 +307,7 @@ bool inspect(Input &input, BookPreview &metadata, QSize maxCover, FictionChapter
         const auto token = xml.readNext();
         if (token == QXmlStreamReader::DTD || token == QXmlStreamReader::EntityReference)
             return false;
+        const auto widths = input.textWidths(xml);
         const auto tag = xml.name().toString();
         if (xml.isStartElement()) {
             if (path.size() >= 128 || (path.isEmpty() && tag != "FictionBook") || !binary.isEmpty()
@@ -288,7 +323,7 @@ bool inspect(Input &input, BookPreview &metadata, QSize maxCover, FictionChapter
             if ((xml.isCharacters() && !xml.isWhitespace())
                 || (xml.isStartElement() && tag == "image"))
                 content = true;
-            if (chapters && !chapters->body(xml, path))
+            if (chapters && !chapters->body(xml, path, widths))
                 return false;
         } else if (path.size() >= 3 && path[1] == "description" && path[2] == "title-info") {
             if (xml.isStartElement()) {
@@ -315,6 +350,8 @@ bool inspect(Input &input, BookPreview &metadata, QSize maxCover, FictionChapter
                 field.clear();
                 if (path.size() == 4 && tag == "book-title")
                     metadata.title = value;
+                if (path.size() == 4 && tag == "lang" && chapters)
+                    chapters->setLanguage(value);
                 if (path.size() == 5 && path[3] == "author" && !value.isEmpty()) {
                     if (tag == "nickname")
                         nickname = value;
@@ -379,7 +416,7 @@ BookPreview read(QIODevice &file, const QString &name, QSize maxCover, const Boo
     const auto cap = saved.isEmpty()         ? 2 * 1024 * 1024
             : saved.contains("/DocFragment") ? 0
                                              : ResourceCache::budgetBytes;
-    const auto standalone = qMin<qint64>(cap, budget);
+    const auto standalone = request.chapterPassage ? 0 : qMin<qint64>(cap, budget);
     if (budget < 128 * 1024 && (input.expected < 0 || input.expected > standalone)) {
         metadata.result = BookPreview::Result::Deferred;
         return metadata;

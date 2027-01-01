@@ -36,6 +36,10 @@ enum bt_state {
 constexpr int NET_OK = 0;
 constexpr int NET_CONNECTED = 0x0f00;
 constexpr int NET_WIFIREADY = 0x0200;
+#define SYSTEMSCANNER "/ebrmain/bin/scanner.app"
+constexpr int REQ_OPENBOOK = 84;
+int FindTaskByAppName(const char *);
+int SendRequestToNoWait(int, int, void *, int, int);
 int QueryNetwork();
 int GetNetSignalQuality();
 NET_STATE GetNetState();

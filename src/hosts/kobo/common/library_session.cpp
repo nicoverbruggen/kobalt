@@ -67,6 +67,8 @@ library::TransferCatalog LibrarySession::transferIndex(const LibrarySession *she
     // connection lazily and release it on the worker before a USB handoff.
     index.lookup = [db = std::shared_ptr<NickelDatabase>()](
                            const QString &path, library::TransferCatalog::Entry &book) mutable {
+        if (!book.title.isEmpty() && !book.author.isEmpty() && !book.cover.isEmpty())
+            return;
         if (!db)
             db = std::make_shared<NickelDatabase>();
         const auto connection = db->connection();

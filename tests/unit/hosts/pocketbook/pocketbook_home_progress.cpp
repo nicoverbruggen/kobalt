@@ -4,6 +4,7 @@
 #include "hosts/pocketbook/home_return.h"
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QDateTime>
 #include <QFile>
 #include <QDir>
 #include <QSqlDatabase>
@@ -109,6 +110,18 @@ static void checkHistory(QSqlDatabase db, const QString &path, const QString &ro
         QFile book(file);
         check(book.open(QIODevice::WriteOnly), "Create book");
     }
+    TransferCatalog transfer;
+    HomeProgress::addTransferCaches(transfer, path, profile, root);
+    TransferCatalog::Entry entry, hidden;
+    transfer.lookup(first, entry);
+    transfer.lookup(folder + "/hidden.epub", hidden);
+    const QFileInfo original(first);
+    const auto cached = [&] {
+        return transfer.cachedCover(first, original.size(),
+                                    original.lastModified().toMSecsSinceEpoch());
+    };
+    check(entry.title == "First" && hidden.hidden && cached().isNull(),
+          "Use firmware titles and skip hidden books without extracting a cover");
     HomeProgress notes(path, folder + "/notes.md", "default");
     check(!notes.capture() && !notes.observed().valid && !notes.save(1, 2, false),
           "A Library-only book never shares PocketBook progress");
@@ -140,6 +153,8 @@ static void checkHistory(QSqlDatabase db, const QString &path, const QString &ro
     check(cover.save(preview, "PNG") && list(5).last().second.size() == cover.size(),
           "Reuse the on-disk thumbnail across requests");
     const auto native = root + "/system/cover_chache/1/Books/Series/first.epub.png";
+    check(entry.cover == native && cached().size() == cover.size(),
+          "Transfers reuse the firmware thumbnail path and existing recent cover");
     check(QDir().mkpath(QFileInfo(native).absolutePath()) && cover.scaled(16, 24).save(native)
                   && list(5).last().second.size() == QSize(16, 24),
           "Prefer a new firmware thumbnail over the cached EPUB cover");

@@ -443,8 +443,7 @@ private:
         const auto found = entries.constFind(path);
         if (found != entries.cend() && found->size == book.size && found->modified == book.modified)
             book = *found;
-        if (!book.hidden && session.catalog.lookup
-            && (book.title.isEmpty() || book.author.isEmpty() || book.cover.isEmpty()))
+        if (!book.hidden && session.catalog.lookup)
             session.catalog.lookup(path, book);
         return !book.hidden;
     }

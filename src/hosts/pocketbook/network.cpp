@@ -2,6 +2,15 @@
 #include "support/main_thread.h"
 #include <utility>
 #include <QCoreApplication>
+#include <QFile>
+#include <QDir>
+#ifdef Q_OS_LINUX
+#  include <net/if.h>
+#  include <netinet/in.h>
+#  include <sys/ioctl.h>
+#  include <sys/socket.h>
+#  include <unistd.h>
+#endif
 #include <QNetworkInterface>
 #include <QProcess>
 #include <QTimer>
@@ -25,7 +34,7 @@ int promptFinished(int status)
         const auto requests = std::exchange(promptWaiters, {});
         for (const auto &request : requests)
             if (const auto done = request.lock())
-                (*done)(status == NET_OK && connected());
+                (*done)(status == NET_OK);
     });
     return 0;
 }
@@ -81,8 +90,6 @@ public:
     void prepare(bool interactive, Completion finished) override
     {
         cancel();
-        if (interactive)
-            ++manualRequests;
         auto shared = activeSilent.lock();
         if (!interactive && shared && (shared->running || connected())) {
             if (attempt != shared) {
@@ -99,16 +106,18 @@ public:
             return;
         }
         if (connected()) {
+            if (interactive)
+                ++manualRequests;
             finished(true);
             return;
         }
-        pending = std::make_shared<Completion>(std::move(finished));
         if (interactive) {
-            promptWaiters.append(pending);
-            if (!std::exchange(promptOpen, true))
-                NetConnectAsync(promptFinished);
+            pending = requestWifi([finished = std::move(finished)](bool ok) {
+                finished(ok && pocketbook::connected());
+            });
             return;
         }
+        pending = std::make_shared<Completion>(std::move(finished));
         release();
         attempt = std::make_shared<SilentAttempt>();
         attempt->ownsRadio = radioWasOff();
@@ -159,6 +168,85 @@ private:
     std::shared_ptr<SilentAttempt> attempt;
 };
 } // namespace
+
+WifiRequest requestWifi(std::function<void(bool)> finished)
+{
+    ++manualRequests;
+    auto request = std::make_shared<Completion>(std::move(finished));
+    promptWaiters.append(request);
+    if (!std::exchange(promptOpen, true))
+        NetConnectAsync(promptFinished);
+    return request;
+}
+
+bool transferInterface(const QString &name, bool wireless, bool up, bool running,
+                       const QHostAddress &ip)
+{
+    // PocketBook firmware also uses eth0 for Wi-Fi. Only accept that alias
+    // and wireless devices, never an arbitrary USB or tunnel address.
+    const bool wifi = wireless || name.startsWith("wlan") || name == "mlan0" || name == "eth0";
+    return wifi && up && running && ip.protocol() == QAbstractSocket::IPv4Protocol && ip.isGlobal();
+}
+
+QString transferWifiAddress()
+{
+    // QueryNetwork describes the firmware's network session. A working
+    // local link can already have an address without NET_WIFIREADY.
+#ifdef Q_OS_LINUX
+    // Ask the kernel directly on readers whose Qt interface list is incomplete.
+    const int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (fd >= 0) {
+        const QDir devices("/sys/class/net");
+        auto names = devices.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        names.append({ "wlan0", "mlan0", "eth0" });
+        names.removeDuplicates();
+        QString address;
+        for (const auto &name : names) {
+            const auto bytes = name.toLatin1();
+            if (bytes.size() >= IFNAMSIZ)
+                continue;
+            ifreq request{};
+            qstrncpy(request.ifr_name, bytes.constData(), IFNAMSIZ);
+            if (ioctl(fd, SIOCGIFFLAGS, &request) < 0)
+                continue;
+            const auto flags = request.ifr_flags;
+            if (ioctl(fd, SIOCGIFADDR, &request) < 0)
+                continue;
+            const QHostAddress ip(&request.ifr_addr);
+            const bool wireless =
+                    devices.exists(name + "/wireless") || devices.exists(name + "/phy80211");
+            if (transferInterface(name, wireless, flags & IFF_UP,
+                                  (flags & IFF_RUNNING) || GetNetState() == CONNECTED, ip)) {
+                address = ip.toString();
+                break;
+            }
+        }
+        ::close(fd);
+        if (!address.isEmpty())
+            return address;
+    }
+#endif
+    for (const auto &iface : QNetworkInterface::allInterfaces()) {
+        for (const auto &entry : iface.addressEntries()) {
+            if (transferInterface(iface.name(), iface.type() == QNetworkInterface::Wifi,
+                                  iface.flags().testFlag(QNetworkInterface::IsUp),
+                                  iface.flags().testFlag(QNetworkInterface::IsRunning), entry.ip()))
+                return entry.ip().toString();
+        }
+    }
+    return {};
+}
+
+void requestBookScan(const QString &directory)
+{
+    // PocketBook's own download clients address the running scanner,
+    // which interprets this particular open request as a folder scan.
+    const int task = FindTaskByAppName(SYSTEMSCANNER);
+    if (task < 0)
+        return;
+    auto request = QByteArray("-scan:") + QFile::encodeName(directory);
+    SendRequestToNoWait(task, REQ_OPENBOOK, request.data(), int(request.size()), 0);
+}
 
 MenuRadioStatus menuRadios(bool wifiPowered, int bluetoothState)
 {

@@ -18,6 +18,22 @@ void require(bool ok, const char *why)
 }
 } // namespace
 
+static int scanner = -1;
+static QByteArray request;
+
+int FindTaskByAppName(const char *app)
+{
+    require(QByteArray(app) == "/ebrmain/bin/scanner.app", "Expected stock Library scanner");
+    return scanner;
+}
+
+int SendRequestToNoWait(int task, int type, void *data, int length, int output)
+{
+    require(task == 42 && type == 84 && !output, "Unexpected scan destination or request");
+    request = QByteArray(static_cast<const char *>(data), length);
+    return 0;
+}
+
 int QueryNetwork()
 {
     return online ? NET_WIFIREADY : networkFlags;
@@ -59,6 +75,27 @@ int main(int argc, char **argv)
         return kobalt::pocketbook::connectKnownNetwork();
     QCoreApplication app(argc, argv);
     using kobalt::pocketbook::menuRadios;
+    using kobalt::pocketbook::requestBookScan;
+    using kobalt::pocketbook::transferInterface;
+    const QString folder = QStringLiteral("/mnt/ext1/books/Kobalt");
+    requestBookScan(folder);
+    require(request.isEmpty(), "Do not broadcast to a missing scanner");
+    scanner = 42;
+    requestBookScan(folder);
+    require(request == "-scan:/mnt/ext1/books/Kobalt", "Request one targeted folder scan");
+    const QHostAddress local("192.168.1.23");
+    require(transferInterface("eth0", false, true, true, local)
+                    && transferInterface("wlan0", false, true, true, local)
+                    && transferInterface("mlan0", false, true, true, local)
+                    && transferInterface("wifi0", true, true, true, local),
+            "A local Wi-Fi address works even before InkView reports NET_WIFIREADY");
+    require(!transferInterface("usb0", false, true, true, local)
+                    && !transferInterface("wlan0", true, false, true, local)
+                    && !transferInterface("wlan0", true, true, false, local)
+                    && !transferInterface("wlan0", true, true, true, QHostAddress::LocalHost)
+                    && !transferInterface("wlan0", true, true, true, QHostAddress::AnyIPv4)
+                    && !transferInterface("wlan0", true, true, true, QHostAddress("fd00::1")),
+            "Do not listen on USB, inactive links, loopback, wildcard or IPv6 addresses");
     networkFlags = -1;
     auto radios = menuRadios(false, BT_STATE_ERROR);
     require(!radios.wifi.enabled && !radios.bluetooth.enabled, "Unknown radios must stay hidden");
@@ -102,10 +139,17 @@ int main(int argc, char **argv)
     require(called, "The remaining caller did not receive the prompt result");
 
     online = false;
+    bool pickerSucceeded = false;
+    auto transfer = kobalt::pocketbook::requestWifi([&](bool ok) { pickerSucceeded = ok; });
+    auto cancelled =
+            kobalt::pocketbook::requestWifi([](bool) { qFatal("Cancelled transfer restarted"); });
+    cancelled.reset();
     bool reportedFailure = false;
     dictionary->prepare(true, [&](bool ok) { reportedFailure = !ok; });
     answer(NET_OK);
     app.processEvents();
+    require(pickerSucceeded && prompts == 2,
+            "Transfer must be able to check for a LAN address without the sync status flag");
     require(reportedFailure, "A firmware success code alone does not establish a connection");
     online = true;
     called = false;

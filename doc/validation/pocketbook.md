@@ -67,7 +67,23 @@ On the Era Lite PB710, the named Applications tile uses a `U_kobalt` entry in `s
 
 An extra Applications tile named `@._kobalt` can appear after copying the launcher from macOS. PocketBook also lists the hidden AppleDouble file `applications/._kobalt.app` as an app. Remove that sidecar if present and keep `applications/kobalt.app`, the real launcher.
 
+## Launcher
+
+With Show Kobalt Library off, choose Try Library. Open a book, reach the end and tap Back. Check that the finish prompt appears before returning to the shelf. Check that More > System Integration still shows the Library setting off. Relaunch Kobalt and verify that the menu appears. Test Exit Kobalt, hardware Back and a tap outside the menu on separate launches. Each should close the task. Enable Show Kobalt Library and verify that a fresh launch opens the shelf directly.
+
+## Wi-Fi transfer
+
+With Show Kobalt Library off, open Kobalt from Applications. Choose Transfer Books offline and verify that the Wi-Fi picker opens. Cancel and check that no receiver starts. Try again, connect and verify that the QR code appears. On an existing Wi-Fi connection, check that it opens directly. Transfer two EPUBs and tap Done. Check that the menu returns and both titles appear in PocketBook Library without a manual scan.
+
+With both folders already indexed and automatic checks off, transfer a new title from the launcher and choose Try Library. Check that the shelf includes it. Complete another upload and press physical Home before Done. Open PocketBook Library without returning to Kobalt and check for the new book.
+
+Repeat from More in Kobalt Library with automatic checks off. Turn off Show Kobalt Library in Settings > System without leaving the shelf. Verify that Done refreshes the open shelf. Stop an upload before the first book finishes and immediately open More. Check that Transfer Books becomes available again without reopening More. Disconnect Wi-Fi during another upload and confirm that only completed books remain. Check that normal standby resumes.
+
+Pair a phone in portrait mode. Check that the PIN and button fit on separate lines. Verify that downloads are off. Enable them and check that an earlier book in the transfer folder appears, including the firmware thumbnail when cached. Save a copy, then turn downloads off. Repeat from the launcher and the shelf. Confirm that neither downloading nor closing a download-only session triggers a book scan.
+
 ## Reader updates
+
+With Show Kobalt Library off, choose Try Library and update from the shelf. Check that **Update successful** appears once over the shelf. Repeat from a book opened through Try Library. Check that the book reopens at the saved page and Back returns to the shelf. In both cases, close the task and verify that Applications opens the menu without another notice.
 
 Use the `pocketbook-ota` platform test for feed selection, invalid ZIP entries, staging and startup recovery. With an enabled universal package, open Manage updates from both the Library and a book. Check that the selected channel persists and that a daily check leaves Wi-Fi off when disconnected. Decline the offer, then accept it. Check that opening another book while Kobalt is running uses the existing task. Tap **Update Now** once. Check that the progress bar advances during the download and that the message changes during verification and unpacking. Without further input, check that Kobalt saves, restarts in the same task and shows the same book and position or the Library. Check the build and history. Check that **Update successful** shows the installed version once. Check **Continue reading** in a book and **Continue** in the Library. The message must not appear on an ordinary launch or after a rollback. Repeat with a second launch from each launcher during the save. Verify that only one reader owns the profile. Interrupt the download, discard a failed save and request USB storage during a retry in separate runs. Check that the old build still opens.
 

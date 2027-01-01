@@ -400,16 +400,20 @@ void ScreenshotTests::pocketbookIntegration()
     QVERIFY(capture(fixture, name + "integration"));
     delete notice;
     {
-        int trials = 0, settings = 0, exits = 0;
+        int trials = 0, transfers = 0, settings = 0, exits = 0;
         pocketbook::Launcher launcher(
-                &page, &pocketbookLibrary, [&] { ++trials; }, [&] { ++settings; },
-                [&] { ++exits; });
+                &page, &pocketbookLibrary, [&] { ++trials; }, [&] { ++transfers; },
+                [&] { ++settings; }, [&] { ++exits; });
         launcher.setGeometry(page.rect());
         launcher.show();
         launcher.raise();
         auto *menu = launcher.findChild<QWidget *>("modalBackdrop");
         QVERIFY(menu);
+        auto *transfer = launcher.findChild<QPushButton *>("pocketbookTransfer");
+        QVERIFY(transfer && transfer->isVisible() && transfer->isEnabled());
         QVERIFY(capture(fixture, name + "launcher"));
+        transfer->click();
+        QCOMPARE(transfers, 1);
         launcher.findChild<QPushButton *>("pocketbookTryLibrary")->click();
         launcher.findChild<QPushButton *>("pocketbookIntegration")->click();
         QCOMPARE(trials, 1);

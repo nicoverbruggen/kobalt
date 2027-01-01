@@ -17,6 +17,17 @@
 
 namespace kobalt::pocketbook {
 namespace {
+QByteArray recentCoverKey(const QString &path, qint64 size, qint64 modified)
+{
+    return QByteArray::number(size) + ':' + QByteArray::number(modified) + ':' + path.toUtf8();
+}
+
+// PocketBook mirrors each storage volume under "cover_chache/<storageid>".
+QString firmwareCover(const QString &internal, qint64 volume, const QString &relative)
+{
+    return internal + "/system/cover_chache/" + QString::number(volume) + relative + ".png";
+}
+
 QImage recentCover(const library::Book &book, const QString &cache)
 {
     auto cover = library::readShelfCover(book.cover);
@@ -24,8 +35,7 @@ QImage recentCover(const library::Book &book, const QString &cache)
         return cover;
 
     // Match the Library's file checks so a cache hit never needs to open the book.
-    const auto key = QByteArray::number(book.size) + ':' + QByteArray::number(book.modified) + ':'
-            + book.key.toUtf8();
+    const auto key = recentCoverKey(book.key, book.size, book.modified);
     cover = storage::readPreview(cache, key);
     if (!cover.isNull())
         return cover;
@@ -85,6 +95,44 @@ QVariantList read(QSqlDatabase &db, const QString &book, const QString &profile)
     return query.next() ? QVariantList{} : result;
 }
 } // namespace
+
+void HomeProgress::addTransferCaches(library::TransferCatalog &index, const QString &database,
+                                     const QString &directory, const QString &internal)
+{
+    index.lookup = [database, internal, connection = std::shared_ptr<Connection>()](
+                           const QString &path, library::TransferCatalog::Entry &book) mutable {
+        if (!path.startsWith(internal + '/'))
+            return;
+        if (!connection)
+            connection = std::make_shared<Connection>(database, false);
+        if (!connection->db.isOpen())
+            return;
+        QSqlQuery query(connection->db);
+        if (!query.prepare("SELECT b.title,f.storageid,b.hidden FROM files f "
+                           "JOIN folders d ON d.id=f.folder_id AND d.storageid=f.storageid "
+                           "JOIN books_impl b ON b.id=f.book_id WHERE d.name=? AND f.filename=?"))
+            return;
+        const QFileInfo file(path);
+        query.addBindValue(file.absolutePath());
+        query.addBindValue(file.fileName());
+        if (!query.exec() || !query.next())
+            return;
+        if (query.value(2).toBool()) {
+            book.hidden = true;
+            return;
+        }
+        if (book.title.isEmpty())
+            book.title = query.value(0).toString().trimmed();
+        if (book.cover.isEmpty())
+            book.cover =
+                    firmwareCover(internal, query.value(1).toLongLong(), path.mid(internal.size()));
+    };
+    const auto cache = storage::Paths{ directory }.previews() + "/recent-covers";
+    index.cachedCover = [cache](const QString &path, qint64 size, qint64 modified) {
+        // recentCover() would open the publication on a miss.
+        return storage::readPreview(cache, recentCoverKey(path, size, modified));
+    };
+}
 
 bool HomeProgress::supportsFileName(const QString &name)
 {
@@ -318,10 +366,9 @@ library::Store::RecentSource HomeProgress::recentSource(const QString &directory
             entry.modified = info.lastModified().toMSecsSinceEpoch();
             entry.title = query.value(3).toString().trimmed();
             entry.opened = stamp;
-            // The firmware mirrors each storage volume under "cover_chache/<storageid>".
             const auto &root = key.startsWith(card + '/') ? card : internal;
-            entry.cover = internal + "/system/cover_chache/"
-                    + QString::number(query.value(4).toLongLong()) + key.mid(root.size()) + ".png";
+            entry.cover =
+                    firmwareCover(internal, query.value(4).toLongLong(), key.mid(root.size()));
             index.books.insert(key, entry);
             books.append(qMakePair(key, QImage()));
             seen.insert(id);

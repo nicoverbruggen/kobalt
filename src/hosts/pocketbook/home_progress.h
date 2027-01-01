@@ -2,6 +2,7 @@
 
 #include "reading/reading_progress.h"
 #include "library/library_store.h"
+#include "library/transfer_server.h"
 #include <memory>
 #include <QString>
 #include <QVariantList>
@@ -12,6 +13,8 @@ namespace kobalt::pocketbook {
 class HomeProgress
 {
 public:
+    static void addTransferCaches(library::TransferCatalog &index, const QString &database,
+                                  const QString &directory, const QString &internal);
     // Only the EPUB handlers registered with PocketBook use its progress and startup files.
     static bool supportsFileName(const QString &name);
     HomeProgress(QString database, QString book, QString profile);

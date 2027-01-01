@@ -144,10 +144,27 @@ void captureChapters(ReaderFrame &result, Engine &engine, const std::function<bo
             bookPages(graph);
         }
     }
-    // Foreground turns must not restart a scan that they just interrupted.
+    const auto publishPages = [&result](const Engine::RoughPages &rough) {
+        result.state["rough_page"] = rough.page;
+        result.state["rough_pages"] = rough.pages;
+        result.state["rough_item_page"] = rough.itemPage;
+        result.state["rough_item_pages"] = rough.itemPages;
+        result.state["rough_pages_estimated"] = rough.pagesEstimated;
+        result.state["rough_item_pages_estimated"] = rough.itemPagesEstimated;
+    };
+    // A compatible saved map already supplies book pages. Publishing it
+    // must not start a scan for main-text boundaries before first paint.
     if (engine.mainTextScanPending()) {
         result.state["book_fraction"] = engine.bookFraction();
         result.state["slice_start"] = engine.pageStart(0);
+        const auto rough = engine.roughPages();
+        if (rough.pages > 0) {
+            // The physical total may be exact, but the main text can exclude
+            // front matter and several chapters can share one spine item.
+            result.mainTextPagesEstimated = true;
+            result.chapterPageCount.paging = ChapterProgress::Paging::Pending;
+            publishPages(rough);
+        }
         return;
     }
     auto hints = engine.mainTextHints(true);
@@ -258,12 +275,7 @@ void captureChapters(ReaderFrame &result, Engine &engine, const std::function<bo
         result.state["whole_book_cached"] = engine.wholeBookCached();
         result.state["whole_book_ready"] = wholeBookReady;
         result.state["slice_start"] = engine.pageStart(0);
-        result.state["rough_page"] = rough.page;
-        result.state["rough_pages"] = rough.pages;
-        result.state["rough_item_page"] = rough.itemPage;
-        result.state["rough_item_pages"] = rough.itemPages;
-        result.state["rough_pages_estimated"] = rough.pagesEstimated;
-        result.state["rough_item_pages_estimated"] = rough.itemPagesEstimated;
+        publishPages(rough);
     }
 }
 

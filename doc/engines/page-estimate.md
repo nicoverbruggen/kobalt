@@ -29,7 +29,7 @@ In chapter mode only the slice on the screen has a layout. The rough page number
 
 ## Display
 
-- The book page fields of the header and footer use the page map. Until every spine item is measured or counted, these fields show Calculating… and the book percentage uses the bytes and characters before the page. A slice uses the first visible character when available so preparing a longer slice cannot change the percentage on the same text.
+- The book page fields of the header and footer use the page map. Without a saved map, until every spine item is measured or counted, these fields show Calculating… and the book percentage uses the bytes and characters before the page. A slice uses the first visible character when available so preparing a longer slice cannot change the percentage on the same text.
 - When the map is complete, it gives the first page estimate without a turn. Hybrid then publishes the exact page and main-text limits from the prepared whole-book layout before the reader adopts it.
 - In Hybrid, the chapter fields can use a spine item's count when its pages cover the chapter from the contents. When the estimate cannot establish that range, a visible chapter page field requests the whole-book layout and shows Calculating… until it finishes. The request respects the [Hybrid engine pagination](../reader/settings.md) wait after a layout change. The prepared layout supplies the exact chapter count, including chapters that span several spine items or share a spine item.
 - Fast uses the spine item for its chapter fields.
@@ -116,7 +116,7 @@ The measurement is kept for the open book only. Saving it would cost a storage w
 
 The book-state record `page_estimate` keeps the page numbers stable when the book opens again. It is saved with the reading position, so it adds no write. [Book state](../storage/book-state.md#page-estimate) describes its fields and limits.
 
-- When the book opens again at the same position with the same settings, the corrected weights become the starting weights. The page on the screen keeps the saved number once the measuring is done. A save in that time keeps the saved number. After a turn the number comes from the map.
+- When the book opens again at the same position with the same settings, the corrected weights become the starting weights. A complete saved estimate supplies the page and total immediately, still marked as estimates. Without one, the saved page number returns after measurement. A save in that time keeps the saved number. After a turn the number comes from the map.
 - While the reader shows the whole book, the record holds the real pages of every spine item from that layout, for the settings of chapter mode. A book that Hybrid laid out as a whole opens again in the chapter with the page numbers of the whole book, also in a later slice of a long chapter.
 - With other settings, only the weights carry over.
 - `engine.page-estimate` checks the record, including damaged, out-of-range and oversized records. `session.reading-book` checks the save and the new opening through the book state on both storage backends.

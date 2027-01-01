@@ -202,7 +202,9 @@ qint64 PageMap::itemWords(int item) const
 
 bool PageMap::complete() const
 {
-    return complete_;
+    // A compatible saved estimate already covers every item. The new
+    // measurements still supply word counts and observations.
+    return complete_ || keeping();
 }
 
 void PageMap::setMeasured(int item, const PageEstimateItem &measurement)
@@ -657,11 +659,13 @@ void PageMap::update()
     for (int i = 0; i < items_.size() && complete_ && !allMeasured(); ++i)
         complete_ = items_[i].measured || complete.contains(i);
     if (!kept_ && complete_ && layout_.valid()) {
-        kept_ = true;
-        keptStarts_ = starts_;
-        keptPages_.resize(items_.size());
-        for (int i = 0; i < items_.size(); ++i)
-            keptPages_[i] = items_[i].pages;
+        // Use the record's precision from the first display. Rounding each
+        // item only on save can move the total by a page on reopening.
+        QVector<double> firstEstimate;
+        firstEstimate.reserve(items_.size());
+        for (const auto &item : items_)
+            firstEstimate.append(std::round(item.pages * 100) / 100);
+        restoreKept(firstEstimate);
     }
 }
 

@@ -178,6 +178,9 @@ int main(int argc, char **argv)
         for (auto it = engineBooks.cbegin(); it != engineBooks.cend(); ++it)
             if (it.value().isEmpty() || !writeBook(fixtureDirectory.path(), it.key(), it.value()))
                 return 2;
+        if (name == "kobalt-reading-book-tests"
+            && !createBook(fixtureDirectory.path(), "boundary-anchors.epub"))
+            return 2;
         QProcess child;
         child.setProcessChannelMode(QProcess::ForwardedChannels);
         if (QFileInfo(arguments.at(2)).fileName() == "kobalt-reader-session-tests") {

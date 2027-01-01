@@ -175,8 +175,8 @@ public:
 
     int measuredItems() const { return measuredCount_; }
 
-    // True when every item is measured or has the real pages of all its
-    // parts. Only then is the total more than a guess from the bytes.
+    // A full saved estimate or measurements and real counts for every
+    // item supply a total without guessing from the bytes.
     bool complete() const;
 
     void setMeasured(int item, const PageEstimateItem &measurement);

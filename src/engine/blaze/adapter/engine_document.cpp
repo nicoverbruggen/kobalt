@@ -3861,6 +3861,7 @@ int EngineDocument::embeddedFontCount() const
 QJsonObject EngineDocument::state() const
 {
     auto result = settingsState();
+    const auto estimate = pageEstimateRecord(result);
     if (!noteReference_.isEmpty())
         result["note_reference"] = noteReference_;
     if (engine_) {
@@ -3872,7 +3873,6 @@ QJsonObject EngineDocument::state() const
         if (creators.contains('r') || creators.contains('l'))
             result["creator_directions"] = creators;
     }
-    const auto estimate = pageEstimateRecord(result);
     if (!estimate.isEmpty())
         result["page_estimate"] = estimate;
     return result;

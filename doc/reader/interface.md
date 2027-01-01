@@ -247,7 +247,7 @@ The reader centers the arrow in the return button. It aligns the caption using 7
   - Without the field in a strip, nothing wakes the reader for it.
 
 - With the Hybrid rendering engine, the page fields show Calculating… while the book has no page numbers, for example just after it opens or after a text change.
-  - They then show the estimate as soon as every chapter is measured, marked with ~ before the total, and the exact count once the whole book is laid out.
+  - They show a saved estimate immediately when it covers the same book and layout. Otherwise the estimate appears once every chapter is measured. A ~ before the total marks an estimate until the exact count is ready.
   - Page in book uses the main-text boundaries from the same layout as the exact page count. When a book reopens, its saved total can be exact while a custom main-text boundary still needs layout. The main-text total keeps its ~ until the reader can place both boundaries.
   - The header and footer refresh as each count becomes available. The book percentage stays visible. After a layout change, Battery Efficient keeps the estimate until at least 60 seconds and three page turns have passed and the full count is ready.
   - If the estimate cannot identify the complete chapter, a visible chapter page field requests the full count without opening the menu. This can happen when a chapter spans several files inside the EPUB or when a file contains several chapters. After a layout change the request follows [Hybrid engine pagination](settings.md).

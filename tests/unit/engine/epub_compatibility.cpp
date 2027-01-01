@@ -5,6 +5,7 @@
 #include "reading/opening_job.h"
 #include "engine/blaze/adapter/column_view.h"
 #include "engine/blaze/adapter/engine_document.h"
+#include "engine/blaze/adapter/reader_source.h"
 #include "engine/blaze/adapter/xml_entities.h"
 #include "engine/blaze/extensions/embedded_font_cache.h"
 #include "publication/image_policy.h"
@@ -124,6 +125,17 @@ void checkPackageDirection()
                 "Lost package direction or field override in the reader header");
         require(!state.value("page_progression_rtl").toBool(),
                 "Metadata direction changed the page order");
+        require(!state.value("page_estimate").toObject().isEmpty(),
+                "Metadata direction prevented saving whole-book counts");
+        auto saved = state;
+        saved["koblaze_first_spine_item"] = 0;
+        saved["koblaze_last_spine_item"] = 0;
+        EngineDocument chapter(test::readerFonts());
+        chapter.setChapterSlices(chapterSlicePages());
+        openPublication(chapter, files, {}, saved);
+        require(chapter.partOfBook() && !chapter.roughPages().pagesEstimated
+                        && chapter.roughPages().pages == model.pages(),
+                "Metadata direction invalidated whole-book counts");
     };
     check("dir='ltr'", "dir='rtl'", {}, "r", "l");
     check({}, "dir='rtl'", {}, "r", "");

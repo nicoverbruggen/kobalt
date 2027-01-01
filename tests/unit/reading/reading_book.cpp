@@ -257,7 +257,8 @@ int main(int argc, char **argv)
                           const QString &identity = QStringLiteral("test-book"),
                           PositionCodec positions = {}, bool restart = false,
                           std::unique_ptr<ReaderSession> session = {}, bool *reused = nullptr,
-                          const QString &exactHostPassage = {}, bool reload = false) {
+                          const QString &exactHostPassage = {}, bool reload = false,
+                          bool waitForFirstPaint = false) {
         if (!session)
             session =
                     std::make_unique<ReaderSession>(test::readerFonts(), test::readerPlaceholder());
@@ -274,6 +275,7 @@ int main(int argc, char **argv)
         request.exactHostPassage = exactHostPassage;
         request.restartAtStart = restart;
         request.keepPosition = reload;
+        request.waitForFirstPaint = waitForFirstPaint;
         if (restart)
             request.platformLocation = "invalid-finished-native-location";
         session->open(
@@ -290,6 +292,62 @@ int main(int argc, char **argv)
         waitUntil([&] { return ready; });
         return session;
     };
+    if (qgetenv("KOBALT_CHAPTER_MODE") == "2") {
+        // Front matter precedes Body and Appendix, which share the last spine item.
+        const auto bookPath = QFileInfo(path).dir().filePath("boundary-anchors.epub");
+        const QString identity = "hybrid-boundaries";
+        const auto openHybrid = [&](const QJsonObject &state) {
+            auto session =
+                    std::make_unique<ReaderSession>(test::readerFonts(), test::readerPlaceholder());
+            auto lease = std::make_shared<SourceLease>();
+            OpenRequest request{ identity,
+                                 bookPath,
+                                 QSize(758, 900),
+                                 state,
+                                 {},
+                                 lease,
+                                 localResourceFactory(bookPath, lease) };
+            request.waitForFirstPaint = !state.isEmpty();
+            bool ready = false;
+            session->open(std::move(request), [&](OpeningResult result) {
+                require(result.ready(), qPrintable(openingMessage(result)));
+                ready = true;
+            });
+            waitUntil([&] { return ready; });
+            return session;
+        };
+        QJsonObject saved;
+        int pages = 0;
+        {
+            auto session = openHybrid({});
+            require(session->goToChapter(3), "Cannot reach Body");
+            waitUntil([&] { return !session->busy(); });
+            session->requestPagination();
+            waitUntil([&] { return session->state().value("whole_book_ready").toBool(); });
+            pages = session->bookPages();
+            require(pages > session->mainPages() && session->mainPages() > 0
+                            && !session->bookPagesEstimated(),
+                    "Expected an exact count including front matter");
+            const auto hash = session->sourceHash();
+            ReadingBook book(std::move(session), paths.bookState(identity), paths, identity, hash,
+                             nullptr, {}, {});
+            saved = book.checkpointState();
+        }
+        saved.remove("main_text_hints");
+        auto reopened = openHybrid(saved);
+        require(reopened->bookPages() == pages && !reopened->bookPagesEstimated(),
+                "Reopening lost the exact physical page total");
+        require(reopened->mainPagesEstimated(),
+                "Main text total was exact before locating front matter");
+        require(reopened->chapterPageCount().paging == ChapterProgress::Paging::Pending,
+                "A shared spine item was treated as a chapter before first paint");
+        reopened->readerPresented();
+        reopened->requestPagination();
+        waitUntil([&] { return reopened->state().value("whole_book_ready").toBool(); });
+        require(!reopened->mainPagesEstimated() && reopened->mainPages() < pages
+                        && reopened->chapterPageCount().paging == ChapterProgress::Paging::Exact,
+                "Resolved boundaries did not restore exact counts");
+    }
     for (bool pagePace : { false, true }) {
         const QString identity = pagePace ? "marked-end-session-pace" : "marked-end-estimate";
         Calls calls;
@@ -767,21 +825,30 @@ int main(int argc, char **argv)
                                     == shown.value("rough_item_page").toInt()
                             && !saved.contains("rough_page") && !saved.contains("chapter_load_ms"),
                     "The saved record must hold the shown page, without the frame values");
-            // Until the book is measured again the reader shows percentages.
-            // The first turn after that continues from the saved numbers.
-            const auto turnOnce = [&](ReaderSession &session) {
-                require(session.state().value("rough_page").toInt() == 0,
-                        "A page number before the book was measured");
+            // The saved estimate is available on the opening frame, before
+            // measurement. The first turn continues from the saved numbers.
+            const auto turnOnce = [&](ReaderSession &session, int expectedPage) {
+                const auto opening = session.state();
+                session.readerPresented();
                 waitForMeasurement(session);
+                require(opening.value("rough_page").toInt() == expectedPage
+                                && opening.value("rough_pages") == shown.value("rough_pages")
+                                && opening.value("rough_pages_estimated").toBool(),
+                        "Reopening did not immediately show the saved estimate");
                 require(session.turn(1), "Cannot turn in chapter mode");
                 waitUntil([&] { return !session.busy(); });
                 return session.state();
             };
-            auto session = open(QSize(758, 900), saved, identity);
+            // The checkpoint size limit drops hints before the page estimate.
+            // Reopen as the reader does, with scanning deferred until first paint.
+            auto withoutHints = saved;
+            withoutHints.remove("main_text_hints");
+            auto session = open(QSize(758, 900), withoutHints, identity, {}, false, {}, nullptr, {},
+                                false, true);
             const auto hash = session->sourceHash();
             ReadingBook reopened(std::move(session), finishPaths.bookState(identity), finishPaths,
                                  identity, hash, nullptr, {}, {});
-            const auto again = turnOnce(*reopened.session());
+            const auto again = turnOnce(*reopened.session(), record.value("page").toInt());
             require(again.value("rough_page").toInt() == shown.value("rough_page").toInt() + 1
                             && again.value("rough_item_page").toInt()
                                     == shown.value("rough_item_page").toInt() + 1,
@@ -800,7 +867,7 @@ int main(int argc, char **argv)
                     open(QSize(758, 900),
                          storage::readBookState(finishPaths, "page-estimate-ahead").object,
                          "page-estimate-ahead");
-            const auto aheadState = turnOnce(*aheadSession);
+            const auto aheadState = turnOnce(*aheadSession, aheadRecord.value("page").toInt());
             require(aheadState.value("rough_page").toInt() == shown.value("rough_page").toInt() + 6
                             && aheadState.value("rough_item_page").toInt()
                                     == shown.value("rough_item_page").toInt() + 6,

@@ -1150,11 +1150,12 @@ void reopen(const QByteArray &bytes)
     require(!record.value("read").toArray().isEmpty(), "Read spine items are saved");
     const int item = first.spineItemOf(saved.value("position").toString());
 
-    // The same page opens again with the same numbers once the book is
-    // measured. Before that the reader shows percentages.
+    // The saved map supplies the numbers before the new measurement starts.
     EngineDocument second(test::readerFonts());
     openChapter(second, bytes, saved, item);
-    require(second.roughPages().page == 0, "No page number before measuring");
+    const auto restored = second.roughPages();
+    require(restored.page == shown.page && restored.pages == shown.pages && restored.pagesEstimated,
+            "The saved estimate must be visible before measuring again");
     // A save before the measuring ends keeps the saved number and weights.
     PageEstimateRecord loaded;
     require(PageEstimateRecord::fromJson(second.state().value("page_estimate"), &loaded),
@@ -1179,6 +1180,7 @@ void reopen(const QByteArray &bytes)
     larger["font_pixels"] = page.font + 8;
     EngineDocument third(test::readerFonts());
     openChapter(third, bytes, larger, item);
+    require(!third.roughPages().pages, "A new font size reused the old page estimate");
     while (third.refinePageEstimate()) { }
     require(third.roughPages().page >= 1, "Another layout still has a page number");
     require(!PageEstimateRecord::fromJson(third.state().value("page_estimate"), &loaded)
@@ -1190,6 +1192,7 @@ void reopen(const QByteArray &bytes)
     damaged["page_estimate"] = QString("damaged");
     EngineDocument fourth(test::readerFonts());
     openChapter(fourth, bytes, damaged, item);
+    require(!fourth.roughPages().pages, "A damaged record supplied a page count");
     while (fourth.refinePageEstimate()) { }
     require(fourth.roughPages().page >= 1, "A damaged record leaves the estimate");
 }
@@ -1409,8 +1412,8 @@ void emptyItem()
         EngineDocument model(test::readerFonts());
         model.setChapterSlices(6);
         openResources(model, files, saved);
-        // The saved number is held while the book is measured.
-        require(model.roughPages().page == 0, "No page number before measuring");
+        require(model.roughPages().page == record.value("page").toInt(),
+                "An empty spine item must not delay the saved page number");
         while (model.refinePageEstimate()) { }
         auto rough = model.roughPages();
         require(rough.page == record.value("page").toInt(), "The saved page number comes back");

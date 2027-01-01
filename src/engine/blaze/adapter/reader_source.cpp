@@ -250,7 +250,7 @@ public:
         if (sourceWidth == width && sourceHeight == height)
             return std::make_shared<const std::vector<quint32>>(std::move(rows));
         std::unique_ptr<lUInt8, decltype(&free)> scaled(
-                CRe::qSmoothScaleImage(reinterpret_cast<const lUInt8 *>(rows.data()), sourceWidth,
+                CRe::qSmoothScaleImage(reinterpret_cast<lUInt8 *>(rows.data()), sourceWidth,
                                        sourceHeight, false, width, height),
                 &free);
         if (!scaled)

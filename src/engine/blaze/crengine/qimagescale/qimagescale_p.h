@@ -55,7 +55,8 @@
 
 namespace CRe {
 
-unsigned char* qSmoothScaleImage(const unsigned char* __restrict src, int sw, int sh, bool ignore_alpha, int dw, int dh);
+// The source is disposable. Scaling premultiplies it in place.
+unsigned char* qSmoothScaleImage(unsigned char* __restrict src, int sw, int sh, bool ignore_alpha, int dw, int dh);
 
 // Blaze: downscale ordered source rows using the filters and rounding of qSmoothScaleImage.
 class SmoothRowScaler {
@@ -71,7 +72,7 @@ private:
     long long step;
     int firstRow = 0, outputRow = 0;
     std::unique_ptr<int[]> xpoints, xweights, yweights;
-    std::vector<unsigned int> rows, output;
+    std::vector<unsigned int> rows, output, premultiplied;
 };
 
 namespace QImageScale {

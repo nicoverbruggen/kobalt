@@ -774,6 +774,16 @@ Reproduced in Blaze with a 40,000-element EPUB under a reduced storage factor (`
 
 **Upstream:** present upstream at `a459d926` by source inspection.
 
+### Invisible colors bleed into scaled illustrations
+
+Blaze decoders supply straight RGB and inverted alpha. Averaging the channels independently lets the color of transparent pixels change adjacent strokes. The [image cache check](../../../tests/unit/engine/image_decode_cache.cpp) reproduced a color difference when only the fully transparent background changed.
+
+The full-image and streamed filters now average premultiplied colors and opacity, then return straight colors with inverted alpha for drawing. The full-image filter consumes its caller’s disposable decode buffer. The streamed path converts each row before filtering, including on NEON. The scalar filter uses unsigned weights and sums because an opaque channel can reach 255 times 2²⁴. UBSan reproduced signed overflow at half size.
+
+**Code:** `qSmoothScaleImage` and `SmoothRowScaler` in [qimagescale.cpp](crengine/qimagescale/qimagescale.cpp).
+
+**Upstream:** present by inspection. The recorded revision averages the straight channels in the full-image scaler and uses signed sums in its scalar filter. The streamed path is specific to Blaze.
+
 ### Alpha blending rounds by 255 instead of truncating by 256
 
 **Summary:** blending a translucent color over an identical background (such as `rgba(255,255,255,0.6)` over white) produced 254 instead of 255.

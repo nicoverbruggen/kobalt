@@ -511,8 +511,9 @@ static void qt_qimageScaleAARGBA_down_xy(QImageScaleInfo *isi, unsigned int * __
     const int * __restrict yapoints = isi->yapoints;
 
     for (int y = 0; y < dh; y++) {
-        const int Cy = (yapoints[y]) >> 16;
-        const int yap = (yapoints[y]) & 0xffff;
+        // Blaze: a fully opaque channel can sum to 255 << 24.
+        const unsigned int Cy = (yapoints[y]) >> 16;
+        const unsigned int yap = (yapoints[y]) & 0xffff;
 
         unsigned int * __restrict dptr = dest + (y * dow);
         for (int x = 0; x < dw; x++) {
@@ -523,12 +524,12 @@ static void qt_qimageScaleAARGBA_down_xy(QImageScaleInfo *isi, unsigned int * __
             int rx, gx, bx, ax;
             qt_qimageScaleAARGBA_helper(sptr, xap, Cx, 1, rx, gx, bx, ax);
 
-            int r = ((rx>>4) * yap);
-            int g = ((gx>>4) * yap);
-            int b = ((bx>>4) * yap);
-            int a = ((ax>>4) * yap);
+            unsigned int r = ((rx>>4) * yap);
+            unsigned int g = ((gx>>4) * yap);
+            unsigned int b = ((bx>>4) * yap);
+            unsigned int a = ((ax>>4) * yap);
 
-            int j;
+            unsigned int j;
             for (j = (1 << 14) - yap; j > Cy; j -= Cy) {
                 sptr += sow;
                 qt_qimageScaleAARGBA_helper(sptr, xap, Cx, 1, rx, gx, bx, ax);
@@ -756,6 +757,34 @@ static void qt_qimageScaleAARGB_down_xy(QImageScaleInfo *isi, unsigned int * __r
 
 #endif
 
+// Blaze: the filters average channels independently. Feed them premultiplied
+// colors and opacity, then restore straight color and inverted alpha for drawing.
+static void premultiply(const QRgb *src, QRgb *dest, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        const QRgb p = src[i];
+        const int a = 255 - qAlpha(p);
+        if (a == 255 || a == 0)
+            dest[i] = a ? (p | 0xff000000u) : 0;
+        else
+            dest[i] = qRgba((qRed(p) * a + 127) / 255, (qGreen(p) * a + 127) / 255,
+                            (qBlue(p) * a + 127) / 255, a);
+    }
+}
+
+static void restoreStraightColor(QRgb *pixels, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        const QRgb p = pixels[i];
+        const int a = qAlpha(p);
+        if (a == 255 || a == 0)
+            pixels[i] = p ^ 0xff000000u;
+        else
+            pixels[i] = qRgba((qRed(p) * 255 + a / 2) / a, (qGreen(p) * 255 + a / 2) / a,
+                              (qBlue(p) * 255 + a / 2) / a, 255 - a);
+    }
+}
+
 SmoothRowScaler::SmoothRowScaler(int sw, int sh, int dw, int dh)
     : sourceWidth(sw), width(dw), height(dh), step((qint64(sh) << 16) / dh),
       xpoints(qimageCalcXPoints(sw, dw)), xweights(qimageCalcApoints(sw, dw, dw >= sw)),
@@ -764,6 +793,7 @@ SmoothRowScaler::SmoothRowScaler(int sw, int sh, int dw, int dh)
 {
 #if defined(__ARM_NEON__) && !defined(FBINK_QIS_NO_SIMD)
     if (sw > dw && (yweights[0] >> 16) > 8192) {
+        premultiplied.resize(sw);
         rows.resize(size_t(dw) * 4 * 3);
         return;
     }
@@ -785,10 +815,11 @@ void SmoothRowScaler::addRow(int y, const unsigned int *pixels)
     // pixel. Keep their horizontal sums so a shared row is filtered once.
     if (sourceWidth > width && perRow > 8192) {
         const auto row = [&](int index) { return rows.data() + size_t(index % 3) * width * 4; };
+        premultiply(pixels, premultiplied.data(), sourceWidth);
         auto *current = row(y);
         for (int x = 0; x < width; ++x) {
             const int w = xweights[x];
-            const auto sum = qt_qimageScaleAARGBA_helper(pixels + xpoints[x], w & 0xffff, w >> 16, 1);
+            const auto sum = qt_qimageScaleAARGBA_helper(premultiplied.data() + xpoints[x], w & 0xffff, w >> 16, 1);
             vst1q_u32(current + 4 * x, vshrq_n_u32(sum, 4));
         }
         if (y < firstRow + (remaining > perRow ? 2 : 1))
@@ -808,12 +839,13 @@ void SmoothRowScaler::addRow(int y, const unsigned int *pixels)
             const auto packed = vmovn_u16(vcombine_u16(channels, channels));
             dest[x] = vget_lane_u32(vreinterpret_u32_u8(packed), 0);
         }
+        restoreStraightColor(dest, width);
         firstRow = int((++outputRow * step) >> 16);
         return;
     }
 #endif
     const size_t rowBytes = size_t(sourceWidth) * sizeof(*pixels);
-    std::memcpy(rows.data() + size_t(y - firstRow) * sourceWidth, pixels, rowBytes);
+    premultiply(pixels, rows.data() + size_t(y - firstRow) * sourceWidth, sourceWidth);
     if (y < firstRow + (remaining + perRow - 1) / perRow)
         return;
     const unsigned int *first = rows.data();
@@ -824,6 +856,7 @@ void SmoothRowScaler::addRow(int y, const unsigned int *pixels)
     info.yapoints = &weight;
     info.xup_yup = width >= sourceWidth ? 1 : 0;
     qt_qimageScaleAARGBA(&info, output.data() + size_t(outputRow) * width, width, 1, width, sourceWidth);
+    restoreStraightColor(output.data() + size_t(outputRow) * width, width);
     ++outputRow;
     const int next = int((outputRow * step) >> 16);
     if (next <= y)
@@ -832,7 +865,7 @@ void SmoothRowScaler::addRow(int y, const unsigned int *pixels)
     firstRow = next;
 }
 
-unsigned char* qSmoothScaleImage(const unsigned char* __restrict src, int sw, int sh, bool ignore_alpha, int dw, int dh)
+unsigned char* qSmoothScaleImage(unsigned char* __restrict src, int sw, int sh, bool ignore_alpha, int dw, int dh)
 {
     unsigned char* __restrict buffer = nullptr;
     if (src == nullptr || dw <= 0 || dh <= 0)
@@ -869,8 +902,11 @@ unsigned char* qSmoothScaleImage(const unsigned char* __restrict src, int sw, in
     //       Here, the Rgba64 codepath *does* divide by 8, because it casts buffer to QRgba64 *,
     //       which I imagine is an uint64_t ;).
     if (!ignore_alpha) {
+        auto *pixels = reinterpret_cast<QRgb *>(src);
+        premultiply(pixels, pixels, size_t(sw) * sh);
         qt_qimageScaleAARGBA(scaleinfo, (unsigned int * __restrict)buffer,
                              dw, dh, dw, sw);
+        restoreStraightColor(reinterpret_cast<QRgb *>(buffer), size_t(dw) * dh);
     } else {
         // NOTE: Input buffer is still 32bpp, we just skip *processing* of the alpha channel.
         qt_qimageScaleAARGB(scaleinfo, (unsigned int * __restrict)buffer,

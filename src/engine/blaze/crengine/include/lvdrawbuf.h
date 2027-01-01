@@ -563,7 +563,8 @@ static inline lUInt8 dither_o8x8(int x, int y, lUInt8 v)
 
 // Declare our bit of scaler ripped from Qt5...
 namespace CRe {
-lUInt8* qSmoothScaleImage(const lUInt8* __restrict src, int sw, int sh, bool ignore_alpha, int dw, int dh);
+// The source is disposable. Scaling premultiplies it in place.
+lUInt8* qSmoothScaleImage(lUInt8* __restrict src, int sw, int sh, bool ignore_alpha, int dw, int dh);
 }
 
 /// 32-bit RGB buffer

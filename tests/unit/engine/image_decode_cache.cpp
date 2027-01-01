@@ -36,15 +36,32 @@ QImage plate(int width, int height, bool alpha)
 
 void checkRowScaler(int sw, int sh, int dw, int dh)
 {
-    const QImage source = plate(sw, sh, true);
-    std::unique_ptr<unsigned char, decltype(&std::free)> reference(
-            CRe::qSmoothScaleImage(source.constBits(), sw, sh, false, dw, dh), std::free);
+    QImage source = plate(sw, sh, true);
     CRe::SmoothRowScaler scaler(sw, sh, dw, dh);
     for (int y = 0; y < sh; ++y)
         scaler.addRow(y, reinterpret_cast<const unsigned int *>(source.constScanLine(y)));
+    std::unique_ptr<unsigned char, decltype(&std::free)> reference(
+            CRe::qSmoothScaleImage(source.bits(), sw, sh, false, dw, dh), std::free);
     require(reference && scaler.result()
                     && std::memcmp(scaler.result(), reference.get(), size_t(dw) * dh * 4) == 0,
             "The streamed image differs from the full area filter");
+}
+
+void checkTransparentEdges()
+{
+    // Inverted alpha. Each pair of rows has a half-opaque red stroke on
+    // transparent white beside solid black, which needs the full opacity sum.
+    unsigned int pixels[16] = {};
+    for (int y = 0; y < 4; ++y) {
+        pixels[y * 4] = 0x7fff0000;
+        pixels[y * 4 + 1] = 0xffffffff;
+    }
+    std::unique_ptr<unsigned char, decltype(&std::free)> scaled(
+            CRe::qSmoothScaleImage(reinterpret_cast<unsigned char *>(pixels), 4, 4, false, 2, 2),
+            std::free);
+    const auto *out = reinterpret_cast<const unsigned int *>(scaled.get());
+    require(out && out[0] == 0xbfff0000 && out[1] == 0,
+            "Downscaling changed edge color or opacity");
 }
 
 QByteArray encoded(const QImage &image, const char *format)
@@ -95,6 +112,7 @@ ResourceCache::DecodedPixels pixels(int count, quint32 value)
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    checkTransparentEdges();
     checkRowScaler(3, 3, 2, 2);
     checkRowScaler(37, 34, 36, 17);
     checkRowScaler(121, 33, 17, 18);
@@ -266,6 +284,39 @@ int main(int argc, char **argv)
                 "The plates did not load");
     };
 
+    // The same diagram on transparent white and transparent black must match.
+    const auto diagram = [&](QRgb paper) {
+        QImage lines(960, 600, QImage::Format_Indexed8);
+        lines.setColorTable({ paper, qRgb(0, 0, 0) });
+        lines.fill(0);
+        for (int x = 80; x < 880; ++x) {
+            lines.setPixel(x, 500, 1);
+            lines.setPixel(x, 500 - (x - 80) / 2, 1);
+        }
+        for (int y = 100; y <= 500; ++y)
+            lines.setPixel(879, y, 1);
+        auto book = files;
+        book["OPS/chapter.xhtml"] = "<html xmlns='http://www.w3.org/1999/xhtml'><body>"
+                                    "<img src='big.png' style='width:480px'/></body></html>";
+        book["OPS/big.png"] = encoded(lines, "PNG");
+        require(book["OPS/big.png"].contains("tRNS"), "Missing palette transparency");
+        auto resources = deferredResources(book);
+        resources->setDecodedBudget(4 * 960 * 600);
+        EngineDocument model(test::readerFonts());
+        QString error;
+        require(model.openResources(resources, test::resourceSizes(book), page, {}, &error),
+                qPrintable(error));
+        require(resources->loadImage("OPS/big.png"), "Diagram did not load");
+        const auto first = model.image(0);
+        EngineDocument replay(test::readerFonts());
+        require(replay.openResources(resources, test::resourceSizes(book), page, {}, &error),
+                qPrintable(error));
+        require(first == replay.image(0) && statistic(*resources, "decoded_hits") > 0,
+                "Diagram changed on cached replay");
+        return first;
+    };
+    require(diagram(qRgba(0, 0, 0, 0)) == diagram(qRgba(255, 255, 255, 0)),
+            "Transparent white weakened the diagram lines");
     auto uncachedResources = deferredResources(files);
     uncachedResources->setDecodedBudget(0);
     EngineDocument uncached(test::readerFonts());

@@ -262,30 +262,21 @@ void ResourceCache::releaseBytes()
     failedImages_.clear();
     retryTimeouts_.clear();
     failedImageIndex_ = -1;
-    decoded_.clear();
-    decodedBytes_ = 0;
-    inversionVerdicts_.clear();
+    clearDecoded();
     ++imageRevision_;
     ++imageReleases_;
 }
 
 qint64 ResourceCache::purgeDecoded(qint64 bytes)
 {
-    qint64 freed = 0;
-    while (!decoded_.empty() && (bytes < 0 || freed < bytes)) {
-        const auto victim = decodedVictim({});
-        const qint64 size = qint64(victim->pixels->size()) * 4;
-        freed += size;
-        decodedBytes_ -= size;
-        decoded_.erase(victim);
-    }
-    return freed;
+    const auto before = decodedBytes_;
+    trimDecodedTo(bytes < 0 ? 0 : before - bytes);
+    return before - decodedBytes_;
 }
 
 void ResourceCache::clearDecoded()
 {
-    decoded_.clear();
-    decodedBytes_ = 0;
+    trimDecodedTo(0);
     inversionVerdicts_.clear();
 }
 
@@ -346,7 +337,7 @@ void ResourceCache::storeDecoded(const QString &name, QSize size, DecodedPixels 
             break;
         }
     }
-    trimDecoded(bytes, name);
+    trimDecodedTo(decodedLimit() - bytes, name);
     decoded_.push_front({ name, size, std::move(pixels), chapter });
     decodedBytes_ += bytes;
 }
@@ -376,13 +367,13 @@ void ResourceCache::keepDecodedImages(const ResourceCache &other)
 void ResourceCache::setDecodedBudget(qint64 bytes)
 {
     decodedBudget_ = qMax(qint64(0), bytes);
-    trimDecoded(0);
+    trimDecodedTo(decodedLimit());
 }
 
 void ResourceCache::setDecodedMemoryLimit(qint64 bytes)
 {
     decodedMemoryLimit_ = bytes;
-    trimDecoded(0);
+    trimDecodedTo(decodedLimit());
 }
 
 void ResourceCache::setPreferredDecodedImages(QSet<QString> names)
@@ -429,9 +420,16 @@ std::list<ResourceCache::Decoded>::iterator ResourceCache::decodedVictim(const Q
     return std::prev(decoded_.end());
 }
 
-void ResourceCache::trimDecoded(qint64 room, const QString &incoming)
+void ResourceCache::trimDecodedTo(qint64 target, const QString &incoming)
 {
-    while (!decoded_.empty() && decodedBytes_ + room > decodedLimit()) {
+    // A full purge needs no eviction order.
+    // Keep inversion decisions across memory pressure and whole-book retries.
+    if (target <= 0) {
+        decoded_.clear();
+        decodedBytes_ = 0;
+        return;
+    }
+    while (decodedBytes_ > target) {
         const auto victim = decodedVictim(incoming);
         decodedBytes_ -= qint64(victim->pixels->size()) * 4;
         decoded_.erase(victim);

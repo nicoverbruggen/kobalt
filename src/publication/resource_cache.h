@@ -282,7 +282,7 @@ private:
     qint64 decodedLimit() const;
     std::list<Decoded>::iterator decodedVictim(const QString &incoming);
     qint64 decodedBytes_ = 0, decodedHits_ = 0, decodedMisses_ = 0;
-    void trimDecoded(qint64 room, const QString &incoming = {});
+    void trimDecodedTo(qint64 target, const QString &incoming = {});
     void storeDecoded(const QString &name, QSize size, DecodedPixels pixels,
                       const QString &chapter = {}, bool growth = true);
     qint64 loadNs_ = 0;

@@ -105,6 +105,45 @@ ResourceCache::DecodedPixels pixels(int count, quint32 value)
 {
     return std::make_shared<const std::vector<quint32>>(size_t(count), value);
 }
+
+// A low-memory retry gives up the pixels, but the next draw still knows which
+// plates to invert. Another layout can still own the same pixels.
+void checkDecodedPurge()
+{
+    ResourceCache resources({ "ink", "photo" }, ResourceCache::Loader{},
+                            std::make_shared<std::atomic_bool>(false));
+    resources.keepInversionVerdict("ink", true);
+    resources.keepInversionVerdict("photo", false);
+    resources.setPreferredDecodedImages({ "ink" });
+    const auto ink = pixels(128, 1);
+    const qint64 bytes = (128 + 64) * 4;
+    for (qint64 request : { qint64(-1), bytes, bytes + 1 }) {
+        resources.keepDecodedImage("ink", QSize(16, 8), ink);
+        resources.keepDecodedImage("photo", QSize(8, 8), pixels(64, 2));
+        auto other = resources.fresh();
+        other->keepDecodedImages(resources);
+        ResourceCache::GrowthPause pause(resources);
+        require(resources.purgeDecoded(0) == 0 && resources.decodedBytes() == bytes,
+                "A zero-byte purge dropped pixels");
+        require(resources.purgeDecoded(request) == bytes && resources.decodedBytes() == 0
+                        && statistic(resources, "decoded_images") == 0
+                        && resources.purgeDecoded(-1) == 0,
+                "A full purge did not release exactly the cached bytes");
+        require(resources.inversionVerdict("ink") == 1 && resources.inversionVerdict("photo") == 0
+                        && resources.preferredDecodedImages().contains("ink"),
+                "A purge forgot a dark-mode decision or bookmark");
+        resources.keepDecodedImage("ink", QSize(16, 8), ink);
+        require(resources.decodedBytes() == 0 && other->decodedBytes() == bytes
+                        && other->decodedImage("ink", QSize(16, 8)) == ink,
+                "A purge ended a build pause or cleared another layout's pixels");
+    }
+    resources.keepDecodedImage("ink", QSize(16, 8), ink);
+    resources.setDecodedMemoryLimit(0);
+    require(resources.decodedBytes() == 0 && resources.inversionVerdict("ink") == 1,
+            "A zero memory limit must drop pixels but keep the inversion decision");
+    resources.clearDecoded();
+    require(resources.inversionVerdict("ink") == -1, "A retired layout kept an image decision");
+}
 } // namespace
 
 // A page that leaves the page cache draws its images from their decoded
@@ -112,6 +151,7 @@ ResourceCache::DecodedPixels pixels(int count, quint32 value)
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    checkDecodedPurge();
     checkTransparentEdges();
     checkRowScaler(3, 3, 2, 2);
     checkRowScaler(37, 34, 36, 17);

@@ -1361,6 +1361,15 @@ void DesktopTests::opticalSize()
     QTRY_VERIFY(fixture.visible("readingMenuReturn"));
     QVERIFY(fixture.press("readingMenuReturn"));
     QTRY_VERIFY(fixture.window.idle());
+
+    // Reapply a saved preset at the low end of Amstelvar's 38–250 range.
+    auto light = textpresets::capture(selected);
+    light.id = "light";
+    light.name = "Light";
+    light.fontWeight = 38;
+    auto preferences = storage::readJson(fixture.paths.preferences());
+    textpresets::store(preferences, { light });
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
     fixture.window.openBook(book);
     QTRY_COMPARE(opened.count(), 2);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
@@ -1368,4 +1377,15 @@ void DesktopTests::opticalSize()
     QCOMPARE(fixture.state().value("font_weight").toInt(), changed);
     QCOMPARE(fixture.state().value("weight_steps"), thickness);
     QCOMPARE(fixture.state().value("font_face"), selected.value("font_face"));
+
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("navigationText"));
+    QVERIFY(fixture.press("navigationText"));
+    QTRY_VERIFY(fixture.visible("textPresetToggle"));
+    QVERIFY(fixture.press("textPresetToggle"));
+    QTRY_VERIFY(fixture.visible("textPreset_light"));
+    QVERIFY(fixture.press("textPreset_light"));
+    QTRY_VERIFY(previewSettled(fixture));
+    QCOMPARE(preview().value("font_weight").toInt(), 38);
+    QCOMPARE(preview().value("font_optical_size").toInt(), 15);
 }

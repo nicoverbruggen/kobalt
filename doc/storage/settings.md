@@ -104,6 +104,7 @@ The text values of a book (`font_face`, `font_pixels`, `line_spacing`, `text_ali
 ### Text presets
 
 - Each entry stores `id`, `name`, `font_face`, `half_points`, `line_spacing`, `text_alignment`, `hyphenation`, `weight_steps`, `font_weight` and `font_optical_size`. Bundled examples also store `example`.
+- Presets keep whole variable weights from 1 to 1000 and whole optical sizes from 1 to 32767. An optical size of 0 selects the font default. The reader limits both values to the selected font’s range when applying a preset.
 - Sizes are in points, so a preset looks the same at every screen density. `half_points` counts half points. The optional Boolean `extra_quarter_point` adds a quarter point: 8.75 pt is `half_points: 17` with `extra_quarter_point: true`. Kobalt writes it only when it is true. It has no effect at 48 pt.
 - `line_spacing` is a whole percentage from 80 to 300. An invalid value uses 150.
 - Builds up to 1.0 beta 12 ignore `extra_quarter_point`, so 8.75 pt loads as 8.5 pt. They replace a `line_spacing` below 100 with 150. They write these values back when they save settings. A book with a line spacing below 100 opens at 100% in those builds.

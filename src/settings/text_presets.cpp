@@ -33,6 +33,18 @@ QString points(int quarterPoints)
     return QString::number(quarterPoints / 4.0, 'f', decimals);
 }
 
+QString uniqueName(const QVector<Preset> &presets, const QString &base)
+{
+    if (!nameTaken(presets, base))
+        return base;
+    for (int number = 2;; ++number) {
+        const auto suffix = QStringLiteral(" (%1)").arg(number);
+        const auto name = base.left(maximumName - suffix.size()).trimmed() + suffix;
+        if (!nameTaken(presets, name))
+            return name;
+    }
+}
+
 bool integer(const QJsonValue &value, int minimum, int maximum)
 {
     return value.isDouble() && value.toDouble() == value.toInt() && value.toInt() >= minimum
@@ -93,10 +105,12 @@ bool fromJson(const QJsonValue &value, Preset &preset)
     preset.hyphenation = validHyphenation(hyphenation) ? hyphenation : QStringLiteral("off");
     const auto steps = object.value("weight_steps");
     preset.weightSteps = integer(steps, 0, 12) ? steps.toInt() : 0;
+    // Keep whole OpenType coordinates until the reader can clamp them to
+    // the selected font. Optical size is 16.16 fixed point, or 0 for default.
     const auto weight = object.value("font_weight");
-    preset.fontWeight = integer(weight, 100, 900) ? weight.toInt() : defaultVariableFontWeight;
+    preset.fontWeight = integer(weight, 1, 1000) ? weight.toInt() : defaultVariableFontWeight;
     const auto optical = object.value("font_optical_size");
-    preset.opticalSize = integer(optical, 0, 72) ? optical.toInt() : 0;
+    preset.opticalSize = integer(optical, 0, 32767) ? optical.toInt() : 0;
     preset.example = object.value("example").toBool(false);
     return true;
 }
@@ -150,12 +164,16 @@ QVector<Preset> examples()
 QVector<Preset> restoreExamples(const QVector<Preset> &presets)
 {
     const auto shipped = examples();
-    QVector<Preset> own;
+    QVector<Preset> restored;
     for (const auto &preset : presets)
         if (!find(shipped, preset.id))
-            own.append(preset);
-    auto restored = own;
-    restored += shipped.mid(0, qMax(0, maximumCount - int(own.size())));
+            restored.append(preset);
+    for (auto preset : shipped) {
+        if (restored.size() >= maximumCount)
+            break;
+        preset.name = uniqueName(restored, preset.name);
+        restored.append(preset);
+    }
     return restored;
 }
 
@@ -293,14 +311,7 @@ QString suggestedName(const QVector<Preset> &presets, const Preset &preset)
                               .arg(face, points(preset.quarterPoints))
                               .left(maximumName)
                               .trimmed();
-    if (!nameTaken(presets, base))
-        return base;
-    for (int number = 2;; ++number) {
-        const auto suffix = QStringLiteral(" (%1)").arg(number);
-        const auto name = base.left(maximumName - suffix.size()).trimmed() + suffix;
-        if (!nameTaken(presets, name))
-            return name;
-    }
+    return uniqueName(presets, base);
 }
 
 QString newBookChoice(const QJsonObject &preferences)

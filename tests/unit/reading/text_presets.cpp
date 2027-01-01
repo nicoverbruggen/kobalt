@@ -82,6 +82,22 @@ int main()
                     && normalized.value(listKey).toArray().size() == maximumCount,
             "The settings cleanup did not normalize the preset list");
 
+    // Roboto Flex offers weights up to 1000 and optical sizes up to 144 points.
+    auto display = preset;
+    display.fontFace = "Roboto Flex";
+    display.opticalSize = 144;
+    auto heavy = display;
+    heavy.id = "heavy";
+    heavy.name = "Heavy";
+    heavy.fontWeight = 1000;
+    heavy.opticalSize = 0;
+    QJsonObject displaySettings;
+    const QVector<Preset> flex{ display, heavy };
+    store(displaySettings, flex);
+    clean(displaySettings);
+    require(load(displaySettings) == flex,
+            "Preset cleanup discarded supported variable font settings");
+
     // Public betas wrote whole half points and at least 100% line spacing.
     // Their entries load unchanged and are written back byte for byte.
     {
@@ -281,6 +297,21 @@ int main()
     require(load(ordered) == expected, "Settings cleanup changed the custom order");
     require(restoreExamples(expected) == QVector<Preset>({ newer, mine }) + shipped,
             "Restoring examples changed the custom order");
+
+    // After Classic was deleted, the reader reused its name for their own text.
+    mine.name = "classic";
+    newer.name = "Classic (2)";
+    auto profile = qt::object({ { newBookKey, mine.id } });
+    store(profile, { newer, mine });
+    auto examplesWithSuffix = shipped;
+    examplesWithSuffix[3].name = "Classic (3)";
+    for (int pass = 0; pass < 2; ++pass) {
+        store(profile, restoreExamples(load(profile)));
+        require(load(profile) == QVector<Preset>({ newer, mine }) + examplesWithSuffix,
+                "Restoring examples reused a name or changed a custom preset");
+        require(newBookChoice(profile) == mine.id, "Restoring changed the new-book preset");
+    }
+
     // The user's presets are never dropped: only the examples that fit return.
     QVector<Preset> own;
     for (int index = 0; index < maximumCount - 1; ++index) {

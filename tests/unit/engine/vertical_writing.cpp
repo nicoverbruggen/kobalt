@@ -1699,7 +1699,7 @@ int main(int argc, char **argv)
     };
     {
         QImage first;
-        const auto longNote = QByteArray("春夏秋冬").repeated(200);
+        const auto longNote = QByteArray("春夏秋冬").repeated(500);
         for (const auto &note : { QByteArray("春夏秋冬"), QByteArray("花鳥風月"), longNote }) {
             auto content = chapter("vertical-rl");
             content.replace("<html ", "<html xmlns:epub='http://www.idpf.org/2007/ops' ");
@@ -1723,6 +1723,31 @@ int main(int argc, char **argv)
                                 && css_wm_is_vertical(page.writing_mode)
                                 && !ink(reader.image(1)).isEmpty(),
                         "A vertical note lost its columns on a note-only page");
+                QString previous = reader.position();
+                for (int i = 1; i <= 2; ++i) {
+                    require(i < pages->length() && !pages->get(i)->height
+                                    && pages->get(i)->footnotes.length() && reader.go(i),
+                            "Expected two consecutive note-only pages");
+                    const auto anchor = reader.position();
+                    require(!anchor.isEmpty() && anchor != previous && reader.pageStart(i) == anchor
+                                    && reader.pagesOf({ anchor }).value(0, -1) == i,
+                            "A note continuation lost its distinct reading position");
+                    EngineDocument reopened(test::readerFonts());
+                    require(reopened.openResources(test::memoryResources(book),
+                                                   test::resourceSizes(book), QSize(600, 800),
+                                                   reader.state(), &error)
+                                    && reopened.page() == i,
+                            "Reopening a note continuation returned to the wrong page");
+                    if (i == 1) {
+                        require(reopened.style(26, reopened.spacing()), "Cannot shrink a note");
+                        auto *layout = ReaderFootnoteProbe::view(reopened).getPageList();
+                        require(layout->get(0)->height && layout->get(0)->footnotes.length()
+                                        && reopened.page() == 0 && reopened.position() == anchor
+                                        && reopened.pagesOf({ anchor }).value(0, -1) == 0,
+                                "A note continuation lost its position on a shared page");
+                    }
+                    previous = anchor;
+                }
                 continue;
             }
             const auto image = reader.image(0);

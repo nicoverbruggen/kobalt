@@ -313,7 +313,8 @@ void openRetained(OpeningJob &job, OpeningState &state)
     else if (!state.initial.isEmpty())
         locate(job, state, state.initial);
     else if (!job.saved.value("position").toString().isEmpty())
-        state.outcome = engine->restoreSavedPosition(job.saved.value("position").toString());
+        state.outcome = engine->restoreSavedPosition(job.saved.value("position").toString(),
+                                                     job.saved.value("note_reference").toString());
     else
         // Mark as unread clears both positions, but the retained layout still has a page.
         restartBook(job, state);

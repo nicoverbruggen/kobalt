@@ -225,6 +225,13 @@ bool NavigationController::openLink(ReadingPage &page, QPoint point, const QStri
     return true;
 }
 
+bool NavigationController::atPassage(const QString &position, const QString &noteReference) const
+{
+    const auto state = session.state();
+    return state.value("position").toString() == position
+            && state.value("note_reference").toString() == noteReference;
+}
+
 NavigationController::LinkVisit NavigationController::currentVisit(bool pinnedShortcut) const
 {
     return { session.state().value("position").toString(),
@@ -236,7 +243,8 @@ NavigationController::LinkVisit NavigationController::currentVisit(bool pinnedSh
              session.currentPrintedPosition(),
              session.layoutRevision(),
              session.paginationPending(),
-             session.pageStart() };
+             session.pageStart(),
+             session.state().value("note_reference").toString() };
 }
 
 bool NavigationController::goToPassage(const QString &target, bool pinnedShortcut)
@@ -271,8 +279,7 @@ void NavigationController::finishPassage()
     if (!session.busy() && !pendingPassage.position.isEmpty()) {
         // Accept the visit only after the engine confirms a different passage.
         const auto origin = std::exchange(pendingPassage, {});
-        if (session.error().isEmpty()
-            && session.state().value("position").toString() != origin.position) {
+        if (session.error().isEmpty() && !atPassage(origin.position, origin.noteReference)) {
             returnToSearchResults = false;
             // One return point covers a chain of pinned reference shortcuts.
             // Ordinary links can still nest above it and return normally.
@@ -284,7 +291,7 @@ void NavigationController::finishPassage()
     if (returningTo >= 0 && !session.busy()) {
         const int index = std::exchange(returningTo, -1);
         if (index < linkHistory.size()
-            && session.state().value("position").toString() == linkHistory[index].position)
+            && atPassage(linkHistory[index].position, linkHistory[index].noteReference))
             linkHistory.resize(index);
     }
 }
@@ -336,8 +343,8 @@ void NavigationController::attachSearch(SearchPanel &panel,
         const auto origin = searchOrigin;
         stopSearch();
         clearSearchReturn();
-        if (session.state().value("position").toString() != origin.position)
-            session.goTo(origin.position);
+        if (!atPassage(origin.position, origin.noteReference))
+            session.goTo(origin.position, false, origin.noteReference);
         dismiss(true);
     };
     panel.selected = [this, dismiss](SearchHit hit) {
@@ -360,7 +367,7 @@ void NavigationController::SearchOrigin::applyTo(SearchPanel &panel) const
 void NavigationController::captureSearchOrigin()
 {
     searchOrigin = { session.state().value("position").toString(), session.currentPrintedPosition(),
-                     session.bookPage() };
+                     session.state().value("note_reference").toString(), session.bookPage() };
 }
 
 void NavigationController::refreshSearchPagination(SearchPanel &panel)
@@ -369,20 +376,26 @@ void NavigationController::refreshSearchPagination(SearchPanel &panel)
         return;
     // The reader may already be visiting a hit when the whole book is ready.
     const auto origin = searchOrigin.position;
-    if (origin == session.state().value("position").toString()) {
+    const auto reference = searchOrigin.noteReference;
+    if (atPassage(origin, reference)) {
         searchOrigin.page = session.bookPage();
         searchOrigin.applyTo(panel);
     } else {
         QPointer<NavigationController> guard(this);
-        session.bookmarkPages(
-                { origin },
-                [guard, origin, view = QPointer<SearchPanel>(&panel)](QVector<int> pages) {
-                    if (!guard || !view || guard->searchOrigin.position != origin
-                        || pages.value(0, -1) < 0)
-                        return;
-                    guard->searchOrigin.page = pages.first();
-                    guard->searchOrigin.applyTo(*view);
-                });
+        const auto update = [guard, origin, reference,
+                             view = QPointer<SearchPanel>(&panel)](int page) {
+            if (!guard || !view || guard->searchOrigin.position != origin
+                || guard->searchOrigin.noteReference != reference || page < 0)
+                return;
+            guard->searchOrigin.page = page;
+            guard->searchOrigin.applyTo(*view);
+        };
+        if (reference.isEmpty())
+            session.bookmarkPages({ origin },
+                                  [update](QVector<int> pages) { update(pages.value(0, -1)); });
+        else
+            session.returnPage(origin, reference,
+                               [update](const PassagePage &found) { update(found.bookPage); });
     }
     panel.refreshPagination(session.chapters());
 }
@@ -459,37 +472,48 @@ void NavigationController::refreshReturnPage(int index)
     visit.counting = counting;
     visit.asked = shown;
     const auto position = visit.position;
+    const auto reference = visit.noteReference;
     QPointer<NavigationController> guard(this);
-    session.returnPage(position,
-                       [guard, position, index, layout, counting](const PassagePage &found) {
-                           if (!guard || index >= guard->linkHistory.size()
-                               || (found.bookPage < 0 && found.start.isEmpty()))
-                               return;
-                           auto &target = guard->linkHistory[index];
-                           if (target.position != position || target.layout != layout
-                               || target.counting != counting)
-                               return;
-                           if (found.bookPage >= 0)
-                               target.page = found.bookPage;
-                           if (!found.start.isEmpty())
-                               target.pageStart = found.start;
-                           if (!guard->inactive())
-                               guard->links.updateReturn();
-                       });
+    session.returnPage(
+            position, reference,
+            [guard, position, reference, index, layout, counting](const PassagePage &found) {
+                if (!guard || index >= guard->linkHistory.size()
+                    || (found.bookPage < 0 && found.start.isEmpty()))
+                    return;
+                auto &target = guard->linkHistory[index];
+                if (target.position != position || target.noteReference != reference
+                    || target.layout != layout || target.counting != counting)
+                    return;
+                if (found.bookPage >= 0)
+                    target.page = found.bookPage;
+                if (!found.start.isEmpty())
+                    target.pageStart = found.start;
+                if (!guard->inactive())
+                    guard->links.updateReturn();
+            });
 }
 
 int NavigationController::returnIndex() const
 {
-    const auto position = session.state().value("position").toString();
+    const auto reference = session.state().value("note_reference").toString();
     const auto start = session.pageStart();
     // A new layout can move the passage to another page, so a page start
     // counts only in the layout it was read from.
     for (int i = int(linkHistory.size()) - 1; i >= 0; --i) {
         const auto &visit = linkHistory[i];
-        if (position != visit.position
-            && (visit.layout != session.layoutRevision() || start.isEmpty()
-                || visit.pageStart != start))
-            return i;
+        if (atPassage(visit.position, visit.noteReference))
+            continue;
+        // Reflow can put a continuation beside body text. An ordinary turn
+        // then clears the reference without changing the displayed page.
+        // Two citations can also show the same note text on separate pages.
+        const bool sameStart = visit.layout == session.layoutRevision() && !start.isEmpty()
+                && visit.pageStart == start;
+        if (sameStart
+            && (reference == visit.noteReference
+                || ((reference.isEmpty() || visit.noteReference.isEmpty())
+                    && visit.page == session.bookPage())))
+            continue;
+        return i;
     }
     return -1;
 }
@@ -561,7 +585,7 @@ void NavigationController::returnToOrigin(const std::function<void()> &openSearc
     const auto index = returnIndex();
     if (index < 0)
         return;
-    if (session.goTo(linkHistory[index].position))
+    if (session.goTo(linkHistory[index].position, false, linkHistory[index].noteReference))
         returningTo = index;
     finishJump();
 }

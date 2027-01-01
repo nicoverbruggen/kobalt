@@ -30,7 +30,8 @@ bool NavigationTarget::apply(Engine &engine, const Handoff &handoff, int turned,
                              bool appearanceChanged, QString &error) const
 {
     if (!anchor.isEmpty()
-        && !(chapter >= 0 ? engine.goToChapter(chapter, anchor) : engine.goTo(anchor)))
+        && !(chapter >= 0 ? engine.goToChapter(chapter, anchor)
+                          : engine.goTo(anchor, noteReference)))
         error = strings::get("error.could_not_find_that_passage");
     else if (page >= 0 && !handoff.numbered)
         engine.go(page);
@@ -115,13 +116,15 @@ bool ReaderSession::DocumentNavigator::goToFraction(double fraction)
     return true;
 }
 
-bool ReaderSession::DocumentNavigator::goTo(const QString &anchor, bool keepLayout)
+bool ReaderSession::DocumentNavigator::goTo(const QString &anchor, bool keepLayout,
+                                            const QString &noteReference)
 {
     if (anchor.isEmpty())
         return false;
     clearTarget();
     target_.keepLayout = keepLayout;
     target_.anchor = anchor;
+    target_.noteReference = noteReference;
     session.request();
     return true;
 }

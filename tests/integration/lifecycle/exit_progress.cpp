@@ -1,5 +1,6 @@
 #include "suite.h"
 #include "fixture.h"
+#include "app/reader/navigation/navigation_controller.h"
 #include "ui/dialogs/choice_modal.h"
 
 using namespace lifecycle;
@@ -716,6 +717,67 @@ void ReaderLifecycleTests::closeRetriesBusyDatabase()
     host.window()->findChild<QPushButton *>("closeSaveRetry")->click();
     QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 5000);
     QCOMPARE(host.progress->writes, 1);
+}
+
+void ReaderLifecycleTests::returnHiddenOnReflowedNote()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    renderingMode::setOverride(0);
+    const auto restoreMode = qScopeGuard([] { renderingMode::setOverride(-1); });
+    auto files = test::linkBook();
+    files["OEBPS/second.xhtml"].replace(
+            "</body>",
+            "<p>Again <a role='doc-noteref' href='Notes/foot%20notes.xhtml#long'>same note</a>.</p></body>");
+    QVERIFY(test::writeBook(directory.path(), "reflow-note.epub", files));
+    const auto localPath = directory.filePath("reflow-note.epub");
+    auto lease = std::make_shared<SourceLease>();
+    ReaderSession session(testFonts, testPlaceholder);
+    bool ready = false;
+    session.open({ QUrl::fromLocalFile(localPath).toString(),
+                   localPath,
+                   { 800, 900 },
+                   { { "inpage_footnotes", true }, { "font_pixels", 32 } },
+                   {},
+                   lease,
+                   localResourceFactory(localPath, lease) },
+                 [&](OpeningResult result) { ready = result.ready(); });
+    QTRY_VERIFY(ready && !session.busy());
+    QVERIFY(session.goToChapter(1));
+    QTRY_VERIFY(!session.busy());
+    for (int i = 0; i < 50 && session.state().value("note_reference").toString().isEmpty(); ++i) {
+        QVERIFY(session.turn(1));
+        QTRY_VERIFY(!session.busy());
+    }
+    const auto ref = session.state().value("note_reference").toString();
+    QVERIFY(!ref.isEmpty());
+    QCOMPARE(session.chapterTitle(), QStringLiteral("Passages"));
+    session.resize({ 800, 1600 });
+    QTRY_VERIFY(!session.busy());
+    QCOMPARE(session.state().value("note_reference").toString(), ref);
+    const int mixed = session.page();
+    const auto start = session.pageStart();
+    QVERIFY(!start.isEmpty());
+    kobalt::reader::OverlayPiece<LinkPanel> linkPanel;
+    kobalt::reader::OverlayPiece<SearchPanel> searchPanel;
+    kobalt::reader::NavigationController controller(
+            session, [] { return false; }, linkPanel, searchPanel);
+    controller.links.updateReturn = [] { };
+    QVERIFY(controller.goToContents(QStringLiteral("2"), false));
+    QTRY_VERIFY(!session.busy());
+    controller.finishPassage();
+    QVERIFY(session.page() > mixed);
+    QVERIFY(!controller.returnAction(false, false, {}).text.isEmpty());
+    // Ordinary page turns back to the same screen use its body anchor.
+    for (int i = 0; i < 100 && session.page() > mixed; ++i) {
+        QVERIFY(session.turn(-1));
+        QTRY_VERIFY(!session.busy());
+    }
+    QCOMPARE(session.page(), mixed);
+    QCOMPARE(session.pageStart(), start);
+    QVERIFY(session.state().value("note_reference").toString().isEmpty());
+    const auto action = controller.returnAction(false, false, {});
+    QVERIFY2(action.text.isEmpty(), "Return to page offered on the same mixed page");
 }
 
 void ReaderLifecycleTests::progressStackBookmarkOnClose_data()

@@ -122,8 +122,11 @@ public:
     // The page that `delta` page turns from `from` reach. When hiding is enabled,
     // skip other non-linear sections. Returns `from` at either end.
     int turnTarget(int from, int delta) const override;
-    bool goTo(const QString &position) override;
-    OpeningResult restoreSavedPosition(const QString &position) override;
+    bool goTo(const QString &position, const QString &noteReference = {}) override;
+    // Local screen holding a saved note character at the specified citation.
+    int continuationPage(const QString &position, const QString &reference) const override;
+    OpeningResult restoreSavedPosition(const QString &position,
+                                       const QString &noteReference = {}) override;
     QString platformPosition(const PositionCodec &codec, QString *error) const override;
     bool goToPlatform(const PositionCodec &codec, const QString &location, QString *error) override;
     // Resolve a point CFI against the original EPUB and the loaded engine document.
@@ -419,6 +422,12 @@ private:
     enum class AppearanceAction { Validate, Apply };
     bool updateAppearance(const appearance::Patch &patch, QSize size, OpeningProgress progress,
                           AppearanceAction action);
+
+    const QString &chapterAnchor() const
+    {
+        return noteReference_.isEmpty() ? anchor_ : noteReference_;
+    }
+
     // Sets the current and next entries of `links` around `position`.
     ChapterSelection chapterAround(const QVector<ChapterLink> &links,
                                    const QString &position) const;
@@ -499,6 +508,9 @@ private:
     bool twoColumnsLandscape_ = false, chapterStartsSpread_ = false;
     QSize size_;
     QString anchor_;
+    // On a note continuation, anchor_ is the character in the note and this
+    // is the body passage that distinguishes repeated citations.
+    QString noteReference_;
     // A turn follows the displayed page. A jump or restored bookmark follows
     // the requested passage, even when it is halfway down that page.
     bool pageAnchor_ = false;

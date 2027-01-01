@@ -837,9 +837,9 @@ bool ReaderSession::goToFraction(double fraction)
     return navigator.goToFraction(fraction);
 }
 
-bool ReaderSession::goTo(const QString &anchor, bool keepLayout)
+bool ReaderSession::goTo(const QString &anchor, bool keepLayout, const QString &noteReference)
 {
-    return navigator.goTo(anchor, keepLayout);
+    return navigator.goTo(anchor, keepLayout, noteReference);
 }
 
 bool ReaderSession::goToChapter(int index)
@@ -938,19 +938,32 @@ void ReaderSession::sleepWallpapers(const QStringList &directories, const QStrin
             });
 }
 
-void ReaderSession::returnPage(QString position, std::function<void(PassagePage)> finished)
+void ReaderSession::returnPage(QString position, QString noteReference,
+                               std::function<void(PassagePage)> finished)
 {
     const auto latest = scheduler.layouts();
     const auto layout = latest->load();
     const auto lease = scheduler.lease();
     scheduler.query<PassagePage>(
-            [position, latest, layout, lease](Engine &engine) {
+            [position, noteReference, latest, layout, lease](Engine &engine) {
                 const auto current = [&] {
                     return latest->load() == layout && lease && !lease->revoked();
                 };
                 PassagePage result;
                 if (!current())
                     return result;
+                if (!noteReference.isEmpty()) {
+                    const int screen = engine.continuationPage(position, noteReference);
+                    if (screen >= 0) {
+                        result.start = engine.pageStart(screen);
+                        const int body = engine.pagesOf({ noteReference }, false, nullptr, current)
+                                                 .value(0, -1);
+                        const int page = engine.bookPages({ noteReference }, current).value(0);
+                        if (body >= 0 && page > 0)
+                            result.bookPage = page - 1 + screen - body;
+                        return result;
+                    }
+                }
                 // A jump can adopt the prepared book. A chapter's text fraction
                 // can still give a different page even after counting finishes.
                 int page = engine.wholeBookPages({ position }, current).value(0);

@@ -98,10 +98,8 @@ public:
         int previousEnd = 0;
         for (int i = 0; i < pages->length(); ++i) {
             const auto *page = pages->get(i);
-            if (page->height < 0 || page->start + page->height < previousEnd) {
+            if (page->height < 0 || page->start + page->height < previousEnd)
                 orderedPageEnds = false;
-                break;
-            }
             previousEnd = page->start + page->height;
         }
         if (columns == 1 || (!separateFlows && !chapterStartsSpread))
@@ -194,6 +192,54 @@ public:
     ldomXPointer getPageBookmark(int page, bool precise = true, bool internal = false)
     {
         return LVDocView::getPageBookmark(internal ? page : firstColumn(page), precise, true);
+    }
+
+    // A continuation has no body height. Its body position is shared with
+    // the next page, so save a character from the displayed note instead.
+    ldomXPointer readingBookmark(int screen, ldomXPointer *reference = nullptr)
+    {
+        const int column = firstColumn(screen);
+        const auto &page = *getPageList()->get(column);
+        if (!page.height) {
+            for (int i = 0; i < page.footnotes.length(); ++i) {
+                const auto &note = page.footnotes[i];
+                for (int y = note.start; y < note.start + note.height; ++y) {
+                    auto pointer = getDocument()->createXPointer(lvPoint(0, y),
+                                                                 PT_DIR_SCAN_FORWARD_LOGICAL_FIRST);
+                    lvRect rect;
+                    if (!pointer.isNull() && pointer.isText() && pointer.getRect(rect)
+                        && rect.top >= note.start && rect.top < note.start + note.height) {
+                        if (reference)
+                            *reference = noteReference(column, pointer);
+                        return pointer;
+                    }
+                }
+            }
+        }
+        return getPageBookmark(screen);
+    }
+
+    // Only a saved continuation has a referring passage. Plain source positions
+    // (including search and Contents) belong to the note's original chapter.
+    int noteColumn(const ldomXPointer &pointer, const ldomXPointer &reference)
+    {
+        const int first = placedColumn(reference);
+        lvRect rect;
+        if (first < 0 || pointer.isNull() || !pointer.getRect(rect))
+            return -1;
+        auto *pages = getPageList();
+        for (int column = first; column < pages->length(); ++column) {
+            const auto &page = *pages->get(column);
+            for (int i = 0; i < page.footnotes.length(); ++i) {
+                const auto &note = page.footnotes[i];
+                if (rect.top >= note.start && rect.top < note.start + note.height)
+                    return column;
+            }
+            // The final fragment can share a column with the following prose.
+            if (column > first && page.height)
+                break;
+        }
+        return -1;
     }
 
     int getBookmarkPage(ldomXPointer pointer, bool internal = false)
@@ -355,6 +401,35 @@ public:
     }
 
 private:
+    // Find the link on the preceding body column. A nearby line can wrap
+    // away from the citation when the reader changes type size.
+    ldomXPointer noteReference(int column, const ldomXPointer &note)
+    {
+        auto *pages = getPageList();
+        const int boundary = pages->get(column)->start;
+        while (column > 0 && !pages->get(column)->height)
+            --column;
+        ScopedColumn restore(*this, column);
+        ldomXRangeList links;
+        LVDocView::getCurrentPageLinks(links);
+        for (int i = 0; i < links.length(); ++i) {
+            const auto href = links[i]->getHRef();
+            if (href.empty() || href[0] != '#')
+                continue;
+            const auto id = DecodeHTMLUrlString(href.substr(1));
+            auto *target =
+                    getDocument()->getNodeById(getDocument()->findAttrValueIndex(id.c_str()));
+            for (auto *node = note.getNode(); node; node = node->getParentNode())
+                if (node == target)
+                    return links[i]->getStart();
+        }
+        // A nested note or a continuation in a sibling block may have no
+        // direct link. Keep the last body line that preceded the break.
+        return boundary > 0 ? getDocument()->createXPointer(lvPoint(0, boundary - 1),
+                                                            PT_DIR_SCAN_BACKWARD_LOGICAL_FIRST)
+                            : ldomXPointer();
+    }
+
     std::vector<bool> chapterColumns()
     {
         auto *pages = getPageList();

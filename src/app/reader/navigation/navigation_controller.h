@@ -84,7 +84,7 @@ public:
 
     struct SearchOrigin
     {
-        QString position, printedPage;
+        QString position, printedPage, noteReference;
         int page = 0;
         void applyTo(SearchPanel &panel) const;
     };
@@ -159,9 +159,10 @@ private:
         bool counting = false;
         // The start of the page that holds the position in this layout. Empty
         // while unknown; `asked` is the page that was shown at the last lookup.
-        QString pageStart = {}, asked = {};
+        QString pageStart = {}, noteReference = {}, asked = {};
     };
 
+    bool atPassage(const QString &position, const QString &noteReference) const;
     // The page on screen, as a place to return to after a jump.
     LinkVisit currentVisit(bool pinnedShortcut = false) const;
     void refreshReturnPage(int index);

@@ -1399,6 +1399,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     layoutPpi_ = readingPpi.load();
     layoutCss_ = userStyleSheet_;
     anchor_.clear();
+    noteReference_.clear();
     pageAnchor_ = false;
     contents_.clear();
     graph_.clear();
@@ -1708,10 +1709,12 @@ bool EngineDocument::go(int page)
     // goToPage would look up the bookmark of the page, and this would look
     // it up again. In a large book each lookup walks the book from its root.
     const bool moved = engine_->goToPage(page, false, false);
-    auto bookmark = engine_->getBookmark();
+    ldomXPointer reference;
+    auto bookmark = engine_->readingBookmark(page, &reference);
     engine_->setBookmark(bookmark);
     if (moved) {
         anchor_ = qstring(bookmark.toString());
+        noteReference_ = qstring(reference.toString());
         pageAnchor_ = true;
     }
     trim();
@@ -1737,7 +1740,7 @@ int EngineDocument::turnTarget(int from, int delta) const
     return page;
 }
 
-bool EngineDocument::goTo(const QString &requested)
+bool EngineDocument::goTo(const QString &requested, const QString &noteReference)
 {
     const auto position = source_ ? source_->mapPosition(requested) : requested;
     lastTurn_ = 0;
@@ -1751,7 +1754,8 @@ bool EngineDocument::goTo(const QString &requested)
         // the spare chapter before replacing the page on screen.
         const auto unit = unitFrom(item);
         auto *next = openAhead(unit.first, {}, unit.second);
-        if (!next || item < next->windowFirst_ || item > next->windowLast_ || !next->goTo(position))
+        if (!next || item < next->windowFirst_ || item > next->windowLast_
+            || !next->goTo(position, noteReference))
             return false;
         const qint64 loadMs = next->windowLoadMs_;
         if (!adoptAhead(unit.first, unit.second))
@@ -1815,7 +1819,18 @@ bool EngineDocument::goTo(const QString &requested)
             go(page());
         return false;
     }
-    engine_->goToBookmark(pointer);
+    const int column = inpageFootnotes_ && !noteReference.isEmpty()
+            ? engine_->noteColumn(pointer, document->createXPointer(cre(noteReference)))
+            : -1;
+    if (column < 0) {
+        engine_->goToBookmark(pointer);
+        noteReference_.clear();
+    } else {
+        engine_->getCurPage();
+        engine_->goToPage(engine_->screenOfColumn(column), false, false);
+        engine_->setBookmark(pointer);
+        noteReference_ = noteReference;
+    }
     anchor_ = position;
     pageAnchor_ = false;
     trim();
@@ -1848,7 +1863,7 @@ QString EngineDocument::fontResizePosition() const
     // A previous rotation or spacing change may have put earlier text on
     // this page. Never replace an explicit destination or use a neighbouring
     // page's fallback bookmark on a page without text.
-    if (pageAnchor_ && engine_ && !layoutInterrupted_) {
+    if (pageAnchor_ && noteReference_.isEmpty() && engine_ && !layoutInterrupted_) {
         const int shown = page();
         auto first = engine_->readingBookmark(shown);
         if (!first.isNull() && first.isText() && engine_->placedPage(first) == shown)
@@ -2205,7 +2220,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             engine_->groupColumns(hideNonlinearFragments_, chapterStartsSpread_);
             forgetObservedPages();
             observeLayout();
-            return goTo(anchor);
+            return goTo(anchor, noteReference_);
         }
         if (repaintFull
             && full_->applyAppearance(kobalt::appearance::Patch(
@@ -2256,7 +2271,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     if (!renderLayout() || !extendSlice())
         return false;
     observeLayout();
-    if (!goTo(anchor))
+    if (!goTo(anchor, noteReference_))
         return false;
     // Keep the layout beyond the cut so the last visible page paints a
     // partial publisher box with its actual border and padding.
@@ -2296,7 +2311,7 @@ bool EngineDocument::resumeLayout()
     if (!renderLayout() || !extendSlice())
         return false;
     observeLayout();
-    return goTo(anchor);
+    return goTo(anchor, noteReference_);
 }
 
 bool EngineDocument::setThickness(int steps)
@@ -2716,7 +2731,7 @@ QImage EngineDocument::imageFromAnchor(bool stayInChapter)
     auto *document = engine_->getDocument();
     auto *list = engine_->getPageList();
     const auto anchor = document->createXPointer(cre(anchor_));
-    if (columns_ != 1 || anchor.isNull() || engine_->isVerticalText())
+    if (!noteReference_.isEmpty() || columns_ != 1 || anchor.isNull() || engine_->isVerticalText())
         return image(current);
     const int pageIndex = engine_->getBookmarkPage(anchor);
     if (pageIndex < 0 || pageIndex >= list->length()
@@ -3546,9 +3561,19 @@ int EngineDocument::chapterEndPage(const QVector<ChapterLink> &links, int next) 
     return screen + (previousShownCharacter(position) && engine_->placedColumn(position) == column);
 }
 
+int EngineDocument::continuationPage(const QString &position, const QString &reference) const
+{
+    if (!engine_ || !inpageFootnotes_ || reference.isEmpty())
+        return -1;
+    auto *doc = engine_->getDocument();
+    return engine_->screenOfColumn(engine_->noteColumn(doc->createXPointer(cre(position)),
+                                                       doc->createXPointer(cre(reference))));
+}
+
 ChapterSelection EngineDocument::chapterSelection(const QVector<ChapterLink> &links) const
 {
-    return chapterSelectionAt(links, anchor_, page());
+    const int current = page();
+    return chapterSelectionAt(links, chapterAnchor(), current);
 }
 
 ChapterSelection EngineDocument::chapterSelectionAt(const QVector<ChapterLink> &links,
@@ -3717,7 +3742,7 @@ qint64 EngineDocument::chapterLoadMilliseconds() const
 
 ChapterProgress EngineDocument::chapterProgress() const
 {
-    return chapterProgressAt(anchor_, page());
+    return chapterProgressAt(chapterAnchor(), page());
 }
 
 ChapterProgress EngineDocument::chapterPageCount(const std::function<bool()> &current) const
@@ -3725,9 +3750,11 @@ ChapterProgress EngineDocument::chapterPageCount(const std::function<bool()> &cu
     if (windowFirst_ < 0)
         return {};
     if (fullDocumentReady()) {
-        const int page = full_->pagesOf({ anchor_ }, false, nullptr, current).value(0, -1);
+        const int page = noteReference_.isEmpty()
+                ? full_->pagesOf({ anchor_ }, false, nullptr, current).value(0, -1)
+                : full_->continuationPage(anchor_, noteReference_);
         if (page >= 0) {
-            auto chapter = full_->chapterProgressAt(anchor_, page);
+            auto chapter = full_->chapterProgressAt(chapterAnchor(), page);
             if (chapter.pages > 0) {
                 chapter.paging = ChapterProgress::Paging::Exact;
                 return chapter;
@@ -3741,7 +3768,7 @@ ChapterProgress EngineDocument::chapterPageCount(const std::function<bool()> &cu
     // The chapter must start at the beginning of its item. A heading
     // lower on the first screen of the next item can share that screen
     // with this chapter, even when both anchors map to spine-start pages.
-    const int item = spineItemIndex(anchor_);
+    const int item = spineItemIndex(chapterAnchor());
     const auto &index = contentsIndex_;
     const int entry = index.spineChapters.value(item, -1);
     const int next = index.spineChapters.value(item + 1, -1);
@@ -3834,6 +3861,8 @@ int EngineDocument::embeddedFontCount() const
 QJsonObject EngineDocument::state() const
 {
     auto result = settingsState();
+    if (!noteReference_.isEmpty())
+        result["note_reference"] = noteReference_;
     if (engine_) {
         const auto props = engine_->getDocProps();
         const auto title = qstring(props->getStringDef("doc.title.direction"));

@@ -61,6 +61,7 @@ inline bool resetNativeUnread(QJsonObject &checkpoint, const ReadingProgress &cu
                 || (saved.status == 0 && !preferNativeProgress(current, saved)))))
         return false;
     for (const auto *key : { "position",
+                             "note_reference",
                              "imported_native_location",
                              "percent",
                              "stats_main_percent",

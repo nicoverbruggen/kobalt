@@ -311,6 +311,180 @@ void interruptPageNoteCheck()
             "Retrying a note-free book must keep chapter rendering");
 }
 
+// A note character has a source location and a separate display at each citation.
+void repeatedFootnotePosition()
+{
+    using namespace kobalt;
+    auto files = test::linkBook();
+    files["OEBPS/second.xhtml"].replace(
+            "</body>",
+            "<p>Again <a role='doc-noteref' href='Notes/foot%20notes.xhtml#long'>same note</a>.</p></body>");
+    const auto resources = test::memoryResources(files);
+    const auto sizes = test::resourceSizes(files);
+    const auto open = [&](EngineDocument &document, const QJsonObject &settings) {
+        QString error;
+        require(document.openResources(resources, sizes, { 800, 900 }, settings, &error),
+                qPrintable(error));
+    };
+    EngineDocument document(test::readerFonts());
+    open(document, { { "inpage_footnotes", true }, { "font_pixels", 32 } });
+    auto *pages = ReaderFootnoteProbe::view(document).getPageList();
+    QMap<QString, int> continuations;
+    int second = -1;
+    QStringList failures;
+    for (int page = 0; page < pages->length(); ++page) {
+        const auto &info = *pages->get(page);
+        if (info.height || !info.footnotes.length())
+            continue;
+        require(document.go(page), "Cannot visit a continuation");
+        const auto chapter = document.chapterProgress();
+        if (chapter.title == "Passages" && second < 0)
+            second = page;
+        ++continuations[chapter.title];
+        EngineDocument reopened(test::readerFonts());
+        open(reopened, document.state());
+        const auto restored = reopened.chapterProgress();
+        if (reopened.page() != page || reopened.position() != document.position()
+            || reopened.pagesOf({ reopened.position() }).value(0, -1) != page
+            || restored.title != chapter.title || restored.page != chapter.page)
+            failures << QString("%1 %2 reopened at %3 %4")
+                                .arg(chapter.title)
+                                .arg(page)
+                                .arg(restored.title)
+                                .arg(reopened.page());
+    }
+    require(continuations["References"] > 1 && continuations["Passages"] > 1,
+            "Both references must have multiple continuation pages");
+    require(document.go(second), "Cannot return to the second citation");
+    const auto position = document.position();
+    const auto saved = document.state();
+    const int spreadWidth = 2 * (800 - saved.value("margin_pixels").toInt())
+            + saved.value("column_spacing").toInt();
+    if (document.linkDetails(saved.value("note_reference").toString()).label != "same note")
+        failures << "Missing exact link to the second citation";
+    for (const auto size : { QSize(800, 1600), QSize(spreadWidth, 900) }) {
+        EngineDocument reflowed(test::readerFonts());
+        auto settings = saved;
+        settings["two_columns_landscape"] = true;
+        open(reflowed, settings);
+        reflowed.resize(size);
+        auto &view = ReaderFootnoteProbe::view(reflowed);
+        const auto pointer =
+                view.getDocument()->createXPointer(Utf8ToUnicode(position.toUtf8().constData()));
+        auto point = pointer.toPoint();
+        const auto chapter = reflowed.chapterProgress();
+        const auto contents = reflowed.chapters();
+        if (reflowed.position() != position || chapter.title != "Passages"
+            || chapter.page != reflowed.page() - contents.at(1).page + 1
+            || reflowed.chapterSelection(contents).current != 1 || !view.docToWindowPoint(point))
+            failures << QString("Lost the second citation after reflow to %1x%2")
+                                .arg(size.width())
+                                .arg(size.height());
+        if (size.width() == 800) {
+            const auto &mixed = *view.getPageList()->get(reflowed.page());
+            if (!mixed.height || !mixed.footnotes.length())
+                failures << "Expected the saved note beside body text";
+        } else if (reflowed.page() != second / 2 || point.x < size.width() / 2) {
+            failures << "Expected the saved note in the second column";
+        }
+    }
+
+    // The same prose also has an ordinary position in the Notes chapter.
+    const auto hits = document.searchText("Note paragraph 25.", {}, 2).hits;
+    require(hits.size() == 1, "Expected one source passage in Notes");
+    const auto &hit = hits.first();
+    const auto chapters = document.chapters();
+    require(chapters.size() == 3 && chapters.last().title == "Notes", "Missing Notes chapter");
+    if (!document.goToChapter(2, chapters.last().position) || document.page() <= second
+        || document.page() != chapters.last().page || document.chapterProgress().title != "Notes")
+        failures << "Contents missed Notes";
+    if (!document.goTo(hit.start) || hit.page <= chapters.last().page || document.page() != hit.page
+        || document.pagesOf({ hit.start }).value(0, -1) != hit.page
+        || document.chapterProgress().title != "Notes")
+        failures << "Search missed the original Notes passage";
+    EngineDocument notes(test::readerFonts());
+    open(notes, document.state());
+    if (notes.page() != hit.page || notes.position() != hit.start
+        || notes.chapterProgress().title != "Notes")
+        failures << "Reopening Notes followed a citation";
+    const auto reference = saved.value("note_reference").toString();
+    if (document.continuationPage(position, reference) != second
+        || !document.goTo(position, reference) || document.page() != second
+        || document.chapterProgress().title != "Passages")
+        failures << "Return to page missed the saved citation";
+    auto legacy = saved;
+    legacy.remove("note_reference");
+    open(notes, legacy);
+    if (notes.position() != position || notes.chapterProgress().title != "Notes")
+        failures << "A legacy position without a citation missed the source passage";
+    require(failures.isEmpty(), qPrintable(failures.join(", ")));
+}
+
+void footnoteContinuationProgress()
+{
+    using namespace kobalt;
+    auto files = test::linkBook();
+    // Only the referring chapter spans exactly one spine item in the estimate.
+    files["OEBPS/nav.xhtml"].replace(
+            "</ol>", "<li><a href='Notes/foot%20notes.xhtml#legacy'>Legacy</a></li></ol>");
+    const auto resources = test::memoryResources(files);
+    const auto sizes = test::resourceSizes(files);
+    const auto open = [&](EngineDocument &document, const QJsonObject &settings) {
+        QString error;
+        require(document.openResources(resources, sizes, { 800, 900 }, settings, &error),
+                qPrintable(error));
+    };
+    EngineDocument document(test::readerFonts());
+    open(document, { { "inpage_footnotes", true }, { "font_pixels", 32 } });
+    const auto reference = document.chapterProgress();
+    require(reference.title == "References" && reference.pages > 2,
+            "Expected a multi-page reference chapter");
+    auto *pages = ReaderFootnoteProbe::view(document).getPageList();
+    for (int page : { 1, 2 }) {
+        const auto &info = *pages->get(page);
+        require(!info.height && info.footnotes.length() && document.go(page),
+                "Expected consecutive note-only pages");
+        const auto chapter = document.chapterProgress();
+        require(chapter.title == reference.title && chapter.pages == reference.pages
+                        && chapter.page == reference.page + page,
+                "A note continuation switched chapters or lost its countdown");
+        const auto selection = document.chapterSelection(document.chapters());
+        require(selection.current == 0 && selection.page == chapter.page,
+                "Contents no longer selects the referring chapter");
+        EngineDocument reopened(test::readerFonts());
+        open(reopened, document.state());
+        const auto restored = reopened.chapterProgress();
+        require(reopened.page() == page && reopened.position() == document.position()
+                        && restored.title == reference.title && restored.page == chapter.page,
+                "Reopening a note lost its position or chapter progress");
+    }
+
+    // A memory-limited opening can retain a window with both the reference
+    // and the note, even though they are in different files.
+    auto saved = document.state();
+    saved["koblaze_first_spine_item"] = 0;
+    saved["koblaze_last_spine_item"] = 2;
+    saved["koblaze_whole_book_declined"] = true;
+    EngineDocument window(test::readerFonts());
+    open(window, saved);
+    require(window.partOfBook() && window.go(2), "Cannot open the note in a window");
+    while (window.refinePageEstimate()) { }
+    const auto estimate = window.chapterProgress();
+    require(window.chapterPageCount().paging == ChapterProgress::Paging::SpineItem,
+            "A continuation used the note file to decide whether the count was pending");
+    require(estimate.title == reference.title && estimate.page == 3
+                    && estimate.pages == reference.pages && window.roughPages().itemPage == 3,
+            "The page estimate counted a continuation in the note source");
+    window.setChapterSlices(25);
+    window.resize({ 800, 901 });
+    require(window.prepareFullDocument({}) == Engine::FullDocument::Ready,
+            "Cannot prepare the full layout for note progress");
+    const auto exact = window.chapterPageCount();
+    require(exact.paging == ChapterProgress::Paging::Exact && exact.title == reference.title
+                    && exact.page == 3,
+            "The full layout counted a continuation in the note source");
+}
+
 // Exercise the engine's actual note fragments, not just a changed stylesheet.
 void inpageFootnotes()
 {
@@ -1432,6 +1606,8 @@ int main(int argc, char **argv)
     inpageMarkup();
     gutenbergNoteBlocks();
     inpageStyling();
+    footnoteContinuationProgress();
+    repeatedFootnotePosition();
     inpageFootnotes();
     footnoteGaps();
     chapterPageNotes();

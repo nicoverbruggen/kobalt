@@ -259,7 +259,7 @@ public:
     bool paginationDeferred() const;
     bool paginationPending() const;
     bool go(int page);
-    bool goTo(const QString &anchor, bool keepLayout = false);
+    bool goTo(const QString &anchor, bool keepLayout = false, const QString &noteReference = {});
     // Goes to the entry `index` of chapters(). See Engine::goToChapter().
     bool goToChapter(int index);
     // Goes to about `fraction` of the whole book, from 0 to 1. With only a
@@ -298,7 +298,8 @@ public:
     quint64 layoutStarts() const { return layoutStarts_; }
 
     // Zero-based page of a saved passage in the layout a return jump will use.
-    void returnPage(QString position, std::function<void(PassagePage)> finished);
+    void returnPage(QString position, QString noteReference,
+                    std::function<void(PassagePage)> finished);
 
     // Bookmark lookups on the engine thread. They report nothing when the
     // layout changed before they finished; the caller asks again.
@@ -966,7 +967,7 @@ private:
         bool turn(int direction);
         bool go(int target);
         bool goToFraction(double fraction);
-        bool goTo(const QString &anchor, bool keepLayout);
+        bool goTo(const QString &anchor, bool keepLayout, const QString &noteReference);
         bool goToChapter(int index);
 
         bool importPosition(const QString &location, bool native,

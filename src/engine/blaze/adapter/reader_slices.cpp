@@ -789,7 +789,7 @@ EngineDocument::RoughPlace EngineDocument::roughPlace(int page) const
         return place;
     }
     if (windowFirst_ != windowLast_)
-        place.item = qBound(windowFirst_, spineItemOf(position()), windowLast_);
+        place.item = qBound(windowFirst_, spineItemOf(chapterAnchor()), windowLast_);
     QStringList starts;
     for (const int index : { place.item, place.item + 1 }) {
         starts.append(index <= windowLast_ ? positionOf(spineStart(index)) : QString());
@@ -932,7 +932,9 @@ Engine::RoughPages EngineDocument::roughPages() const
         auto &whole = *full_->engine_;
         auto exact = whole.getDocument()->createXPointer(anchor);
         // A heading hidden in the whole book has no page. Keep the page from the map.
-        const int screen = whole.placedPage(exact);
+        const int screen = noteReference_.isEmpty()
+                ? whole.placedPage(exact)
+                : full_->continuationPage(anchor_, noteReference_);
         if (screen >= 0) {
             rough.page = screen + 1;
             rough.pages = full_->pages();
@@ -2252,14 +2254,20 @@ void EngineDocument::estimateChapterPages(const QVector<ChapterLink> &links,
     // Until the estimate has a total, the pages of the layout stay.
     if (windowFirst_ < 0 || result.current < 0)
         return;
-    QStringList positions{ anchor_, links[result.current].position };
+    QStringList positions{ chapterAnchor(), links[result.current].position };
     if (result.next >= 0)
         positions.append(links[result.next].position);
     // Chapter progress counts the spreads of the chapter on screen, even
     // when a prepared whole book pairs those columns differently.
-    const auto pages = chapterBookPages(positions);
+    auto pages = chapterBookPages(positions);
     if (pages.size() != positions.size() || pages[0] <= 0 || pages[1] <= 0)
         return;
+    // Count from the citation, including all screens of its continued note.
+    if (!noteReference_.isEmpty()) {
+        const int reference = pagesOf({ noteReference_ }).value(0, -1);
+        if (reference >= 0)
+            pages[0] += page() - reference;
+    }
     const int first = qMin(pages[0], pages[1]);
     int last = qRound(pageMap().total());
     if (result.next >= 0) {

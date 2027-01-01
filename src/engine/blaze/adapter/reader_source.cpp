@@ -1371,8 +1371,9 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     observeLayout();
     engine_->getCurPage();
     anchor_ = qstring(engine_->getBookmark().toString());
+    const auto reference = saved.value("note_reference").toString();
     if (!bookmark.isEmpty() && result) {
-        *result = restoreSavedPosition(bookmark);
+        *result = restoreSavedPosition(bookmark, reference);
         if (!result->ready()) {
             engine_.reset();
             if (error)
@@ -1381,7 +1382,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
                         : result->failure()->detail;
             return false;
         }
-    } else if (!bookmark.isEmpty() && !goTo(bookmark)) {
+    } else if (!bookmark.isEmpty() && !goTo(bookmark, reference)) {
         engine_.reset();
         return fail(OpeningFailureKind::InvalidContent,
                     strings::key("error.saved_reading_position_no_longer_exists"));
@@ -1445,7 +1446,9 @@ bool EngineDocument::adoptLayout(EngineDocument &next, const QString &place,
                                  const std::function<bool()> &current)
 {
     if ((current && !current()) || !next.hasPageAt(place)
-        || (next.position() != place && !next.goTo(place)) || (current && !current()))
+        || ((next.position() != place || next.noteReference_ != noteReference_)
+            && !next.goTo(place, noteReference_))
+        || (current && !current()))
         return false;
     next.pageAnchor_ = pageAnchor_ && pixels_ == next.pixels_;
     auto old = std::make_unique<EngineDocument>(fonts_);
@@ -2277,7 +2280,7 @@ bool EngineDocument::prepareMatchingSpread()
     if (!hasLayout(anchor)
         || engine_->getPageList()->FindNearestPage(anchor.toPoint().y, 0)
                 != engine_->firstColumn(screen)
-        || !full_->goTo(place))
+        || !full_->goTo(place, noteReference_))
         return false;
     auto &whole = *full_->engine_;
     const int spread = full_->page();
@@ -2372,7 +2375,8 @@ void EngineDocument::prepareFullDocumentTurn(const std::function<bool()> &curren
     const auto place = position();
     if (stopped())
         return;
-    if (whole.position() != place && (!whole.hasPageAt(place) || !whole.goTo(place)))
+    if ((whole.position() != place || whole.noteReference_ != noteReference_)
+        && (!whole.hasPageAt(place) || !whole.goTo(place, noteReference_)))
         return;
     if (stopped())
         return;

@@ -342,6 +342,12 @@ QVector<int> EngineDocument::pagesOf(const QStringList &positions, bool rangeEnd
         resolved.append(positionIndex);
         auto &entry = index->positions[positionIndex];
         const bool exclusive = rangeEndpoints && i % 2 == 1;
+        // A live continuation shares its source pointer with the original
+        // text and other citations. Never cache its screen as the source page.
+        if (!exclusive && !noteReference_.isEmpty() && positions[i] == anchor_) {
+            pages.append(page());
+            continue;
+        }
         // Passage ends are exclusive. Locate their preceding character so a
         // boundary exactly at the next page does not add an empty final page.
         if (entry.page[exclusive] == -2) {
@@ -404,7 +410,7 @@ QString EngineDocument::pageStart(int page) const
 {
     if (!engine_ || page < 0 || page >= pages())
         return {};
-    return qstring(engine_->getPageBookmark(page).toString());
+    return qstring(engine_->readingBookmark(page).toString());
 }
 
 QString EngineDocument::pageExcerpt(int page) const

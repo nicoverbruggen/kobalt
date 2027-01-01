@@ -298,6 +298,7 @@ private slots:
     void sleepWritesPositionBeforeNativeTime();
     void closeRetriesBusyDatabase_data();
     void closeRetriesBusyDatabase();
+    void returnHiddenOnReflowedNote();
     void progressStackBookmarkOnClose_data();
     void progressStackBookmarkOnClose();
     void progressOpeningPreservesUnresolvedBookmark_data();

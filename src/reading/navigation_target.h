@@ -7,7 +7,7 @@ class Engine;
 // One destination, consumed by a single render on the engine worker.
 struct NavigationTarget
 {
-    QString anchor;
+    QString anchor, noteReference;
     bool keepLayout = false;
     // The entry of chapters() that anchor names, or -1.
     int chapter = -1;

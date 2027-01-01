@@ -195,6 +195,7 @@ int main(int argc, char **argv)
     require(!ReadingProgress{}.samePosition({}), "Failed native reads compared equal");
     const QJsonObject checkpoint{ { "book", first.book },
                                   { "position", "/body/p[9]" },
+                                  { "note_reference", "/body/p[2]/a" },
                                   { "font_pixels", 42 },
                                   { "nickel_progress", first.json() } };
     auto unread = first;

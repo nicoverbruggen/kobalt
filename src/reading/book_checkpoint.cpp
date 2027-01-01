@@ -136,6 +136,8 @@ QJsonObject ReadingBook::persistedCheckpoint(const QJsonObject &state) const
                              "rough_item_pages_estimated",
                              "chapter_load_ms" })
         checkpoint.remove(key);
+    if (!state.contains("note_reference"))
+        checkpoint.remove("note_reference");
     if (!state.contains("main_text_hints"))
         checkpoint.remove("main_text_hints");
     storage::trimBookState(checkpoint);

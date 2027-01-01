@@ -38,6 +38,7 @@ All fields keep record format 1, legacy JSON schema 1 and database schema 4. Mis
 | --- | --- | --- | --- |
 | `hide_book_on_sleep_screen` | Boolean | `false` | True keeps the selected sleep and power-off design and anonymous progress, but leaves out the cover, title, author, chapter name and page text. Reading-page and PNG modes use an opaque background. Kobo's native screen uses a safe Kobalt fallback. Not inherited by other books. Older builds ignore it and do not hide the book. |
 | `memory_limit_warning_dismissed` | Boolean | `false` | True after the reader closes this book's memory limit notice. The top bar then no longer shows its warning button for this book. Saved only when true. Older builds ignore it. |
+| `note_reference` | string | none | The referring body passage for a saved in-page note continuation. The position keeps the character in the note. Without a usable reference, the reader opens the source passage. |
 | `suppress_finish_prompt` | Boolean | `false` | True suppresses this book's finish prompt only. |
 | `text_preset` | string | none | ID of the text preset last applied to this book. |
 | `sleep_positions` | object | global `sleep_positions` | Same format as the global setting. Wins over it for this book. |

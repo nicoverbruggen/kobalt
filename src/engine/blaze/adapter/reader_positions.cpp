@@ -79,11 +79,12 @@ EngineDocument::PositionTarget EngineDocument::goToPlatformNearest(const Positio
     return goToFraction(0) ? PositionTarget::Book : PositionTarget::Unavailable;
 }
 
-OpeningResult EngineDocument::restoreSavedPosition(const QString &requested)
+OpeningResult EngineDocument::restoreSavedPosition(const QString &requested,
+                                                   const QString &noteReference)
 {
     const auto position = source_ ? source_->mapPosition(requested) : requested;
     const auto item = spineItemIndex(position);
-    if (item < spineItemCount_ && goTo(position))
+    if (item < spineItemCount_ && goTo(position, noteReference))
         return {};
     OpeningResult result;
     result.recoveredPosition = true;

@@ -1,5 +1,8 @@
 #include "editor_line.h"
+#include <QGuiApplication>
+#include <QInputMethod>
 #include <QInputMethodEvent>
+#include <QPointer>
 #include <QPainter>
 #include <QRegion>
 #include <QStyle>
@@ -18,6 +21,23 @@ void Composition::read(const QInputMethodEvent *event)
             cursor = qBound(0, attribute.start, int(text.size()));
             hidesCursor = !attribute.length && !text.isEmpty();
         }
+}
+
+void Composition::finish(QWidget *editor)
+{
+    if (text.isEmpty())
+        return;
+    const QPointer<QWidget> guard(editor);
+    if (editor->hasFocus())
+        QGuiApplication::inputMethod()->commit();
+    if (!guard || text.isEmpty())
+        return;
+
+    // Some keyboards leave the preedit visible. Pass it through the editor so
+    // Qt applies the cursor, length limit and masking just as for a native commit.
+    QInputMethodEvent commit;
+    commit.setCommitString(text);
+    QCoreApplication::sendEvent(editor, &commit);
 }
 
 bool dragSelectsText(const QWidget *editor)

@@ -35,6 +35,7 @@ void showSleepGreeting(QWidget *surface, QObject *context, const KeyboardFactory
     auto *editor = new ui::TextField(card);
     editor->setObjectName("sleepGreetingInput");
     dialog->setFocusProxy(editor);
+    dialog->primaryButton()->setFocusPolicy(Qt::TabFocus);
     editor->setMaxLength(sleep::greetingLength);
     editor->setText(preferences.value(sleep::greetingKey).toString());
     editor->setPlaceholderText(strings::get("sleep.goodnight"));
@@ -70,6 +71,7 @@ void showSleepGreeting(QWidget *surface, QObject *context, const KeyboardFactory
     };
     const auto submit = [&preferences, &greetingEditor, context, apply, editor, close] {
         auto next = preferences;
+        editor->finishComposition();
         const auto text = editor->text().simplified();
         // An empty greeting brings back "Goodnight".
         if (text.isEmpty())

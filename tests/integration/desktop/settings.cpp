@@ -6,6 +6,7 @@
 #include <QStackedWidget>
 
 #include "fixture.h"
+#include "composition.h"
 
 using namespace desktop_tests;
 
@@ -68,7 +69,9 @@ void DesktopTests::settingsSearch()
     QVERIFY(query->text().isEmpty());
     query->setText("page");
     QTRY_VERIFY(fixture.visible("settingsSearchNext"));
+    composeText(query, " ");
     QVERIFY(fixture.press("settingsSearchSubmit"));
+    QCOMPARE(query->text(), QString("page "));
     QTRY_VERIFY(fixture.visible("settingsSearchNext"));
     QVERIFY(fixture.press("settingsSearchNext"));
     QVERIFY(fixture.widget("settingsSearchPrevious")->isEnabled());

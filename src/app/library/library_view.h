@@ -6,7 +6,6 @@
 #include <functional>
 
 class QLabel;
-class QLineEdit;
 class QPushButton;
 
 namespace kobalt {
@@ -17,6 +16,7 @@ struct SavedWord;
 } // namespace kobalt
 
 namespace kobalt::ui {
+class TextField;
 class CellButton;
 class CaptionDropdown;
 class PagerBar;
@@ -122,7 +122,7 @@ private:
     std::function<QString(const QString &)> coverPath;
     ui::CellButton *search, *more, *closeSearch;
     QVector<ui::CellButton *> modes;
-    QLineEdit *query;
+    ui::TextField *query;
     QLabel *matches;
     QPushButton *browse;
     std::unique_ptr<KeyboardController> keyboard;

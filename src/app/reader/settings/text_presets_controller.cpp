@@ -497,6 +497,8 @@ void TextPresetsController::editName(const QString &id)
     editor->selectAll();
     editor->setAccessibleName(strings::get("text_presets.name"));
     editor->setInputMethodHints(Qt::ImhNoPredictiveText);
+    // Let Save commit the editor's composition before a tap moves focus.
+    dialog->primaryButton()->setFocusPolicy(Qt::TabFocus);
     // The suggested name starts selected; the reader palette shows the
     // selection in ink, not the system's accent colour.
     ui::setLook(editor,
@@ -539,6 +541,7 @@ void TextPresetsController::editName(const QString &id)
         textPresetEditor.clear();
     };
     const auto submit = [this, dialog, editor, note, close, id, preset] {
+        editor->finishComposition();
         auto name = editor->text().simplified();
         auto presets = textpresets::load(preferences);
         if (name.isEmpty())

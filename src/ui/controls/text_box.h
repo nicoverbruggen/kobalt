@@ -23,6 +23,8 @@ public:
 
     // The text as drawn, with the part an input method is still composing.
     QString shownText() const;
+    // Finish pending input before reading the submitted value or moving the cursor.
+    void finishComposition();
     // Places in shownText(), and positions in the viewport.
     QRect cursorRectAt(int offset) const;
     int offsetAt(const QPoint &position) const;
@@ -88,7 +90,6 @@ private:
     bool cursorShows() const;
     bool moveByRow(QKeyEvent *event);
     bool insideComposition(const QPoint &position) const;
-    void finishComposition();
     void placeCursor(int offset, bool select);
     void dragTo(const QPoint &position);
 

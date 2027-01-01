@@ -5,6 +5,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "composition.h"
 #include "app/reader/dictionaries/dictionary_panel.h"
 #include "app/reader/navigation/bottom_navigation.h"
 #include "app/reader/navigation/zen_stats_panel.h"
@@ -317,8 +318,9 @@ void DesktopTests::liveTextSizeReplayedState()
     QTRY_VERIFY(fixture.visible("searchQuery"));
     auto *query = reader->findChild<QLineEdit *>("searchQuery");
     QVERIFY(query);
-    query->setText("Trevelyan");
+    composeText(query, "Trevelyan");
     QVERIFY(fixture.press("searchSubmit"));
+    QCOMPARE(query->text(), QString("Trevelyan"));
     QVERIFY(fixture.pressSearchResult());
     QTRY_VERIFY(!fixture.visible("search") && !fixture.state().value("busy").toBool());
     QVERIFY(openMenu());

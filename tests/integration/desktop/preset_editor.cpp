@@ -1,3 +1,4 @@
+#include "ui/controls/text_field.h"
 #include "app/reader/settings/text_presets_controller.h"
 #include "app/reader/settings/text_preset_gallery.h"
 #include "app/reader/settings/text_preset_style.h"
@@ -7,6 +8,7 @@
 #include "platform/api/reader_root.h"
 
 #include "fixture.h"
+#include "composition.h"
 
 using namespace desktop_tests;
 
@@ -34,7 +36,7 @@ void DesktopTests::settingsTextPresetName()
     };
     QVERIFY(save());
     QTRY_VERIFY(fixture.visible("textPresetNameInput"));
-    auto *input = fixture.window.readerWindow()->findChild<QLineEdit *>("textPresetNameInput");
+    auto *input = fixture.window.readerWindow()->findChild<ui::TextField *>("textPresetNameInput");
     QVERIFY(input);
     QTRY_COMPARE(input->selectedText(), input->text());
     auto *keyboard = fixture.widget("textPresetName")->findChild<QWidget *>("widgetKeyboard");
@@ -110,17 +112,22 @@ void DesktopTests::settingsTextPresetName()
     QTRY_VERIFY(grid->isEnabled());
     QVERIFY(save());
     QTRY_VERIFY(fixture.visible("textPresetNameInput"));
-    input = fixture.window.readerWindow()->findChild<QLineEdit *>("textPresetNameInput");
+    input = fixture.window.readerWindow()->findChild<ui::TextField *>("textPresetNameInput");
     QVERIFY(input);
-    input->setText("Morning");
+    // A keyboard can still be composing the entire replacement on Save.
+    QTest::keyClick(input, Qt::Key_Backspace);
+    QVERIFY(input->text().isEmpty());
+    composeText(input, "Libron2");
+    QCOMPARE(input->shownText(), QString("Libron2"));
+    QVERIFY(input->text().isEmpty());
     QVERIFY(fixture.press("textPresetNameSave"));
     QTRY_VERIFY(!fixture.widget("textPresetName"));
-    QTRY_COMPARE(saved().first().name, QString("Morning"));
+    QTRY_COMPARE(saved().first().name, QString("Libron2"));
     QCOMPARE(saved()[1].name, QString("Evening"));
     QCOMPARE(saved()[2].id, QString("kobalt"));
     const auto order = saved();
     QTRY_VERIFY(grid->isEnabled());
-    // Save is first, Morning second, Evening third. Applying Evening keeps the order.
+    // Save is first, Libron2 second, Evening third. Applying Evening keeps the order.
     QVERIFY(fixture.click(grid, QPoint(grid->width() / 4, grid->height() / 2)));
     QTRY_VERIFY(!fixture.visible("textPresetGallery"));
     QTRY_COMPARE(fixture.widget("textPresetToggle")->accessibleDescription(), QString("Evening"));
@@ -195,7 +202,9 @@ void DesktopTests::settingsTextPresetActions()
     auto *input = qobject_cast<QLineEdit *>(fixture.widget("textPresetNameInput"));
     QVERIFY(input);
     QCOMPARE(input->text(), full.first().name);
-    input->setText("Evening");
+    input->setText("Eve");
+    composeText(input, "ning");
+    QCOMPARE(input->text(), QString("Eve"));
     QVERIFY(fixture.press("textPresetNameSave"));
     QTRY_VERIFY(!fixture.visible("textPresetName"));
     full.first().name = "Evening";

@@ -14,8 +14,6 @@
 #include "ui/style/look.h"
 #include "ui/style/theme.h"
 #include <QFontMetrics>
-#include <QGuiApplication>
-#include <QInputMethod>
 #include <QKeyEvent>
 #include <QTextDocument>
 #include <QPushButton>
@@ -165,6 +163,7 @@ NoteEditor::NoteEditor(QWidget *parent, const KeyboardFactory &makeKeyboard, con
     dialog->dismissed = [this] { dismiss(); };
     // Tapping a key or the card keeps the focus, and so the cursor, in the note.
     dialog->setFocusProxy(editor);
+    dialog->primaryButton()->setFocusPolicy(Qt::TabFocus);
     place();
     dialog->show();
     dialog->raise();
@@ -203,7 +202,8 @@ QString NoteEditor::committedText()
 {
     // The last word can still be visible only as input method preedit text.
     // Making the editor read-only first can discard it.
-    QGuiApplication::inputMethod()->commit();
+    if (editor)
+        editor->finishComposition();
     return text();
 }
 

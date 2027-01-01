@@ -5,12 +5,12 @@
 #include "ui/controls/labels/whole_line_label.h"
 #include "ui/controls/paging.h"
 #include "ui/controls/panel.h"
+#include "ui/controls/text_field.h"
 #include "model/chapter.h"
 #include "reading/search_results.h"
 #include "engine/types.h"
 #include "platform/api/keyboard_controller.h"
 #include <QElapsedTimer>
-#include <QLineEdit>
 #include <QTimer>
 #include "ui/dialogs/modal_overlay.h"
 
@@ -64,7 +64,7 @@ private:
     void closePopup();
     void choosePage();
     ui::PagerBar *pager;
-    QLineEdit *query;
+    ui::TextField *query;
     ui::CaptionButton *original;
     ui::InterfaceLabel *originalLocation;
     int layoutReturnRow();

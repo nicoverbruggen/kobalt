@@ -5,6 +5,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "composition.h"
 #include "settings/page_navigation.h"
 #include "settings/preferences.h"
 #include "settings/text_presets.h"
@@ -1333,7 +1334,8 @@ void DesktopTests::libraryGlobalSettings()
         click(field);
         QPointer<QLineEdit> input = view->findChild<QLineEdit *>("kosyncInput");
         QVERIFY(input);
-        input->setText(text);
+        input->clear();
+        composeText(input, text);
         click("kosyncEditSave");
         QTRY_VERIFY(!input);
     };
@@ -1388,7 +1390,8 @@ void DesktopTests::libraryGlobalSettings()
     QTest::mouseRelease(grid, Qt::LeftButton, Qt::NoModifier, night);
     auto *greeting = view->findChild<QLineEdit *>("sleepGreetingInput");
     QVERIFY(greeting);
-    greeting->setText("Night test");
+    greeting->setText("Night ");
+    composeText(greeting, "test");
     click("sleepGreetingSave");
     QTRY_VERIFY(!view->findChild<QWidget *>("sleepGreeting"));
     click("sleepGalleryPrevious");

@@ -8,12 +8,12 @@
 #include <memory>
 
 class QLabel;
-class QTextEdit;
 class QWidget;
 
 namespace kobalt::ui {
 class ChoiceModal;
-}
+class TextBox;
+} // namespace kobalt::ui
 
 namespace kobalt {
 // The text that the note editor shows above its text box.
@@ -63,7 +63,7 @@ private:
     void place();
     QString original;
     QPointer<ui::ChoiceModal> dialog, question;
-    QPointer<QTextEdit> editor;
+    QPointer<ui::TextBox> editor;
     QPointer<QLabel> quote, error;
     QPointer<QWidget> heading;
     std::unique_ptr<KeyboardController> keyboard;

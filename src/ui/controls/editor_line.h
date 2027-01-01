@@ -23,6 +23,7 @@ struct Composition
     bool hidesCursor = false;
 
     void read(const QInputMethodEvent *event);
+    void finish(QWidget *editor);
 };
 
 // Dragging over the text selects it. On Android Qt instead moves the cursor

@@ -21,6 +21,10 @@ public:
     // The text as drawn: bullets for a password, and the text that an input
     // method is still composing.
     QString shownText() const;
+    // Finish pending input before reading the submitted value or moving the cursor.
+    void finishComposition();
+    // Drop pending input without inserting it into the field.
+    void discardComposition();
     // The cursor at this place in shownText(), in the field's coordinates.
     QRect cursorRectAt(int offset) const;
     // The offset in shownText() closest to a point in the field.
@@ -30,6 +34,9 @@ public:
     // Qt calls this one by name, on Android to drag a selection handle.
     Q_INVOKABLE QVariant inputMethodQuery(Qt::InputMethodQuery query,
                                           const QVariant &argument) const;
+
+signals:
+    void compositionChanged();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -51,7 +58,6 @@ private:
     // The end of the selection that stays in place.
     int anchor() const;
     bool insideComposition(const QPoint &position) const;
-    void finishComposition();
     void placeCursor(int offset, bool select);
 
     mutable EditorLine line;

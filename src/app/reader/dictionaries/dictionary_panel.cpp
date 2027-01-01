@@ -150,8 +150,11 @@ DictionaryPanel::DictionaryPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     submit->hide();
     connect(submit, &QPushButton::clicked, this, [this] { submitQuery(); });
     connect(query, &QLineEdit::returnPressed, this, [this] { submitQuery(); });
-    connect(query, &QLineEdit::textChanged, this,
-            [this](const QString &value) { submit->setEnabled(!value.simplified().isEmpty()); });
+    const auto updateSubmit = [this] {
+        submit->setEnabled(!query->shownText().simplified().isEmpty());
+    };
+    connect(query, &QLineEdit::textChanged, this, updateSubmit);
+    connect(query, &ui::TextField::compositionChanged, this, updateSubmit);
     connect(dictionary, &QPushButton::clicked, this, [this] {
         text->cancelWordHold();
         if (dropdown->isVisible()) {
@@ -622,6 +625,7 @@ void DictionaryPanel::submitQuery()
 {
     if (!editing)
         return;
+    query->finishComposition();
     const auto value = query->text().simplified();
     if (value.isEmpty())
         return;

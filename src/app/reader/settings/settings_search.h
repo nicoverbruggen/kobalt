@@ -4,9 +4,8 @@
 #include <QStringList>
 #include <QVector>
 
-class QLineEdit;
-
 namespace kobalt::ui {
+class TextField;
 class CaptionButton;
 class CellButton;
 class PagerBar;
@@ -49,7 +48,7 @@ private:
     QVector<int> matches;
     int first = 0, perPage = 1;
     ui::Panel *heading;
-    QLineEdit *query;
+    ui::TextField *query;
     ui::CellButton *clear;
     QLabel *message;
     ui::PagerBar *pager;

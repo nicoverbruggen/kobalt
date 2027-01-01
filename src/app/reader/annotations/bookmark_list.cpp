@@ -537,6 +537,7 @@ void BookmarkList::openPin(const BookmarkRow &row)
             showPinHelp();
     });
     auto *input = new ui::TextField(card);
+    dialog->primaryButton()->setFocusPolicy(Qt::TabFocus);
     input->setObjectName("pinName");
     input->setMaxLength(128);
     input->setText(row.pinName.isEmpty() ? row.chapter : row.pinName);
@@ -689,6 +690,7 @@ void BookmarkList::openPin(const BookmarkRow &row)
     const auto finish = [this, dialog, row, input, selected] {
         if (!pinPopup || pinPopup != dialog || !dialog->isVisible())
             return;
+        input->finishComposition();
         if (!pinRequested || !pinRequested(row.localId, input->text(), *selected))
             return;
         dialog->hide();
@@ -700,9 +702,10 @@ void BookmarkList::openPin(const BookmarkRow &row)
     };
     connect(dialog->primaryButton(), &QPushButton::clicked, this, finish);
     connect(dialog->secondaryButton(), &QPushButton::clicked, this, [this] { closePin(); });
-    const auto finishNaming = [this, dialog] {
+    const auto finishNaming = [this, dialog, input] {
         if (pinPopup != dialog)
             return;
+        input->finishComposition();
         if (keyboard)
             keyboard->hide();
         dialog->setFocus();

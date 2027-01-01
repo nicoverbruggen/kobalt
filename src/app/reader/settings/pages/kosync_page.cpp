@@ -1039,6 +1039,7 @@ void KosyncPage::edit(int field)
     card->rows()->insertWidget(1, row);
     auto *cancel = dialog->secondaryButton();
     auto *save = dialog->primaryButton();
+    save->setFocusPolicy(Qt::TabFocus);
     const QPointer<KosyncPage> owner(this);
     const QPointer<ui::ModalOverlay> editing(dialog);
     const auto dismiss = [owner, editing] {
@@ -1049,6 +1050,7 @@ void KosyncPage::edit(int field)
         if (!owner || !editing || editorDialog != editing || submitting_)
             return;
         submitting_ = true;
+        editor->finishComposition();
         auto text = editor->text();
         // The prefilled scheme alone is not a server.
         if (field == 0

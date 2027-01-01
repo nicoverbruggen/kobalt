@@ -385,11 +385,7 @@ bool TextBox::insideComposition(const QPoint &position) const
 
 void TextBox::finishComposition()
 {
-    if (composition.text.isEmpty())
-        return;
-    // The composed text stays where it is, so a tap finds the same letter.
-    QGuiApplication::inputMethod()->commit();
-    composition = {};
+    composition.finish(this);
 }
 
 bool TextBox::viewportEvent(QEvent *event)

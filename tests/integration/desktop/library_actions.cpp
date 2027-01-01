@@ -1,8 +1,10 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "composition.h"
 #include "app/library/book_pages.h"
 #include "ui/controls/rows/list_row.h"
+#include "ui/controls/text_field.h"
 #include <QDragEnterEvent>
 #include <QMimeData>
 
@@ -174,7 +176,7 @@ void DesktopTests::librarySearch()
     QVERIFY(library.press("libraryNext"));
     QTRY_VERIFY(counter->text() != firstPage);
     QVERIFY(library.press("librarySearch"));
-    auto *query = qobject_cast<QLineEdit *>(library.visible("librarySearchQuery"));
+    auto *query = qobject_cast<ui::TextField *>(library.visible("librarySearchQuery"));
     QVERIFY(query);
     query->setText("Neralis");
     auto *matches = qobject_cast<QLabel *>(library.visible("libraryMatches"));
@@ -202,8 +204,10 @@ void DesktopTests::librarySearch()
     QVERIFY(library.press("librarySort"));
     QVERIFY(library.press("librarySortTitle"));
     query->selectAll();
-    QTest::keyClicks(query, "no such title");
+    QTest::keyClicks(query, "no such ");
+    composeText(query, "title");
     QTest::keyClick(query, Qt::Key_Return);
+    QCOMPARE(query->text(), QString("no such title"));
     QTRY_VERIFY(!library.visible("libraryNext"));
     QVERIFY(library.firstBook());
     QCOMPARE(requested.count(), 0);
@@ -211,6 +215,20 @@ void DesktopTests::librarySearch()
     QTRY_VERIFY(library.visible("libraryNext"));
     QCOMPARE(counter->text(), firstPage);
     QVERIFY(query->text().isEmpty());
+
+    // Closing search must discard even a first word that the keyboard hasn't committed.
+    QVERIFY(library.press("librarySearch"));
+    composeText(query, "Neralis");
+    QCOMPARE(query->shownText(), QString("Neralis"));
+    QVERIFY(query->text().isEmpty());
+    QVERIFY(library.press("libraryCloseSearch"));
+    QVERIFY(library.press("librarySearch"));
+    QVERIFY(query->shownText().isEmpty());
+    QVERIFY(library.press("widgetKeyboardDone"));
+    QVERIFY(query->text().isEmpty());
+    QVERIFY(!library.visible("libraryMatches"));
+    QVERIFY(library.press("libraryCloseSearch"));
+
     // The author is absent from both the title and the file name. For "tre", the five
     // Astrel books precede Trevelyan's Type Tester and fill the first portrait page.
     for (const QString &term : { QString("Type Tester"), QString("fARBRIDGE"), QString("tre") }) {
@@ -218,7 +236,7 @@ void DesktopTests::librarySearch()
         opened.clear();
         if (!library.visible("librarySearchQuery"))
             QVERIFY(library.press("librarySearch"));
-        query = qobject_cast<QLineEdit *>(library.visible("librarySearchQuery"));
+        query = qobject_cast<ui::TextField *>(library.visible("librarySearchQuery"));
         QVERIFY(query);
         query->selectAll();
         QTest::keyClicks(query, term);

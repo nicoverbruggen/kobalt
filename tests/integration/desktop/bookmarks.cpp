@@ -2,6 +2,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "composition.h"
 
 using namespace desktop_tests;
 
@@ -383,6 +384,7 @@ void DesktopTests::bookmarkPinEditorSurvivesSleep()
     QVERIFY(fixture.visible("pinEditor"));
     QVERIFY(input);
     QCOMPARE(input->text(), QStringLiteral("Typed before sleep"));
+    composeText(input, " and after");
     QVERIFY(fixture.press("pinSave"));
     QTRY_VERIFY(!fixture.visible("pinEditor"));
     QTRY_COMPARE(fixture.stored("bookmarks.json", "bookmarks")
@@ -390,7 +392,7 @@ void DesktopTests::bookmarkPinEditorSurvivesSleep()
                          .toObject()
                          .value("name")
                          .toString(),
-                 QStringLiteral("Typed before sleep"));
+                 QStringLiteral("Typed before sleep and after"));
     // Leaving Bookmarks still closes an editor that is open.
     QVERIFY(fixture.bookmarkAction("bookmarkPin"));
     QTRY_VERIFY(fixture.visible("pinEditor"));

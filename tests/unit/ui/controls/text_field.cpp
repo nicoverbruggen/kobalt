@@ -303,8 +303,13 @@ void checkPasswords()
     compose(&field, {}, 0, "ab");
     require(field.text() == "othersab" && field.shownText() == QString(8, QChar(0x2022)),
             "A composed password is lost");
+    compose(&field, "cd", 2);
+    field.finishComposition();
+    field.finishComposition();
+    require(field.text() == "othersabcd" && field.shownText() == QString(10, QChar(0x2022)),
+            "Finishing a password must preserve its value and mask it");
     field.setEchoMode(QLineEdit::Normal);
-    require(field.shownText() == "othersab", "A revealed password stays masked");
+    require(field.shownText() == "othersabcd", "A revealed password stays masked");
 }
 
 // Checks composed text, and the positions that input methods ask for.
@@ -341,6 +346,14 @@ void checkInputMethod()
                     Q_ARG(QVariant, QVariant(QPointF(field.cursorRectAt(2).x() + 1, 60)))),
             "An input method cannot ask about a point");
     require(offset.toInt() == 2, "An input method finds another letter than a tap");
+    field.setText("ab");
+    field.setMaxLength(4);
+    field.setCursorPosition(1);
+    compose(&field, "xyz", 3);
+    require(field.shownText() == "axyzb", "The pending text must appear between the letters");
+    field.finishComposition();
+    require(field.text() == "axyb",
+            "A pending insertion must respect the limit and keep the suffix");
 }
 
 // Checks the placeholder and that the cursor shows only with the focus.

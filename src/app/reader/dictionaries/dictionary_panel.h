@@ -11,8 +11,11 @@
 #include <QLabel>
 #include "ui/dialogs/modal_overlay.h"
 #include <QPointer>
-class QLineEdit;
 class QUrl;
+
+namespace kobalt::ui {
+class TextField;
+}
 
 namespace kobalt {
 class DictionaryPanel : public ReadingCard
@@ -74,7 +77,7 @@ private:
     QPointer<ui::ModalOverlay> actionMenu;
     void openActions();
     bool saved = false, saveAvailable = false;
-    QLineEdit *query;
+    ui::TextField *query;
     QRect selection, readingArea;
     bool vertical = false;
     bool editing = false;

@@ -169,10 +169,7 @@ LibraryView::LibraryView(const Index &index, std::function<QString(const QString
     connect(search, &QPushButton::clicked, this, [this] { setSearching(true); });
     connect(closeSearch, &QPushButton::clicked, this, [this] { setSearching(false); });
     connect(query, &QLineEdit::textChanged, this, [this] { rebuild(false); });
-    connect(query, &QLineEdit::returnPressed, this, [this] {
-        if (keyboard)
-            keyboard->hide();
-    });
+    connect(query, &QLineEdit::returnPressed, this, &LibraryView::hideSearchKeyboard);
     connect(more, &QPushButton::clicked, this, &LibraryView::showMoreSheet);
     connect(sort, &QPushButton::clicked, this, [this] {
         if (sortSheet && sortSheet->isVisible()) {
@@ -538,6 +535,7 @@ void LibraryView::hideSearchKeyboard()
 {
     if (!searching)
         return;
+    query->finishComposition();
     ui::clearQueryFocus(query);
     if (keyboard)
         keyboard->hide();
@@ -548,6 +546,8 @@ void LibraryView::hideSearchKeyboard()
 void LibraryView::setSearching(bool value)
 {
     searching = value;
+    if (!value)
+        query->discardComposition();
     query->setVisible(value);
     closeSearch->setVisible(value);
     search->setVisible(!value);

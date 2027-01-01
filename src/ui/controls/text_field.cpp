@@ -178,11 +178,22 @@ bool TextField::insideComposition(const QPoint &position) const
 
 void TextField::finishComposition()
 {
+    composition.finish(this);
+}
+
+void TextField::discardComposition()
+{
     if (composition.text.isEmpty())
         return;
-    // The composed text stays where it is, so a tap finds the same letter.
-    QGuiApplication::inputMethod()->commit();
-    composition = {};
+    const QPointer<TextField> guard(this);
+    if (hasFocus())
+        QGuiApplication::inputMethod()->reset();
+    if (!guard || composition.text.isEmpty())
+        return;
+
+    // A keyboard can leave the preedit in the editor even after a reset.
+    QInputMethodEvent cancel;
+    inputMethodEvent(&cancel);
 }
 
 void TextField::mousePressEvent(QMouseEvent *event)
@@ -267,13 +278,17 @@ void TextField::keyReleaseEvent(QKeyEvent *event)
 
 void TextField::inputMethodEvent(QInputMethodEvent *event)
 {
+    const auto previous = composition.text;
     if (!isReadOnly())
         composition.read(event);
     const QPointer<TextField> guard(this);
     composing = true;
     QLineEdit::inputMethodEvent(event);
-    if (guard)
-        composing = false;
+    if (!guard)
+        return;
+    composing = false;
+    if (composition.text != previous)
+        emit compositionChanged();
 }
 
 void TextField::focusInEvent(QFocusEvent *event)

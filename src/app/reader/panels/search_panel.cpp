@@ -228,6 +228,7 @@ void SearchPanel::restartSearch()
 void SearchPanel::chooseOptions()
 {
     closePopup();
+    query->finishComposition();
     keyboard->hide();
     ui::clearQueryFocus(query);
     settingsButton->setChecked(searchOptions.matchCase || searchOptions.wholeWords);
@@ -279,6 +280,7 @@ void SearchPanel::chooseOptions()
 void SearchPanel::chooseScope()
 {
     closePopup();
+    query->finishComposition();
     keyboard->hide();
     ui::clearQueryFocus(query);
     popup = new ui::ModalOverlay(this);
@@ -577,6 +579,7 @@ void SearchPanel::rememberFirstResult()
 void SearchPanel::run(bool restorePage)
 {
     closePopup();
+    query->finishComposition();
     const auto text = query->text().trimmed();
     if (text.isEmpty())
         return;

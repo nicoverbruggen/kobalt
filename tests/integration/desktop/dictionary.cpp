@@ -5,6 +5,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "composition.h"
 
 using namespace desktop_tests;
 
@@ -447,7 +448,9 @@ void DesktopTests::dictionaryBookSearch()
     QTRY_VERIFY(fixture.visible("dictionary"));
     QVERIFY(fixture.editDictionary());
     QVERIFY(!cell->isVisible());
-    lookup->setText("  Trevelyan  ");
+    lookup->clear();
+    composeText(lookup, "  Trevelyan  ");
+    QVERIFY(fixture.widget("dictionarySubmit")->isEnabled());
     QTest::keyClick(lookup, Qt::Key_Return);
     QTRY_VERIFY(cell->isVisible());
     QCOMPARE(headword->text(), QString("Trevelyan"));

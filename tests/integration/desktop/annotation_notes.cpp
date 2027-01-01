@@ -3,6 +3,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "composition.h"
 #include <QPointer>
 
 using namespace desktop_tests;
@@ -86,7 +87,9 @@ void DesktopTests::annotationNotes()
     QTRY_VERIFY(fixture.visible("noteEditor") && editorText());
     QPointer<QTextEdit> retryEditor = editorText();
     const QString note = QStringLiteral("Named on a whim.\nCompare chapter 3.");
-    editorText()->setPlainText(note);
+    editorText()->setPlainText(note.left(note.size() - 2));
+    editorText()->moveCursor(QTextCursor::End);
+    composeText(editorText(), "3.");
     const auto changeSql = [&](const QString &statement) {
         return storage::profileTransaction(fixture.paths.directory, [&](QSqlDatabase &db) {
             return QSqlQuery(db).exec(statement);
@@ -96,11 +99,11 @@ void DesktopTests::annotationNotes()
                       "BEGIN SELECT RAISE(ABORT,'test'); END"));
     QVERIFY(fixture.press("noteSave"));
     QTRY_VERIFY(fixture.visible("noteError"));
+    QVERIFY(changeSql("DROP TRIGGER refuse_note"));
     QVERIFY(retryEditor && retryEditor.data() == editorText());
     QCOMPARE(editorText()->toPlainText(), note);
     QVERIFY(!editorText()->isReadOnly());
     QVERIFY(storedNote().isEmpty());
-    QVERIFY(changeSql("DROP TRIGGER refuse_note"));
     QTest::keyClick(editorText(), Qt::Key_Return);
     QTRY_VERIFY(!fixture.visible("noteEditor"));
     QTRY_VERIFY(retryEditor.isNull());

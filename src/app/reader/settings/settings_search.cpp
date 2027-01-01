@@ -225,8 +225,12 @@ SettingsSearch::SettingsSearch(QWidget *parent, const KeyboardFactory &makeKeybo
     submit->setRule(Qt::LeftEdge);
     submit->setFixedWidth(chrome::cellWidth);
     bar->addWidget(submit);
-    connect(submit, &QPushButton::clicked, this, &SettingsSearch::endEditing);
-    connect(query, &QLineEdit::returnPressed, this, &SettingsSearch::endEditing);
+    const auto submitQuery = [this] {
+        query->finishComposition();
+        endEditing();
+    };
+    connect(submit, &QPushButton::clicked, this, submitQuery);
+    connect(query, &QLineEdit::returnPressed, this, submitQuery);
     connect(query, &QLineEdit::textChanged, this, &SettingsSearch::filter);
 
     message = new ui::InterfaceLabel(this);
@@ -241,7 +245,7 @@ SettingsSearch::SettingsSearch(QWidget *parent, const KeyboardFactory &makeKeybo
     });
     keyboard = makeKeyboard(this, query);
     keyboard->setSubmitText(strings::get("search_panel.search"));
-    keyboard->submitted = [this] { endEditing(); };
+    keyboard->submitted = submitQuery;
 }
 
 void SettingsSearch::addEntry(SettingsPage page, const QString &path, const QString &name,

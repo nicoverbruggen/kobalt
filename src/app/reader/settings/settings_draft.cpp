@@ -103,6 +103,9 @@ void SettingsDraft::load(SettingsPanel &panel, const QJsonObject &preferences,
 void SettingsDraft::restoreDefaults(SettingsPanel &panel, bool canTurnOffWifi)
 {
     restoringDefaults = true;
+    // The last confirmation decides the book's text. A later book reset
+    // can still override the text without undoing appearance or margins.
+    restoringBook = false;
     inpageFootnotesOption.set(false);
     customTheme = {};
     theme = {};
@@ -233,6 +236,11 @@ appearance::Patch SettingsDraft::bookPatch(const QJsonObject &preferences,
     settings["column_spacing_percent"] = columnSpacing;
     settings["bold_reading"] =
             bionicOption.checked() ? QStringLiteral("bold") : QStringLiteral("off");
+    if (restoringDefaults) {
+        const auto defaults = kobalt::appearance::typographyDefaults();
+        for (auto it = defaults.begin(); it != defaults.end(); ++it)
+            settings[it.key()] = it.value();
+    }
     if (restoringBook) {
         // The text a new book starts with now: Text for new books and the
         // default font decide it. Margins and Styling are global. Same as
@@ -244,11 +252,6 @@ appearance::Patch SettingsDraft::bookPatch(const QJsonObject &preferences,
         for (const auto *key : kobalt::appearance::typographyKeys)
             if (defaults.contains(key))
                 settings[key] = defaults.value(key);
-    }
-    if (restoringDefaults) {
-        const auto defaults = kobalt::appearance::typographyDefaults();
-        for (auto it = defaults.begin(); it != defaults.end(); ++it)
-            settings[it.key()] = it.value();
     }
     return appearance::Patch(settings);
 }

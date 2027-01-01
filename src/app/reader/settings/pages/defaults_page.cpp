@@ -141,6 +141,11 @@ bool DefaultsPage::confirmRestore(Restore which)
     case Restore::Appearance:
         resetDefaults->setText(strings::get("reader.defaults_selected"));
         resetDefaults->setEnabled(false);
+        // Appearance replaces any pending book reset, so the reader can choose it again.
+        if (!actions.library) {
+            resetBook->setText(strings::get("reader.restore_book_defaults"));
+            resetBook->setEnabled(true);
+        }
         break;
     case Restore::Presets:
         resetPresets->setText(strings::get("text_presets.restore_selected"));

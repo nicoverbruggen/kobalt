@@ -290,7 +290,7 @@ The reader centers the arrow in the return button. It aligns the caption using 7
 - Bookish shows the time and the chapter with its page in the header, and the title with the book page in the footer, in uppercase, with the progress bar.
 - Ember shows the time in the center of the header, the pages left in the chapter at the bottom left and whole-book completion percentage at the bottom right, without uppercase and without the progress bar.
 - Custom is your own layout.
-  - Any edit starts from the layout in force and switches the book to Custom, so a preset can be adjusted. Custom counts as modified when it differs from Kobalt; its card and the Layout row then read Custom *.
+  - Any edit starts from the layout in force and switches the book to Custom, so a preset can be adjusted. Custom counts as modified when it differs from Kobalt, even if you only change Grayscale or Align to margin for one slot. Its card and the Layout row then read Custom *.
   - When a preset is in force and Custom is modified, an edit or a tap on a slot first asks whether to replace your custom layout. Cancel keeps both; Replace applies the edit to the preset and saves the result as Custom. An unmodified Custom is replaced without asking.
   - Tap a slot to customize it: Customize slot and the slot name head its fields, which fill the reading area like Chapters, each with its current value in the selected header or footer typeface, size and added weight.
     - Rows are as tall as Chapters rows, and the described fields take a second line. Each row has its radio on the left, as in Refresh the screen; a held row turns gray and fills its radio.

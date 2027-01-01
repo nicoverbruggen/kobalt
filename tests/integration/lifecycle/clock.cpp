@@ -608,6 +608,93 @@ void ReaderLifecycleTests::headerFooterSlotOptions()
     QVERIFY(styled.second > normal.second + 30 && styled.second < 225);
 }
 
+void ReaderLifecycleTests::headerFooterReplaceCustom_data()
+{
+    QTest::addColumn<bool>("header");
+    QTest::newRow("greyscale-clock") << true;
+    QTest::newRow("align-chapter-pages-left") << false;
+}
+
+// Changing just one slot option should protect Custom when editing another preset.
+void ReaderLifecycleTests::headerFooterReplaceCustom()
+{
+    using namespace headerfooter;
+    QFETCH(bool, header);
+    const auto paths = testPaths();
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(fixture());
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    auto *reader = host.window();
+    Canvas canvas(reader, nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
+    QVERIFY(page);
+    const auto press = [&](const char *name) {
+        return click(canvas, reader->findChild<QWidget *>(name));
+    };
+    const auto savedCustom = [&] {
+        return storage::readJson(paths.preferences()).value(customKey).toObject();
+    };
+    const auto standard = presetLayout(Preset::Default);
+    auto custom = standard;
+    if (header)
+        custom.greyscale[0] = true;
+    else
+        custom.alignToMargin[3] = true;
+    QVERIFY(clickAt(canvas, page->mapTo(canvas.surface(), page->rect().center())));
+    QTRY_VERIFY(panelVisible(reader, "navigationLayout"));
+    QVERIFY(press("navigationLayout"));
+    QVERIFY(press("headerFooter"));
+    QVERIFY(press(header ? "headerFooterSlot0" : "headerFooterSlot3"));
+    QVERIFY(press("headerFooterSlotOptions"));
+    QVERIFY(press(header ? "headerFooterGreyscale" : "headerFooterAlignToMargin"));
+    QVERIFY(press("headerFooterOptionsDone"));
+    QVERIFY(press("headerFooterFieldsClose"));
+    QCOMPARE(page->chrome, custom);
+    QVERIFY(press("headerFooterPreset_default"));
+    QCOMPARE(page->chrome, standard);
+    QTRY_VERIFY(!reader->pendingStorageSave());
+    QCOMPARE(savedCustom(), toJson(custom));
+
+    QVERIFY(press("headerFooterSlot2"));
+    QTRY_VERIFY(!reader->pendingStorageSave());
+    QCOMPARE(savedCustom(), toJson(custom));
+    auto *card = reader->findChild<QWidget *>("headerFooterPreset_custom");
+    QVERIFY(card);
+    QCOMPARE(card->accessibleName(),
+             strings::get("header_footer.preset.modified_name").arg(presetLabel(Preset::Custom)));
+    QVERIFY(press("keepCustomLayout"));
+    QCOMPARE(page->chrome, standard);
+    QTRY_VERIFY(!reader->pendingStorageSave());
+    QCOMPARE(savedCustom(), toJson(custom));
+    QVERIFY(press("headerFooterPreset_custom"));
+    QCOMPARE(page->chrome, custom);
+
+    QVERIFY(press("headerFooterPreset_default"));
+    QVERIFY(press("headerFooterSlot2"));
+    QTRY_VERIFY(panelVisible(reader, "replaceCustomLayout"));
+    QVERIFY(press("replaceCustomLayout"));
+    QVERIFY(press("headerFooterField_title"));
+    auto replacement = standard;
+    replacement.slotFields[2] = Field::BookTitle;
+    QCOMPARE(page->chrome, replacement);
+    QTRY_VERIFY(!reader->pendingStorageSave());
+    QCOMPARE(savedCustom(), toJson(replacement));
+
+    reader->close();
+    QTRY_VERIFY_WITH_TIMEOUT(host.idle(), 10000);
+    host.open(textBook);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
+    auto *next = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
+    QVERIFY(next);
+    QCOMPARE(next->chrome, replacement);
+}
+
 // Checks that a page turn with the menu hidden leaves the menu's controls alone, and that opening the menu brings them up to date.
 void ReaderLifecycleTests::turnSkipsHiddenControls()
 {

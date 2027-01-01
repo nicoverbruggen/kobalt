@@ -73,7 +73,7 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
 - Defaults: New Book contains Text for new books.
   - It opens the text preset grid with Book default, Same as last book (the default) and every text preset, each as a sample paragraph. It applies to books without saved text settings. Layout settings apply to all books.
   - Default Global Font contains Default font, which includes Publisher Fonts and selects the same new-book font as Make default in Text. Existing books keep their selected font. Restore book defaults, Restore appearance defaults and Restore default presets share the Restore defaults section.
-  - Each asks first and applies when Settings closes; none changes what the others restore.
+  - Each asks first and applies when Settings closes. If you restore both appearance and book defaults, the last confirmation determines this book’s text. The appearance reset still applies to the interface and margins.
   - Restore book defaults returns the open book's font, size, line spacing, alignment, weight, optical size and hyphenation to what a new book would start with now, following Text for new books and the default font.
   - When Text for new books is Same as last book, it restores Book default instead, because the last book is usually this one. Margins, Styling and other books stay as they are.
   - Restore appearance defaults resets the theme, interface fonts and display preferences, and returns the open book's text to Kobalt's defaults; other books keep their text.

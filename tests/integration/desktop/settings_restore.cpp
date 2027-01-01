@@ -12,6 +12,61 @@ using namespace desktop_tests;
 // starts with. The global margins stay.
 void DesktopTests::settingsRestoreBook()
 {
+    // Reset the interface and this book in one visit. Only the text overlaps.
+    enum Reset { Book, Appearance };
+
+    const QList<Reset> orders[] = { { Book, Appearance },
+                                    { Appearance, Book },
+                                    { Book, Appearance, Book } };
+    for (const auto &order : orders) {
+        Fixture reader;
+        QVERIFY(reader.prepared);
+        auto options = storage::readJson(reader.paths.preferences());
+        options[textpresets::newBookKey] = "modern";
+        options["hide_tab_labels"] = true;
+        QVERIFY(storage::writeJson(reader.paths.preferences(), options));
+        QSignalSpy opened(&reader.window, &desktop::Window::bookOpened);
+        reader.window.openBook(book);
+        QTRY_COMPARE(opened.count(), 1);
+        QTRY_VERIFY(reader.readingReady());
+        QCOMPARE(reader.state().value("font_face").toString(), QString("NV Jost"));
+        QVERIFY(reader.press("readingPage"));
+        QVERIFY(reader.press("readingMenuSettings"));
+        QVERIFY(reader.press("settingsDefaults"));
+        for (const auto reset : order) {
+            const bool resetBook = reset == Book;
+            const auto *button =
+                    resetBook ? "settingsRestoreBookDefaults" : "settingsRestoreDefaults";
+            const auto *confirm =
+                    resetBook ? "settingsConfirmBookDefaults" : "settingsConfirmDefaults";
+            QVERIFY(revealSettingsOption(reader, button));
+            QVERIFY(reader.press(button));
+            QTRY_VERIFY(reader.visible(confirm));
+            QVERIFY(reader.press(confirm));
+            QTRY_VERIFY(!reader.visible(confirm));
+            auto *bookButton =
+                    dynamic_cast<ui::CaptionButton *>(reader.widget("settingsRestoreBookDefaults"));
+            QVERIFY(bookButton);
+            QCOMPARE(bookButton->isEnabled(), !resetBook);
+            QCOMPARE(bookButton->text(),
+                     strings::get(resetBook ? "reader.book_defaults_selected"
+                                            : "reader.restore_book_defaults"));
+        }
+        QVERIFY(reader.press("settingsClose"));
+        QTRY_VERIFY(!reader.visible("settingsPanel") && reader.readingReady());
+        const auto saved = storage::readJson(reader.paths.preferences());
+        QCOMPARE(saved.value(textpresets::newBookKey).toString(), QString("modern"));
+        QVERIFY(!saved.value("hide_tab_labels").toBool());
+        const auto expected = order.last() == Book ? QString("NV Jost") : QString(defaultFontFace);
+        QCOMPARE(reader.state().value("font_face").toString(), expected);
+        reader.window.readerWindow()->close();
+        QTRY_VERIFY(reader.window.idle());
+        reader.window.openBook(book);
+        QTRY_COMPARE(opened.count(), 2);
+        QTRY_VERIFY(reader.readingReady());
+        QCOMPARE(reader.state().value("font_face").toString(), expected);
+    }
+
     Fixture fixture;
     QVERIFY(fixture.prepared);
     auto preferences = storage::readJson(fixture.paths.preferences());

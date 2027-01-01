@@ -247,6 +247,8 @@ private slots:
     void headerFooterDefaults_data();
     void headerFooterDefaults();
     void headerFooterSlotOptions();
+    void headerFooterReplaceCustom_data();
+    void headerFooterReplaceCustom();
     void turnSkipsHiddenControls();
     void appearancePreviewInterruptsEstimate();
     void settingsPageBindings_data();

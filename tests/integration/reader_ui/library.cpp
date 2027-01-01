@@ -456,6 +456,8 @@ void ReaderUiTests::librarySettingsCaptions()
     click("settingsDefaults");
     click("settingsRestoreDefaults");
     click("settingsConfirmDefaults");
+    auto *bookReset = view.findChild<QAbstractButton *>("settingsRestoreBookDefaults");
+    QVERIFY(bookReset && !bookReset->isEnabled());
     click("settingsClose");
     QVERIFY(!saved.isEmpty());
     QVERIFY(!saved.contains("slightly_larger_text"));

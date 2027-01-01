@@ -158,6 +158,8 @@ bool Reader::customModified() const
     const auto custom = fromJson(saved.toObject(), standard);
     return saved.isObject()
             && (custom.slotFields != standard.slotFields || custom.uppercase != standard.uppercase
+                || custom.alignToMargin != standard.alignToMargin
+                || custom.greyscale != standard.greyscale
                 || custom.progressBar != standard.progressBar
                 || custom.progressBarTop != standard.progressBarTop
                 || custom.progressTicks != standard.progressTicks);

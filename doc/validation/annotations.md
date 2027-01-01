@@ -8,6 +8,8 @@ The bookmark-session checks cover title lookup with unresolved, out-of-order and
 
 These checks cover bookmarks, pinned bookmarks, bookmark returns, highlights, notes, annotation mode, the annotation list, the annotation database and annotation export. The `model` checks hold the stores and the database, the `session` checks run each editing case in separate JSON and SQLite processes, and the `desktop`, `lifecycle` and `ui` checks drive the production reader.
 
+The Hybrid close test holds a bookmark write while it closes the reader during whole-book pagination and after pagination completes. Reopening must restore the exact checkpoint and the same bookmark.
+
 In Accurate and Hybrid, `desktop.customPinnedBookmarks` raises the bookmark list while the custom icon warning is open. After closing the warning, the next tap must reach the pin editor.
 
 `desktop.fastSavedLists` creates saved marks through the reader and visits enough chapters to exceed the retained-document limit. It checks bookmark returns and annotation jumps after reopening in Fast and Hybrid chapter mode, and after Hybrid adopts the whole document. The return action must show the origin's whole-book page number and restore its exact source position. The returned annotation must still open its editor without changing its saved data.

@@ -450,6 +450,7 @@ void ReaderLifecycleTests::kosyncAutoApplyForward_data()
     QTest::newRow("fully-manual") << QString("forward") << Mode::Manual << true;
     QTest::newRow("tap-forward") << QString("forward") << Mode::ManualSmartSync << false;
     QTest::newRow("fully-manual-behind") << QString("backward") << Mode::Manual << true;
+    QTest::newRow("manual-remote-changed") << QString("remote-changed") << Mode::Manual << true;
     QTest::newRow("tap-upload") << QString("backward") << Mode::ManualSmartSync << false;
     QTest::newRow("toolbar-upload") << QString("toolbar-upload") << Mode::ManualSmartSync << false;
     QTest::newRow("tap-same-device") << QString("same-device") << Mode::ManualSmartSync << false;
@@ -471,7 +472,9 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
             mode != kosync::Mode::Automatic || scenario == "sync-now" || automaticToolbar;
     const bool notesChapter = scenario == "notes-chapter";
     const bool continuation = scenario == "note" || scenario == "note-equal";
-    const bool backward = scenario == "backward" || scenario == "toolbar-upload" || notesChapter;
+    const bool remoteChanged = scenario == "remote-changed";
+    const bool backward =
+            scenario == "backward" || scenario == "toolbar-upload" || notesChapter || remoteChanged;
     const bool upload =
             mode == kosync::Mode::ManualSmartSync && (backward || scenario == "missing");
     const bool failedClose = scenario == "periodic-during-save-error";
@@ -540,6 +543,13 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
 
     auto *session = host.session();
     const int pages = session->pages();
+    QString newer;
+    if (remoteChanged) {
+        QVERIFY(session->go(pages * 4 / 5));
+        QTRY_VERIFY(!session->busy());
+        newer = session->state().value("position").toString();
+        QVERIFY(!newer.isEmpty());
+    }
     // The remote reader is in Passages, after the citation but before Notes.
     if (note)
         QVERIFY(session->goToChapter(1));
@@ -704,11 +714,12 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
         QCOMPARE(http->lastUpload.value("progress").toString(), kosync::uploadPosition(local));
     QCOMPARE(network->releases, manual ? 0 : 1);
     if (mode == kosync::Mode::Manual && backward) {
-        // A single Stay here must publish the local position, even in fully
-        // manual mode. Neither the choice nor the second GET confirms the PUT.
+        // Stay here authorizes replacing only the position shown in the prompt.
         auto *status = host.window()->findChild<QLabel *>("kosyncStatus");
         auto *keep = host.window()->findChild<QPushButton *>("kosyncKeep");
         QVERIFY(status && keep);
+        if (remoteChanged)
+            setRemote(newer);
         http->hold = true;
         keep->click();
         QCOMPARE(network->requests, 2);
@@ -716,6 +727,17 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
         QTRY_COMPARE(http->held.size(), 1);
         QCOMPARE(http->uploads, 0);
         http->held.takeFirst()->finish();
+        if (remoteChanged) {
+            ui::ChoiceModal *next = nullptr;
+            QTRY_VERIFY((next = dynamic_cast<ui::ChoiceModal *>(
+                                 host.window()->findChild<QWidget *>("kosyncChoice")))
+                        && next->isVisible() && next->primaryButton()->isEnabled());
+            QCOMPARE(next->titleLabel()->text(), strings::get("kosync.ahead_title"));
+            QCOMPARE(http->requests, 2);
+            QCOMPARE(http->uploads, 0);
+            QCOMPARE(session->state().value("position").toString(), local);
+            return;
+        }
         QTRY_COMPARE(http->held.size(), 1);
         QCOMPARE(http->uploads, 1);
         QCOMPARE(http->lastUpload.value("progress").toString(), kosync::uploadPosition(local));

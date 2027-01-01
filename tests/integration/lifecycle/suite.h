@@ -89,6 +89,8 @@ private slots:
     void readerAsPageOfAnotherWindow_data();
     void readerAsPageOfAnotherWindow();
     void closeWithPendingBookmark();
+    void closeWithBookmarkDuringWholeBookLayout_data();
+    void closeWithBookmarkDuringWholeBookLayout();
     void pageTurnTimingIgnoresNoopNavigation();
     void pageButtonsAfterTouchUseDeliveryTime();
     void pageResizeDuringHold();

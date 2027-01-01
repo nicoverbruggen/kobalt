@@ -6,6 +6,7 @@
 #include "reader_access.h"
 #include "suite.h"
 #include "fixture.h"
+#include "publication/whole_book_memory.h"
 #include "support/hostile_host.h"
 #include <QResizeEvent>
 
@@ -519,6 +520,142 @@ void ReaderLifecycleTests::closeWithPendingBookmark()
     QVERIFY(!host.window());
     host.open(fixture(), nativeSize);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
+}
+
+void ReaderLifecycleTests::closeWithBookmarkDuringWholeBookLayout_data()
+{
+    QTest::addColumn<bool>("interrupt");
+    QTest::newRow("in-flight") << true;
+    QTest::newRow("completed-layout") << false;
+}
+
+// Close with a pending bookmark write during and after whole-book pagination.
+void ReaderLifecycleTests::closeWithBookmarkDuringWholeBookLayout()
+{
+    QFETCH(bool, interrupt);
+    const auto paths = testPaths();
+    const auto path = QDir(paths.directory).filePath("songs.epub");
+    QVERIFY(test::writeBook(paths.directory, "songs.epub", test::songbook(200)));
+    renderingMode::setOverride(2);
+    const auto mode = qScopeGuard([] { renderingMode::setOverride(-1); });
+    const int quiet = renderingMode::buildQuietMilliseconds();
+    renderingMode::setBuildQuietMilliseconds(60000);
+    const auto restoreQuiet =
+            qScopeGuard([quiet] { renderingMode::setBuildQuietMilliseconds(quiet); });
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened), closed(&host, &ReaderFixture::closed);
+    host.open(path, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.resize(900, 900);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
+    QVERIFY(host.session()->turn(1));
+    QTRY_VERIFY(!host.session()->busy());
+    const auto checkpoint = host.session()->state().value("position").toString();
+    QVERIFY(!checkpoint.isEmpty());
+    auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
+    QVERIFY(page);
+    auto *pins = reader::ReaderTestAccess(host.window()).pins();
+    QTRY_VERIFY(pins->resolved());
+    QVERIFY(pins->bookmarks().isEmpty());
+
+    QSemaphore releaseWrite;
+    storage::RecordWriter blocker;
+    blocker.post(
+            [&] {
+                releaseWrite.acquire();
+                return true;
+            },
+            {});
+    const auto unblockWrite = qScopeGuard([&] { releaseWrite.release(); });
+    QVERIFY(clickAt(canvas, page->mapTo(canvas.surface(), page->bookmarkCorner().center())));
+    QTRY_COMPARE(pins->bookmarks().size(), 1);
+    QVERIFY(pins->saving());
+    const auto mark = pins->bookmarks().first();
+    QVERIFY(!mark.localId.isEmpty() && !mark.position.isEmpty());
+
+    auto *session = host.session();
+    QVERIFY(session->layoutProgressPercent() < 100);
+
+    struct LayoutGate
+    {
+        QSemaphore release;
+        std::atomic_int progress{ 0 }, completed{ 0 };
+        std::atomic_bool timedOut{ false };
+    };
+
+    const auto gate = std::make_shared<LayoutGate>();
+    initializeDiagnostics(paths.directory + "/diagnostics", false);
+    pauseDiagnostics(false);
+    setDiagnosticObserver([gate](const QJsonObject &event) {
+        if (event.value("event") == "full-document-ready")
+            ++gate->completed;
+    });
+    const auto stopTrace = qScopeGuard([] {
+        setDiagnosticObserver({});
+        pauseDiagnostics(true);
+    });
+    // Match real page layout checks. The build also samples memory before it
+    // starts and while parsing, so an arbitrary sample does not prove pagination.
+    const auto pagesStarted =
+            15 + 85 * (engineProgressPercent(OpeningStage::Pages, 0) * 99 / 100) / 100;
+    const auto pagesEnded =
+            15 + 85 * (engineProgressPercent(OpeningStage::Ready, 0) * 99 / 100) / 100;
+    if (interrupt) {
+        setMemorySampleProvider([gate, session, pagesStarted, pagesEnded] {
+            if (!gate->progress.load()) {
+                const int progress = session->layoutProgressPercent();
+                if (progress >= pagesStarted && progress < pagesEnded
+                    && !gate->progress.exchange(progress) && !gate->release.tryAcquire(1, 15000))
+                    gate->timedOut = true;
+            }
+            return MemorySample{ 8 * 1024 * 1024, 4 * 1024 * 1024, -1 };
+        });
+    }
+    const auto unblockLayout = qScopeGuard([&] {
+        gate->release.release();
+        if (interrupt)
+            setMemorySampleProvider({});
+    });
+
+    renderingMode::setBuildQuietMilliseconds(0);
+    // A visible provisional chapter count can already have requested a
+    // quiet build. Requeue the current frame to pick up the shorter interval.
+    session->requestPagination(true);
+    session->pauseHybridTurnPreparation(true);
+    session->pauseHybridTurnPreparation(false);
+    if (interrupt) {
+        QTRY_VERIFY_WITH_TIMEOUT(gate->progress.load() > 0, 10000);
+        QCOMPARE(session->layoutProgressPercent(), gate->progress.load());
+        QVERIFY(!session->state().value("whole_book_ready").toBool());
+    } else {
+        QTRY_VERIFY_WITH_TIMEOUT(session->state().value("whole_book_ready").toBool(), 10000);
+        QCOMPARE(session->layoutProgressPercent(), 100);
+    }
+    QCOMPARE(session->state().value("position").toString(), checkpoint);
+    QVERIFY(pins->saving());
+    QPointer<ReaderWindow> oldWindow = host.window();
+    host.window()->close();
+    QCOMPARE(closed.count(), 0);
+    gate->release.release();
+    if (interrupt)
+        setMemorySampleProvider({});
+    releaseWrite.release();
+    QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 1, 10000);
+    QVERIFY(!gate->timedOut.load());
+    QVERIFY(!oldWindow && !host.session() && host.idle());
+    QCOMPARE(gate->completed.load(), interrupt ? 0 : 1);
+
+    host.open(path, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
+    auto *reopened = reader::ReaderTestAccess(host.window()).pins();
+    QTRY_COMPARE(reopened->bookmarks().size(), 1);
+    QCOMPARE(reopened->bookmarks().first().localId, mark.localId);
+    QCOMPARE(reopened->bookmarks().first().anchor(), mark.anchor());
+    QCOMPARE(host.session()->state().value("position").toString(), checkpoint);
 }
 
 void ReaderLifecycleTests::pageTurnTimingIgnoresNoopNavigation()

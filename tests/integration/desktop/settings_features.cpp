@@ -18,6 +18,7 @@ void DesktopTests::settingsDebugMode()
     auto options = storage::readJson(fixture.paths.preferences());
     options[renderingMode::preferenceKey] = "fast";
     options["debug_mode"] = false;
+    options["smart_justification"] = true;
     QVERIFY(storage::writeJson(fixture.paths.preferences(), options));
     QVERIFY(writeBook(fixture.directory.path(), "links.epub", test::linkBook()));
     const auto path = fixture.directory.path() + "/links.epub";
@@ -79,8 +80,13 @@ void DesktopTests::settingsDebugMode()
     QVERIFY2(fields.contains("headerFooterField_time"), qPrintable(fields.join(", ")));
     QVERIFY2(!debugFields(fields), qPrintable(fields.join(", ")));
 
+    // A saved experiment cannot affect a normal reader, even before visiting Settings.
+    QCOMPARE(fixture.state().value("smart_justification"), QJsonValue(false));
     // A saved Faster opens as Hybrid. Visiting Settings must not overwrite it.
     QVERIFY(openSettings());
+    QVERIFY(fixture.press("settingsStyling"));
+    QVERIFY(!fixture.visible("settingsJustification"));
+    QVERIFY(revealSettingsOption(fixture, "settingsJustificationTracking"));
     QVERIFY(fixture.press("settingsSystem"));
     QVERIFY(revealSettingsOption(fixture, "settingsRendering"));
     auto *row = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsRendering"));
@@ -96,12 +102,30 @@ void DesktopTests::settingsDebugMode()
     row = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsRendering"));
     QVERIFY(row);
     QCOMPARE(row->caption(), strings::get("settings.rendering_fast").toUpper());
+    QVERIFY(fixture.press("settingsStyling"));
+    QVERIFY(revealSettingsOption(fixture, "settingsJustification"));
+    QVERIFY(fixture.press("settingsJustification"));
+    QVERIFY(fixture.press("settingsJustification_smart"));
+    QVERIFY(fixture.press("settingsJustificationClose"));
+    auto *mode = dynamic_cast<ui::CaptionButton *>(fixture.widget("settingsJustification"));
+    QVERIFY(mode);
+    QCOMPARE(mode->caption(), strings::get("settings.justification_smart").toUpper());
     QVERIFY(setDebugMode(false));
+    QVERIFY(setDebugMode(true));
+    QVERIFY(fixture.press("settingsStyling"));
+    QVERIFY(revealSettingsOption(fixture, "settingsJustification"));
+    QCOMPARE(mode->caption(), strings::get("settings.justification_classic").toUpper());
+    QVERIFY(setDebugMode(false));
+    QVERIFY(fixture.press("settingsStyling"));
+    QVERIFY(!fixture.visible("settingsJustification"));
     QCOMPARE(row->caption(), strings::get("settings.rendering_hybrid").toUpper());
     QVERIFY(closeSettings());
     QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value(renderingMode::preferenceKey),
                  QJsonValue("hybrid"));
 
+    QTRY_COMPARE(fixture.state().value("smart_justification"), QJsonValue(false));
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences()).value("smart_justification"),
+                 QJsonValue(false));
     // Debug mode is off: no Debug tab, and Faster is not an engine choice.
     QVERIFY(openSettings());
     QVERIFY(fixture.widget("settingsDebug")->isHidden());

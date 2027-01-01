@@ -498,6 +498,7 @@ void SettingsPanel::ensurePage(SettingsPage page)
         stylingPage.build(content, [this] {
             settingsPages->setCurrentIndex(int(SettingsPage::Normalization));
         });
+        stylingPage.setJustificationAvailable(systemPage.debugMode());
         break;
     case SettingsPage::Dictionaries:
         content = dictionaries = new DictionariesPage(settingsPages);
@@ -1002,9 +1003,15 @@ int SettingsPanel::fitContent(QSize availableSize)
             // Keep section headings with their first option, and a row marked
             // keepWithNext with the row after it.
             int groupBottom = theming ? themingPage.groupBottom(row, bottom) : bottom;
-            if (row && row->property("keepWithNext").toBool() && index + 1 < rows->count())
-                groupBottom =
-                        rows->itemAt(index + 1)->geometry().translated(content->pos()).bottom() + 1;
+            auto *last = row;
+            for (int next = index + 1;
+                 next < rows->count() && last && last->property("keepWithNext").toBool(); ++next) {
+                auto *following = rows->itemAt(next);
+                if (following->isEmpty())
+                    break;
+                groupBottom = following->geometry().translated(content->pos()).bottom() + 1;
+                last = following->widget();
+            }
             const int requiredBottom = groupBottom - top <= pageHeight ? groupBottom : bottom;
             if (requiredBottom - start > pageHeight && top > start && occupied) {
                 optionPages.append({ start, top });
@@ -2128,6 +2135,7 @@ void SettingsPanel::showDictionaries(bool visible)
 
 void SettingsPanel::refreshDebugTab()
 {
+    stylingPage.setJustificationAvailable(systemPage.debugMode());
     const bool visible = !inputs.library && systemPage.debugMode();
     auto *button = settingsTabButtons[int(SettingsPage::Debug)];
     if (button->isVisibleTo(this) == visible && button->isEnabled() == visible)

@@ -994,6 +994,8 @@ private:
     int wordSpacing_ = 100;
     int justificationTracking_ = 0;
     bool hangingPunctuation_ = false;
+    bool smartJustification_ = false;
+    int blockRenderingFlags() const;
     QString ruledLines_ = QStringLiteral("off"), ruledShade_ = QStringLiteral("medium"),
             ruledWidth_ = QStringLiteral("column");
     int ruledOffset_ = 0;

@@ -236,7 +236,9 @@ void StylingSheet::configure(SettingsPanel &panel, AdvancedText feature, int cur
     const bool tracking = feature == AdvancedText::Tracking;
     const bool paragraph = feature == AdvancedText::ParagraphSpacing;
     const bool wordSpacing = feature == AdvancedText::WordSpacing;
-    const bool spacing = wordSpacing || tracking || feature == AdvancedText::HangingPunctuation;
+    const bool justification = feature == AdvancedText::Justification;
+    const bool spacing =
+            wordSpacing || tracking || justification || feature == AdvancedText::HangingPunctuation;
     const bool vertical = feature == AdvancedText::VerticalSpacing;
     QString key, prefix;
     QStringList values;
@@ -248,6 +250,11 @@ void StylingSheet::configure(SettingsPanel &panel, AdvancedText feature, int cur
     case AdvancedText::WordSpacing:
         key = "settings.word_spacing";
         prefix = "settingsWordSpacing";
+        break;
+    case AdvancedText::Justification:
+        key = "settings.justification";
+        prefix = "settingsJustification";
+        values = { "classic", "smart" };
         break;
     case AdvancedText::Tracking:
         key = "settings.justification_tracking";
@@ -303,7 +310,7 @@ void StylingSheet::configure(SettingsPanel &panel, AdvancedText feature, int cur
     preview->setFixedHeight(sampleHeight + 2 * ui::px(stylingPreviewPadding));
     preview->setProperty("preferred_height", preview->height());
     previewRows->addWidget(preview);
-    preview->setVisible(panel.hasBook());
+    preview->setVisible(panel.hasBook() || justification);
     stylingPreview = preview;
     stylingFeature = feature;
     stylingChoice = paragraph || wordSpacing ? 0 : current;
@@ -331,6 +338,25 @@ void StylingSheet::configure(SettingsPanel &panel, AdvancedText feature, int cur
         ui::setTreeLook(sameText, ui::looks::font(chrome::descriptionText).inked(ui::Tone::Note));
         sameRows->addWidget(sameText);
         same->hide();
+    }
+
+    if (justification) {
+        auto *modes = new ui::RadioList(card);
+        for (const auto &value : values)
+            modes->add(prefix + "_" + value, text("_" + value), text("_" + value + "_description"));
+        modes->setCurrent(current);
+        modes->chosen = [this, chosen](int index) {
+            stylingChoice = index;
+            showStylingPreview();
+            chosen(index);
+        };
+        rows->addWidget(modes);
+        auto *note = card->message(text("_experimental"), "settingsJustificationNote");
+        note->setContentsMargins(chrome::inset, chrome::inset, chrome::inset, chrome::inset);
+        ui::setTreeLook(note, ui::looks::font(chrome::descriptionText).slanted());
+        card->fitToWidth(sheetWidth(parentWidget()));
+        fitStylingCard();
+        return;
     }
 
     auto *choices = new QWidget(card);

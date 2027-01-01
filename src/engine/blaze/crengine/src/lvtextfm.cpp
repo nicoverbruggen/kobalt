@@ -355,6 +355,7 @@ formatted_text_fragment_t * lvtextAllocFormatter( lUInt16 width )
     pbuffer->percent_height_base = -1;
     pbuffer->is_reusable = true;
     pbuffer->light_formatting = false;
+    pbuffer->balance_justified_prose = false;
     int defMode = MAX_IMAGE_SCALE_MUL > 1 ? (ARBITRARY_IMAGE_SCALE_ENABLED==1 ? 2 : 1) : 0;
     int defMult = MAX_IMAGE_SCALE_MUL;
     // mode: 0=disabled, 1=integer scaling factors, 2=free scaling
@@ -4000,7 +4001,7 @@ void alignLineHorizontal( LVFormatter* fmt, formatted_line_t * frmline, int alig
 // surrounding horizontal logic stays close to upstream.
 // -----------------------------------------------------------------------------
     /// split line into words, add space for width alignment
-void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fragment_t * para, bool first, bool last, bool preFormattedOnly, bool isLastPara, bool hasInlineBoxes )
+void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fragment_t * para, bool first, bool last, bool preFormattedOnly, bool isLastPara, bool hasInlineBoxes, bool plannedSingleSource = false, int tightenFrom = 0 )
     {
         // No need to do some x-alignment work if light formatting, when we
         // are only interested in computing block height and positioning
@@ -4446,10 +4447,13 @@ void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fr
                 && !(fmt->m_flags[end-1] & LCHAR_ALLOW_HYPH_WRAP_AFTER);
         // Simple paragraphs have one source and can collapse a single space
         // only at each outer edge. Other lines still verify the whole run.
-        if ( single_run && fmt->m_simple_paragraph ) {
+        // A planned single source has already excluded internal collapsed
+        // spaces and ignored text. The word loop skips collapsed leading
+        // whitespace and a collapsed tail adds no advance.
+        if ( single_run && !plannedSingleSource && fmt->m_simple_paragraph ) {
             single_run = !((fmt->m_flags[start] | fmt->m_flags[end-1]) & LCHAR_IS_COLLAPSED_SPACE);
         }
-        else if ( single_run ) {
+        else if ( single_run && !plannedSingleSource ) {
             for ( int j=start; j<end; j++ ) {
                 if ( fmt->m_srcs[j] != lastSrc ||
                         (fmt->m_flags[j] & (LCHAR_IS_TO_IGNORE | LCHAR_IS_COLLAPSED_SPACE)) ) {
@@ -5134,6 +5138,12 @@ void addLineHorizontal( LVFormatter* fmt, int start, int end, int x, src_text_fr
                         // would be too late, as reordering has been done).
                         if ( !(fmt->m_flags[i-1] & LCHAR_LOCKED_SPACING) ) {
                             word->flags |= LTEXT_WORD_CAN_ADD_SPACE_AFTER;
+                            // Blaze: a selected paragraph break can borrow one pixel from
+                            // each of the last few eligible spaces. Keep ordinary spacing
+                            // limits intact for alignment and for all unplanned lines.
+                            if (tightenFrom && i >= tightenFrom && !lastWord &&
+                                    fmt->m_advance[i-1] - fmt->m_advance[i-2] >= 4)
+                                word->min_width = --word->width;
                             int dw = getMaxCondensedSpaceTruncation(fmt,i-1);
                             if (dw>0) {
                                 word->min_width = word->width - dw;
@@ -5718,7 +5728,7 @@ static void tryHyphenBreak(
     int lastNormalWrap, int lastMandatoryWrap,
     int lineStart, int w0,
     int maxExtent, int spaceReduceWidth,
-    int unusedPercent, int& lastHyphWrap)
+    int unusedPercent, int& lastHyphWrap, int* earlierHyphWrap = nullptr)
 {
     // If, with normal wrapping, more than 5% of the line would not be used,
     // try to find a word (from where we stopped back to lastNormalWrap) to
@@ -5818,6 +5828,9 @@ static void tryHyphenBreak(
                         fmt->m_flags[wstart+i] &= ~LCHAR_ALLOW_HYPH_WRAP_AFTER; // reset flag
                     }
                     else if ( wstart + i > pos+1 ) {
+                        // Blaze can compare the preceding legal split without another lookup.
+                        if ( earlierHyphWrap && lastHyphWrap >= 0 )
+                            *earlierHyphWrap = lastHyphWrap;
                         if ( lastHyphWrap >= 0 ) // reset flag on previous candidate
                             fmt->m_flags[lastHyphWrap] &= ~LCHAR_ALLOW_HYPH_WRAP_AFTER;
                         lastHyphWrap = wstart + i;
@@ -5867,6 +5880,11 @@ static bool insideThaiLetterGroup(const LVFormatter* fmt, int boundary)
 // 4692 pre-f8b0bbe1).  Member -> free function as above.  The vertical-mode
 // sibling is processParagraphVertical in lvtextfm_vert.cpp.
 // -----------------------------------------------------------------------------
+#if USE_LIBUNIBREAK == 1
+// Blaze: score ordinary justified paragraphs before emitting any lines.
+#include "../../extensions/paragraph_breaks.inc"
+#endif
+
 /// Split paragraph into lines
 void processParagraphHorizontal( LVFormatter* fmt, int start, int end, bool isLastPara )
     {
@@ -5939,6 +5957,10 @@ void processParagraphHorizontal( LVFormatter* fmt, int start, int end, bool isLa
                 }
             }
         }
+        ParagraphPlan plan;
+        const bool planned = fixed_spacing && fmt->m_pbuffer->balance_justified_prose
+                && planParagraph(fmt, para, end - start, plan);
+        int plannedLine = 0;
 #endif
         while ( pos<fmt->m_length ) { // each loop makes a line
             // x is this line indent. We use it like a x coordinates below, but
@@ -5953,6 +5975,16 @@ void processParagraphHorizontal( LVFormatter* fmt, int start, int end, bool isLa
                     fmt->m_indent_current = fmt->m_indent_after_first_line;
                 }
             }
+#if USE_LIBUNIBREAK == 1
+            if ( planned ) {
+                const int next = plan.ends[plannedLine];
+                addLineHorizontal(fmt, pos, next, x, para, pos == 0, next == fmt->m_length,
+                                  preFormattedOnly, isLastPara, false, end == start + 1,
+                                  plan.tightenFrom[plannedLine++]);
+                pos = next;
+                continue;
+            }
+#endif
             int w0 = pos>0 ? fmt->m_advance[pos-1] : 0; // measured cumulative width at start of this line
             int lastNormalWrap = -1;
             int lastDeprecatedWrap = -1; // Different usage whether USE_LIBUNIBREAK or not (see below)

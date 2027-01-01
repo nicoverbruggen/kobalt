@@ -233,6 +233,7 @@ void mergeSavedState(OpeningJob &job, OpeningState &state)
     const auto paragraphIndent = saved.value("paragraph_indent");
     const auto skipOpeningIndent = saved.value("paragraph_indent_skip_opening");
     const auto tracking = saved.value("justification_tracking");
+    const auto smartJustification = saved.value("smart_justification");
     const auto hanging = saved.value("hanging_punctuation");
     const auto ruledLines = saved.value("ruled_lines");
     const auto ruledShade = saved.value("ruled_lines_shade");
@@ -255,6 +256,7 @@ void mergeSavedState(OpeningJob &job, OpeningState &state)
     saved["paragraph_indent"] = paragraphIndent;
     saved["paragraph_indent_skip_opening"] = skipOpeningIndent;
     saved["justification_tracking"] = tracking;
+    saved["smart_justification"] = smartJustification;
     saved["hanging_punctuation"] = hanging;
     saved["ruled_lines"] = ruledLines;
     saved["ruled_lines_shade"] = ruledShade;

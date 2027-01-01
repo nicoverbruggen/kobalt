@@ -63,7 +63,13 @@ set(layout_policy "849b421de582bf6b89f84263eab8e27dabd97cc0a8cfc807504f170a6ac35
 # Version 50: repaginate multi-page inline boxes, lines that fit only a repeated hyphen
 # and MathML operators without italic correction. The parsed book remains valid.
 # Version 51: repaginate boxes without text, such as a plate, below a forced page break.
-set(rendering_version 51)
+# Version 52: repaginate justified prose with paragraph-wide line breaks.
+# Version 53: rebuild page starts when a tighter justified line removes a final line.
+# Version 54: refresh page starts after scaling and guarding justified breaks.
+# Version 55: repaginate justified paragraphs scored with a spacing transition penalty.
+# Version 56: rebuild page starts after accounting for tightened endings and lines without gaps.
+# Version 57: repaginate with Classic by default and the revised Smart paragraph search.
+set(rendering_version 57)
 file(GLOB cache_patterns CONFIGURE_DEPENDS
     "${KOBALT_ROOT}/assets/hyph/*.pattern" "${KOBALT_ROOT}/assets/hyph/*.khg")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${cache_patterns})

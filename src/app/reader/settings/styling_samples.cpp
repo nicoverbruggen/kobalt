@@ -20,6 +20,20 @@ StyleSampleRequest sampleRequest(SettingsPanel &panel, Feature feature, QSize pa
     draft.applyToSample(settings);
     StyleSampleRequest request;
     switch (feature) {
+    case Feature::Justification:
+        // Keep Alice's first paragraph at the same measure on every screen.
+        // Only the break algorithm changes between the two samples.
+        request.key = "smart_justification";
+        request.values = { false, true };
+        request.settings = styleSamplePageSettings(settings);
+        request.settings["font_pixels"] = 40;
+        request.settings["margin_pixels"] = 32;
+        request.settings["top_margin_pixels"] = 0;
+        request.settings["hyphenation"] = QStringLiteral("off");
+        request.page = { 766, 1000 };
+        request.crop = { 766, 240 };
+        request.cropRatio = qreal(ui::designPpi) / ui::density();
+        return request;
     case Feature::WordSpacing:
     case Feature::Tracking: {
         // Use the book's typography. Tracking only affects justified lines.
@@ -134,6 +148,8 @@ void StylingSamples::show(SettingsPanel &panel, StylingPage::Feature feature,
                           const ReaderSession &session, QSize page, bool landscape, bool dark,
                           const QJsonObject &fallbackFaces)
 {
+    if (feature == Feature::Justification)
+        return showJustification(panel, session.fontInputs(), dark);
     auto settings = styleSampleSettings(session.state());
     settings["dark_mode"] = dark;
     for (const auto *key : appearance::fallbackFontKeys)
@@ -143,9 +159,24 @@ void StylingSamples::show(SettingsPanel &panel, StylingPage::Feature feature,
         panel.setStylingSample(feature, drawStyleIllustration(request));
         return;
     }
+    render(panel, feature, session.fontInputs(), std::move(request), landscape);
+}
+
+void StylingSamples::showJustification(SettingsPanel &panel, const EngineFontInputs &fonts,
+                                       bool dark)
+{
+    QJsonObject settings;
+    settings["dark_mode"] = dark;
+    auto request = sampleRequest(panel, Feature::Justification, {}, settings);
+    render(panel, Feature::Justification, fonts, std::move(request), false);
+}
+
+void StylingSamples::render(SettingsPanel &panel, Feature feature, const EngineFontInputs &fonts,
+                            StyleSampleRequest request, bool landscape)
+{
     if (auto old = renders.take(feature))
         old->store(true);
-    const auto key = styleSampleKey(session.fontInputs(), request);
+    const auto key = styleSampleKey(fonts, request);
     StyleSample cached;
     if (cache.find(landscape, key, &cached)) {
         panel.setStylingSample(feature, cached);
@@ -154,7 +185,7 @@ void StylingSamples::show(SettingsPanel &panel, StylingPage::Feature feature,
     panel.setStylingSample(feature, {});
     renders[feature] = request.cancelled = std::make_shared<std::atomic_bool>(false);
     ++pending;
-    renderStyleSample(session.fontInputs(), request, this,
+    renderStyleSample(fonts, request, this,
                       [this, panel = QPointer<SettingsPanel>(&panel), feature,
                        cancelled = request.cancelled, landscape, key](StyleSample sample) {
                           --pending;

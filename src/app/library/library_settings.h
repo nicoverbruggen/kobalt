@@ -1,5 +1,6 @@
 #pragma once
 #include "app/reader/settings/settings_draft.h"
+#include "app/reader/settings/styling_samples.h"
 #include "app/reader/dictionaries/dictionary_settings.h"
 
 namespace kobalt {
@@ -34,6 +35,7 @@ private:
     ReaderHostServices host;
     QJsonObject preferences, original;
     reader::SettingsDraft draft;
+    reader::StylingSamples stylingSamples;
     reader::DictionarySettings dictionaries;
     reader::SettingsPanel *panel;
     std::unique_ptr<LibrarySync> sync;

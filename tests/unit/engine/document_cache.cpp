@@ -1003,6 +1003,35 @@ int main(int argc, char **argv)
                 "A mode change saved the wrong document cache identity");
         require(samePixels(plainAgain.image(0), parsed.image(0)),
                 "A mode change saved different cached pages");
+        // Switching hyphenation or the line breaker must rebuild the layout
+        // only once while preserving the parsed document.
+        auto justified = settings;
+        justified["text_alignment"] = "justify";
+
+        struct Wrapping
+        {
+            bool smart;
+            const char *hyphenation;
+        };
+
+        for (auto mode :
+             { Wrapping{ false, "off" }, Wrapping{ true, "off" }, Wrapping{ false, "off" },
+               Wrapping{ false, "on" }, Wrapping{ true, "on" }, Wrapping{ false, "on" } }) {
+            justified["smart_justification"] = mode.smart;
+            justified["hyphenation"] = mode.hyphenation;
+            {
+                kobalt::EngineDocument changed(kobalt::test::readerFonts());
+                opened(changed, fingerprint, policy, justified);
+                require(changed.openedFromCache()
+                                && changed.resourceStats()["model_layout_reused"] == false
+                                && changed.saveDocumentCache(),
+                        "Justification switch did not rebuild the cached pages");
+            }
+            kobalt::EngineDocument same(kobalt::test::readerFonts());
+            opened(same, fingerprint, policy, justified);
+            require(same.resourceStats()["model_layout_reused"] == true,
+                    "Unchanged justification rebuilt the cached pages");
+        }
         // A different typography reuses the parsed book but lays it out again.
         const auto larger =
                 kobalt::qt::object({ { "text_alignment", "left" }, { "font_pixels", 44 } });

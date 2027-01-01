@@ -632,7 +632,7 @@ int main()
             "Dictionary UI preferences invalidated the book layout");
     // Appearance settings decide the layout. The list must stay complete, because a
     // missing key would let a retained layout survive a changed setting.
-    require(appearance::keys.size() == 48, "The appearance keys changed without this check");
+    require(appearance::keys.size() == 49, "The appearance keys changed without this check");
     require(appearance::bookDefaults({}).value("paragraph_indent").toInt() == -1,
             "Paragraph indentation no longer defaults to Publisher");
     for (int percent : { -1, 0, 100, 300 }) {
@@ -656,6 +656,19 @@ int main()
     require(!appearance::same({ { "paragraph_indent", 0 } }, { { "paragraph_indent", 100 } }),
             "Paragraph indentation reused a stale layout");
     const auto openingDefault = appearance::bookDefaults({});
+    const auto restricted = appearance::bookDefaults({ { "smart_justification", true } });
+    require(appearance::same(openingDefault, restricted),
+            "A saved Smart choice bypassed the debug gate");
+    const auto smart =
+            appearance::bookDefaults({ { "debug_mode", true }, { "smart_justification", true } });
+    QJsonObject justifiedBook;
+    appearance::applyBookDefaults(justifiedBook, smart);
+    require(justifiedBook.value("smart_justification") == QJsonValue(true)
+                    && !appearance::same(openingDefault, smart),
+            "Smart justification reused a Classic layout");
+    appearance::applyBookDefaults(justifiedBook, openingDefault);
+    require(justifiedBook.value("smart_justification") == QJsonValue(false),
+            "Saved book overrode the default justification");
     const auto indentEveryParagraph =
             appearance::bookDefaults({ { "paragraph_indent_skip_opening", false } });
     require(openingDefault.value("paragraph_indent_skip_opening") == QJsonValue(true)

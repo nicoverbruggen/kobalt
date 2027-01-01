@@ -1225,6 +1225,13 @@
 "settings.section_words_letters" = "Words and Letters";
 "settings.section_page_breaks" = "Page Breaks";
 "settings.styling_preview_same" = "These sample pages look the same with every option.";
+"settings.justification" = "Justification mode";
+"settings.justification_summary" = "Choose how lines break in justified text.";
+"settings.justification_classic" = "Basic";
+"settings.justification_classic_description" = "Fit as many words as possible on each line. Some lines may have wide spaces between words.";
+"settings.justification_smart" = "Smart";
+"settings.justification_smart_description" = "Balance spacing across the paragraph. Spaces may tighten slightly to fit another word.";
+"settings.justification_experimental" = "Smart is experimental. Basic makes justified text work like in KOReader. If you encounter issues, use Basic.";
 "settings.justification_tracking" = "Justification tracking";
 "settings.justification_tracking_off" = "Normal";
 "settings.justification_tracking_subtle" = "Subtle";

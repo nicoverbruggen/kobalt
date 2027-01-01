@@ -1575,6 +1575,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
         columnSpacingPercent_ = 0;
     if (columnSpacingPercent_)
         columnSpacing_ = qRound(pixels_ * columnSpacingPercent_ / 100.0);
+    smartJustification_ = saved.value("smart_justification").toBool();
     hangingPunctuation_ = saved.value("hanging_punctuation").toBool(false);
     ruledLines_ = appearance::ruledLines(saved.value("ruled_lines"));
     ruledShade_ = appearance::ruledLinesShade(saved.value("ruled_lines_shade"));
@@ -1602,10 +1603,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     properties->setInt(PROP_FORMAT_SPACE_WIDTH_SCALE_PERCENT, wordSpacing_);
     properties->setInt(PROP_FORMAT_MAX_ADDED_LETTER_SPACING_PERCENT, justificationTracking_);
     properties->setInt(PROP_FLOATING_PUNCTUATION, hangingPunctuation_);
-    properties->setInt(PROP_RENDER_BLOCK_RENDERING_FLAGS,
-                       reduceChapterSpacing_ ? DEF_RENDER_BLOCK_RENDERING_FLAGS
-                                             : DEF_RENDER_BLOCK_RENDERING_FLAGS
-                                       & ~BLOCK_RENDERING_DISCARD_FORCED_BREAK_MARGINS);
+    properties->setInt(PROP_RENDER_BLOCK_RENDERING_FLAGS, blockRenderingFlags());
     // CSS already sizes images against the reading font. The engine's legacy
     // zoom would enlarge them a second time, including inline equations.
     properties->setInt(PROP_IMG_SCALING_ZOOMIN_INLINE_MODE, 0);
@@ -2012,6 +2010,8 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             verticalSpacing != verticalSpacing_ || verticalScope != verticalSpacingScope_;
     const int wordSpacing = settings.value("word_spacing").toInt(wordSpacing_);
     const int tracking = settings.value("justification_tracking").toInt(justificationTracking_);
+    const bool smartJustification =
+            settings.value("smart_justification").toBool(smartJustification_);
     const bool hanging = settings.value("hanging_punctuation").toBool(hangingPunctuation_);
     const auto ruled = settings.contains("ruled_lines")
             ? appearance::ruledLines(settings.value("ruled_lines"))
@@ -2090,12 +2090,13 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             || fallbackFaces != fallbackFaces_ || normalizePageMargins != normalizePageMargins_
             || normalizeWrapperMargins != normalizeWrapperMargins_
             || reduceChapterSpacing != reduceChapterSpacing_ || wordSpacing != wordSpacing_
-            || tracking != justificationTracking_ || hanging != hangingPunctuation_
-            || widowsOrphans != widowsOrphans_ || bionicChanged || axisChanged || opticalChanged
-            || pixels != pixels_ || spacing != spacing_ || paragraphSpacing != paragraphSpacing_
-            || paragraphIndent != paragraphIndent_ || skipOpeningIndent != skipOpeningIndent_
-            || face != face_ || defaultFace != defaultFace_ || margin != margin_
-            || topMargin != topMargin_ || bottomMargin != bottomMargin_ || alignment != alignment_
+            || smartJustification != smartJustification_ || tracking != justificationTracking_
+            || hanging != hangingPunctuation_ || widowsOrphans != widowsOrphans_ || bionicChanged
+            || axisChanged || opticalChanged || pixels != pixels_ || spacing != spacing_
+            || paragraphSpacing != paragraphSpacing_ || paragraphIndent != paragraphIndent_
+            || skipOpeningIndent != skipOpeningIndent_ || face != face_
+            || defaultFace != defaultFace_ || margin != margin_ || topMargin != topMargin_
+            || bottomMargin != bottomMargin_ || alignment != alignment_
             || hyphenation != hyphenation_;
     const bool chapterStartsSpread =
             settings.value("chapter_starts_spread").toBool(chapterStartsSpread_);
@@ -2195,6 +2196,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
                                 verticalSpacingScope_ == "protection");
     wordSpacing_ = wordSpacing;
     justificationTracking_ = tracking;
+    smartJustification_ = smartJustification;
     hangingPunctuation_ = hanging;
     engine_->setHangingPunctuation(hangingPunctuation_);
     widowsOrphans_ = widowsOrphans;
@@ -2205,10 +2207,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
         properties->setInt(PROP_FORMAT_SPACE_WIDTH_SCALE_PERCENT, wordSpacing_);
         properties->setInt(PROP_FORMAT_MAX_ADDED_LETTER_SPACING_PERCENT, justificationTracking_);
         properties->setInt(PROP_FLOATING_PUNCTUATION, hangingPunctuation_);
-        properties->setInt(PROP_RENDER_BLOCK_RENDERING_FLAGS,
-                           reduceChapterSpacing_ ? DEF_RENDER_BLOCK_RENDERING_FLAGS
-                                                 : DEF_RENDER_BLOCK_RENDERING_FLAGS
-                                           & ~BLOCK_RENDERING_DISCARD_FORCED_BREAK_MARGINS);
+        properties->setInt(PROP_RENDER_BLOCK_RENDERING_FLAGS, blockRenderingFlags());
         properties->setBool(PROP_FOOTNOTES, inpageFootnotes_);
         engine_->propsApply(properties);
         engine_->requestRender();
@@ -3127,6 +3126,16 @@ quint64 EngineDocument::layoutSignature() const
     return hash ? hash : 1;
 }
 
+int EngineDocument::blockRenderingFlags() const
+{
+    int flags = DEF_RENDER_BLOCK_RENDERING_FLAGS;
+    if (!reduceChapterSpacing_)
+        flags &= ~BLOCK_RENDERING_DISCARD_FORCED_BREAK_MARGINS;
+    if (smartJustification_)
+        flags |= BLOCK_RENDERING_BALANCE_JUSTIFIED_PROSE;
+    return flags;
+}
+
 // White space after a final line break is placed below its paragraph, which can
 // be the next page. Skip it to find where the text before `position` ends.
 static bool previousShownCharacter(ldomXPointerEx &position)
@@ -3910,6 +3919,7 @@ QJsonObject EngineDocument::settingsState() const
               { "column_spacing", columnSpacing_ },
               { "word_spacing", wordSpacing_ },
               { "justification_tracking", justificationTracking_ },
+              { "smart_justification", smartJustification_ },
               { "hanging_punctuation", hangingPunctuation_ },
               { "ruled_lines", ruledLines_ },
               { "ruled_lines_shade", ruledShade_ },

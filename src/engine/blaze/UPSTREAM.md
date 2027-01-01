@@ -598,6 +598,34 @@ The importer follows `fallback` chains in the manifest until it finds a supporte
 
 **Upstream:** not upstream.
 
+### Paragraph breaks for justified prose
+
+**Summary:** Blaze can move a word to the next line to avoid large gaps several lines later.
+
+Basic is the default and fits one line at a time. In debug mode readers can opt into Smart. It starts with those breaks, including any permitted automatic hyphens. It skips paragraphs that actually fit in one or two lines. Adding the first two line widths together can underestimate the line count when a word cannot be split.
+
+The first pass keeps the original line count. At each boundary it tries the fullest whole-word break and up to two earlier ones. When the computed style permits automatic hyphenation, it can also compare the last two legal splits of the word at that boundary from the same dictionary lookup. If the next word offers no split, it can try splitting the last complete word to make room for text moved down from above. The formatter supplies the language, exceptions, minimum fragments and spacing threshold. Only the leading fragment includes the hyphen width. Only selected splits get drawing flags. Words spanning styles and breaks inside shaping clusters remain subject to the ordinary formatter's restrictions.
+
+Both passes cube the ratio of unused width to the measured natural width of all adjustable spaces on the line. A lone word pays for its unused margin in units of the paragraph's mean space width. It counts separately and contributes no gap statistics. The last line has a ragged edge, so its unused space costs nothing. A loose line would more than double the natural spacing on average. A very loose line would more than triple it. Tracking, hanging punctuation and varying space widths can change the gaps on the rendered page.
+
+Starting at the last line, the first pass retains four low-cost continuations per starting point. Both passes discard partial paths that already exceed either loose-line count of their reference layout. Ties use the source position in the search and its rank. The search compares surviving complete paths in cost order, so a failed check need not force ordinary wrapping. Keeping four can still miss a better combination.
+
+A first-pass change must lower the variance of relative stretch without increasing the largest addition per gap in pixels or relative to natural spacing. With or without hyphenation it cannot increase either loose-line count, single-word lines or consecutive hyphen pairs. The larger reduction in the two loose-line counts limits extra hyphens. Before accepting extra splits, Blaze tries tightening the ordinary layout to resolve loose lines without them.
+
+If loose lines remain, a second pass tries up to two earlier and three later boundaries around each chosen break. It uses the same dictionary points and retains four prefixes per endpoint. Tightening doubles the cost input before cubing it. Each space at least four pixels wide can give up one pixel. The allowance per line is 3/32 of the opening font size, rounded to the nearest pixel and bounded between three and six pixels. The line builder shortens the last eligible spaces.
+
+A tighter layout must reduce at least one loose-line count without increasing the other, the peak stretch, the widest gap addition or the counts of lone words, hyphens and adjacent splits. It cannot introduce a split immediately before the final line, a single-word ending or an ending shorter than 12% of the measure. Total absolute relative adjustment cannot increase, including tightening on the last line. At the same length, variance must improve on the first pass. A paragraph shortened by one line must improve on ordinary wrapping. This allows a shorter layout to replace a set of uniformly loose lines.
+
+Blaze counts jumps between adjacent justified lines with at most 50% extra space on one and over 100% on the other. A line without adjustable gaps interrupts the sequence. A qualifying plan that keeps or reduces the jump count takes priority at either length. Otherwise each extra jump costs one unit, equivalent to doubling every space on one line. The penalized score must still beat the reference. Blaze scores jumps only on completed second-pass paths.
+
+The search uses fixed storage for up to 2048 characters, 256 words and 64 lines. It requires ordinary breakable spaces, a fixed measure apart from indentation and no user-selected space condensing. Unsupported paragraphs take the ordinary path before the first line is emitted. Light and full formatting use the same plan.
+
+Smart enables `BLOCK_RENDERING_BALANCE_JUSTIFIED_PROSE`. The rendering hash includes this flag and `createFormattedText` copies it to each formatter. The [stylesheet parser](crengine/src/lvstsheet.cpp) ignores the preference when evaluating `-cr-only-if: full-featured`. Layout version 57 rebuilds page starts because the mode and revised search can change line counts, even when only the publisher requests justification. Parsed books remain compatible.
+
+**Code:** `processParagraphHorizontal` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp), [paragraph_breaks.inc](extensions/paragraph_breaks.inc) and [paragraph_search.h](extensions/paragraph_search.h).
+
+**Upstream:** not upstream. By inspection, `LVFormatter::processParagraph` selects each line in turn.
+
 ### Thai line breaks without a dictionary
 
 **Summary:** emergency wrapping of Thai text keeps leading vowels and attached marks with their consonant.

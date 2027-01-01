@@ -139,7 +139,8 @@ extern const int gDOMVersionCurrent = DOM_VERSION_CURRENT;
 //         extents for orthogonal spacers and images in mixed-content lines.
 //         These alter word positions, line dimensions and parent auto sizing;
 //         old cached formatted geometry must be discarded.
-#define FORMATTING_VERSION_ID 0x0050
+// 0x0051: Blaze balances justified prose across lines, changing word positions.
+#define FORMATTING_VERSION_ID 0x0051
 
 #ifndef DOC_DATA_COMPRESSION_LEVEL
 /// data compression level (0=no compression, 1=fast compressions, 3=normal compression)
@@ -4370,6 +4371,7 @@ LFormattedText * lxmlDocBase::createFormattedText()
     LFormattedText * p = new LFormattedText();
     p->setImageScalingOptions(&_imgScalingOptions);
     p->setSpaceWidthScalePercent(_spaceWidthScalePercent);
+    p->GetBuffer()->balance_justified_prose = BLOCK_RENDERING(_renderBlockRenderingFlags, BALANCE_JUSTIFIED_PROSE);
     p->setMinSpaceCondensingPercent(_minSpaceCondensingPercent);
     p->setUnusedSpaceThresholdPercent(_unusedSpaceThresholdPercent);
     p->setMaxAddedLetterSpacingPercent(_maxAddedLetterSpacingPercent);

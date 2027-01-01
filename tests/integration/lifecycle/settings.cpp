@@ -1084,22 +1084,28 @@ void ReaderLifecycleTests::settingsPageBindings()
             panel.findChild<QWidget *>("settingsParagraphSpacing"));
     QVERIFY(paragraph);
     panel.stylingPage.setCaptions(
-            { "recommended", 100, -1, 60, 5, true, "solid", "avoid", "center" });
+            { "recommended", 100, -1, 60, 5, false, true, "solid", "avoid", "center" });
     QCOMPARE(paragraph->caption(),
              strings::get("settings.paragraph_adjustments_value")
                      .arg(strings::get("reader.publisher_spacing"), strings::percentage(60))
                      .toUpper());
     QVERIFY(stylingRequests.isEmpty());
+    auto *mode = panel.findChild<QPushButton *>("settingsJustification");
+    QVERIFY(mode && mode->isHidden() && !mode->isEnabled());
+    debug->click();
+    QVERIFY(!mode->isHidden() && mode->isEnabled());
     for (const char *name :
-         { "settingsWordSpacing", "settingsJustificationTracking", "settingsHangingPunctuation",
-           "settingsParagraphSpacing", "settingsWidowsOrphans", "settingsVerticalSpacing" }) {
+         { "settingsWordSpacing", "settingsJustification", "settingsJustificationTracking",
+           "settingsHangingPunctuation", "settingsParagraphSpacing", "settingsWidowsOrphans",
+           "settingsVerticalSpacing" }) {
         auto *button = panel.findChild<QPushButton *>(name);
         QVERIFY(button);
         button->click();
     }
-    const QList<Feature> expectedFeatures{ Feature::WordSpacing,        Feature::Tracking,
-                                           Feature::HangingPunctuation, Feature::ParagraphSpacing,
-                                           Feature::Pagination,         Feature::VerticalSpacing };
+    const QList<Feature> expectedFeatures{ Feature::WordSpacing,      Feature::Justification,
+                                           Feature::Tracking,         Feature::HangingPunctuation,
+                                           Feature::ParagraphSpacing, Feature::Pagination,
+                                           Feature::VerticalSpacing };
     QCOMPARE(stylingRequests, expectedFeatures);
     auto *beautifier = panel.findChild<QPushButton *>("settingsBeautifierSettings");
     QVERIFY(beautifier);

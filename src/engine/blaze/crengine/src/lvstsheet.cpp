@@ -4144,7 +4144,9 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
                             match = BLOCK_RENDERING_D(doc, ALLOW_STYLE_W_H_ABSOLUTE_UNITS) != invert;
                         }
                         else if ( name == cr_only_if_full_featured ) {
-                            match = (doc->getRenderBlockRenderingFlags() == BLOCK_RENDERING_FULL_FEATURED) != invert;
+                            // Blaze: the line breaker is a preference, not a CSS capability.
+                            const auto flags = doc->getRenderBlockRenderingFlags() | BLOCK_RENDERING_BALANCE_JUSTIFIED_PROSE;
+                            match = (flags == BLOCK_RENDERING_FULL_FEATURED) != invert;
                         }
                         else if ( name == cr_only_if_epub_document ) {
                             match = doc->getProps()->getIntDef(DOC_PROP_FILE_FORMAT_ID, doc_format_none) == doc_format_epub;

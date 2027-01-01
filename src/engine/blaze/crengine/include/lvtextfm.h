@@ -335,6 +335,7 @@ typedef struct
 
    // Space width
    lInt32                space_width_scale_percent; /**< scale the normal width of all spaces in all fonts by this percent */
+   bool                  balance_justified_prose;
    lInt32                min_space_condensing_percent; /**< min size of space (relative to scaled size) to allow fitting line by reducing of spaces */
    // For word spacing and justitication
    lInt32                unused_space_threshold_percent; /**< % (of line width) of unused space on a line to trigger hyphenation,

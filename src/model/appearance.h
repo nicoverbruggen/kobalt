@@ -21,7 +21,7 @@ inline constexpr std::array<const char *, 3> fallbackFontKeys{ "serif_font_face"
 
 // The saved settings that decide how the book is laid out and drawn. A
 // retained layout is reused only when all of them match.
-inline constexpr std::array<const char *, 48> keys{ "line_spacing_version",
+inline constexpr std::array<const char *, 49> keys{ "line_spacing_version",
                                                     "font_pixels",
                                                     "line_spacing",
                                                     "paragraph_spacing",
@@ -33,6 +33,7 @@ inline constexpr std::array<const char *, 48> keys{ "line_spacing_version",
                                                     "top_margin_pixels",
                                                     "bottom_margin_pixels",
                                                     "text_alignment",
+                                                    "smart_justification",
                                                     "bold_reading",
                                                     "weight_steps",
                                                     "font_weight",

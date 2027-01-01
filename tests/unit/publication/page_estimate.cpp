@@ -4196,7 +4196,14 @@ int main(int argc, char **argv)
     if (const auto other = qEnvironmentVariable("KOBALT_HANDOFF_BOOK"); !other.isEmpty()) {
         QFile book(other);
         require(book.open(QIODevice::ReadOnly), "Cannot read KOBALT_HANDOFF_BOOK");
-        handoffWalk(book.readAll());
+        if (qEnvironmentVariableIsSet("KOBALT_HANDOFF_JUSTIFY"))
+            handoffWalk(book.readAll(), 0, { 600, 800 },
+                        { { "font_pixels", 28 },
+                          { "line_spacing_version", 1 },
+                          { "text_alignment", "justify" },
+                          { "hyphenation", "off" } });
+        else
+            handoffWalk(book.readAll());
         return 0;
     }
 #endif

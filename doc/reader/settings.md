@@ -82,6 +82,7 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
   - Choices apply when Settings closes and persist across books. They resolve generic font families and books without embedded fonts. Named publisher fonts and embedded fonts keep precedence, and a reading font selected in Text keeps its override for non-code text.
 - Dictionaries: browse, install and remove downloaded dictionaries. This tab is available on Kindle, PocketBook, Android and in the desktop app's Fill window mode.
 - Styling: Words and Letters, Paragraphs, Page Breaks, Book Beautifier and Book Content group the book-formatting choices.
+  - Debug mode adds [Justification mode](typography.md#justification-mode) under Words and Letters. Preview the same passage with Basic or Smart. Justification tracking is always available.
   - Open [Lines below text](typography.md#lines-below-text) under Words and Letters.
 - Sync: account, book matching and sync mode. On Kobo, Kindle and PocketBook, [Automatic sync](sync.md#automatic-and-manual-sync) includes sleep and wake and the Wi-Fi choice for sync while reading.
 - System: Each row has an icon beside its title. Unsupported options remain visible and explain why they are disabled.
@@ -220,7 +221,7 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
   - In Hybrid, the debug header gives the initial page estimate a small share of the percentage. Most of the range follows the work of laying out the whole book.
   - Faster, which never lays out the whole book, is offered only in debug mode. Turning debug mode off changes a Faster choice back to Hybrid, and a saved Faster opens as Hybrid. Saved bookmarks and annotations stay in the open session.
 
-- System > Developer > Debug mode is off by default. Checking it shows the Debug tab after About at once. Closing Settings saves the choice. Debug mode also offers Faster in Rendering engine and the Page turn time, Chapter load time and Book status fields in the header and footer picker.
+- System > Developer > Debug mode is off by default. Checking it shows the Debug tab after About at once. Closing Settings saves the choice. Debug mode also offers Justification mode in Styling, Faster in Rendering engine and the Page turn time, Chapter load time and Book status fields in the header and footer picker.
 
 The Debug tab includes these sections.
 

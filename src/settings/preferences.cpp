@@ -132,6 +132,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
                              "reduce_chapter_spacing",
                              "minimal_annotation_mode",
                              immediatelySaveHighlightKey,
+                             "smart_justification",
                              fineTypographyKey,
                              moreFootnotesKey,
                              "show_header",

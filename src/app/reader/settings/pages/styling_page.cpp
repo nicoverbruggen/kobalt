@@ -2,6 +2,7 @@
 #include "app/reader/settings/settings_check.h"
 #include "app/reader/settings/settings_panel.h"
 #include "app/reader/settings/settings_rows.h"
+#include "settings/features.h"
 #include "settings/typography.h"
 #include "support/percentage_text.h"
 #include "support/strings.h"
@@ -15,6 +16,7 @@ StylingPage::Draft StylingPage::Draft::load(const QJsonObject &state,
                                             const QJsonObject &preferences)
 {
     Draft draft;
+    draft.smartJustification = features::smartJustification(preferences);
     draft.wordSpacing = state.value("word_spacing").toInt(100);
     draft.tracking = state.value("justification_tracking").toInt(0);
     draft.hangingPunctuation = state.value("hanging_punctuation").toBool(false);
@@ -37,6 +39,7 @@ StylingPage::Draft StylingPage::Draft::load(const QJsonObject &state,
 
 void StylingPage::Draft::restoreDefaults()
 {
+    smartJustification = false;
     verticalSpacing = "off";
     verticalSpacingScope = "all";
     paragraphSpacing = -1;
@@ -56,6 +59,7 @@ StylingPage::Values StylingPage::Draft::captions() const
              paragraphSpacing,
              paragraphIndent,
              tracking,
+             smartJustification,
              hangingPunctuation,
              ruledLines,
              widowsOrphans,
@@ -68,6 +72,8 @@ int StylingPage::Draft::choice(Feature feature) const
     case Feature::ParagraphSpacing:
     case Feature::WordSpacing:
         return 0;
+    case Feature::Justification:
+        return smartJustification ? 1 : 0;
     case Feature::Tracking:
         return tracking == 15 ? 2 : tracking == 5 ? 1 : 0;
     case Feature::HangingPunctuation:
@@ -84,6 +90,7 @@ int StylingPage::Draft::choice(Feature feature) const
 
 void StylingPage::Draft::applyText(QJsonObject &settings) const
 {
+    settings["smart_justification"] = smartJustification;
     settings["word_spacing"] = wordSpacing;
     settings["paragraph_spacing"] = paragraphSpacing;
     settings["paragraph_indent"] = paragraphIndent;
@@ -124,6 +131,18 @@ void StylingPage::Draft::applyToBook(QJsonObject &settings, const QJsonObject &s
     settings["vertical_spacing_scope"] = saved.value("vertical_spacing_scope");
 }
 
+void StylingPage::setJustificationAvailable(bool available)
+{
+    if (!available && current.smartJustification) {
+        current.smartJustification = false;
+        refreshSamples(int(Feature::Justification));
+    }
+    if (justificationButton) {
+        justificationButton->setEnabled(available);
+        justificationButton->setVisible(available);
+    }
+}
+
 void StylingPage::chooseNormalization(QJsonObject value)
 {
     current.normalization = std::move(value);
@@ -150,6 +169,12 @@ void StylingPage::openChoice(SettingsPanel &panel, Feature feature, const QStrin
                                            current.skipOpeningIndent = skipOpening;
                                            refreshSamples();
                                        });
+        break;
+    case Feature::Justification:
+        panel.showAdvancedTextChoices(feature, current.choice(feature), [this](int index) {
+            current.smartJustification = index != 0;
+            refreshSamples(int(Feature::Justification));
+        });
         break;
     case Feature::Tracking:
         panel.showAdvancedTextChoices(
@@ -230,6 +255,10 @@ void StylingPage::build(QWidget *content, std::function<void()> openNormalizatio
     wordSpacingButton =
             listAction(content, rows, "settingsWordSpacing", strings::get("settings.word_spacing"),
                        request(Feature::WordSpacing), true);
+    justificationButton = listAction(content, rows, "settingsJustification",
+                                     strings::get("settings.justification"),
+                                     request(Feature::Justification), true);
+    justificationButton->setDescription(strings::get("settings.justification_summary"));
     trackingButton = listAction(content, rows, "settingsJustificationTracking",
                                 strings::get("settings.justification_tracking"),
                                 request(Feature::Tracking), true);
@@ -277,7 +306,8 @@ void StylingPage::build(QWidget *content, std::function<void()> openNormalizatio
          { std::pair{ beautifierButton, ui::ControlIcon::MagicWand },
            std::pair{ wordSpacingButton, ui::ControlIcon::SpreadHorizontal },
            std::pair{ paragraphSpacingButton, ui::ControlIcon::Paragraph },
-           std::pair{ trackingButton, ui::ControlIcon::AlignJustify },
+           std::pair{ justificationButton, ui::ControlIcon::AlignJustify },
+           std::pair{ trackingButton, ui::ControlIcon::TextT },
            std::pair{ hangingPunctuationButton, ui::ControlIcon::HangingPunctuation },
            std::pair{ ruledLinesButton, ui::ControlIcon::RuledLines },
            std::pair{ widowsOrphansButton, ui::ControlIcon::WidowsOrphans },
@@ -309,6 +339,10 @@ void StylingPage::setCaptions(const Values &values)
     beautifierButton->setCaption(
             strings::get(("settings.normalization_" + values.preset).toUtf8().constData())
                     .toUpper());
+    justificationButton->setCaption(strings::get(values.smartJustification
+                                                         ? "settings.justification_smart"
+                                                         : "settings.justification_classic")
+                                            .toUpper());
     wordSpacingButton->setCaption(strings::percentage(values.wordSpacing));
     paragraphSpacingButton->setCaption(strings::get("settings.paragraph_adjustments_value")
                                                .arg(paragraphSpacingLabel(values.paragraphSpacing),

@@ -10,6 +10,30 @@ The engine knows a fixed list of hyphenation pattern names. `src/engine/blaze/da
 
 Preserve the GPLv2 notice in `src/engine/blaze/README.TXT`, the license text in `src/engine/blaze/COPYING`, the image-scaler license, and the copyright headers. Keep self-contained Blaze code in `extensions/`. Edit the inherited files where the parser, formatter or font manager needs to call it. The former `dependencies/crengine-patches.txt` series and its patch files are retained in Git history. Their changes are integrated into this source; builds do not apply a second engine patch stack.
 
+## Justified paragraphs
+
+Basic, the default, uses CREngine to fill one line at a time. When the next word almost fits, the formatter can leave wide gaps between the words already on the line. Smart borrows the idea of comparing sequences of breaks across a paragraph from TeX’s Knuth–Plass algorithm. To limit the work during pagination, Blaze searches near the breaks CREngine would choose. That can miss the best layout.
+
+### What changed after testing
+
+The cheapest layout can fail a spacing check even when the next choice improves the paragraph. Blaze keeps four alternatives per break so it can try another. A six-pixel increase is more conspicuous in a four-pixel space than in a twelve-pixel space, so both search passes measure stretch relative to the natural width of the spaces on each line.
+
+Scoring the paragraph as a whole could hide a single line with much wider gaps. Blaze therefore checks the worst line separately. We also found that requiring the original line count could preserve a short final line even when a few pixels of tightening would let the paragraph fit on one fewer line.
+
+Rejecting every additional jump in spacing between adjacent lines could also leave several lines too loose. In a passage from *The War of the Worlds* set in 32 px Libron across 976 px with hyphenation off, allowing one extra jump and tightening one line by two pixels reduced the number of loose lines from three to one.
+
+In blind comparisons of selected English passages, one reader usually preferred limited tightening. Two other changes lost their separate comparisons against that layout. One penalized short final lines more broadly. The other rewarded breaks after sentence punctuation. Blaze keeps the checks for very short endings and gives punctuation no extra weight.
+
+### How Blaze chooses breaks
+
+1. The first pass reuses measured widths and keeps the original line count. It considers nearby whole words and, when automatic hyphenation is enabled, the formatter’s dictionary breaks. It cubes relative stretch so a few very wide gaps cost more than several small adjustments. A lone word leaves space at the margin and contributes no gaps to the spacing statistics.
+2. If a line still needs more than twice the natural space width on average, Blaze widens the search and also tries one fewer line. Each space at least four pixels wide can give up one pixel. The total allowance per line grows with the font size from three to six pixels.
+3. The second pass must reduce the number of loose or very loose lines and make spacing more consistent. It also checks the widest gaps, hyphens and final line. Blaze prefers layouts that add no abrupt spacing changes between adjacent lines. Only when none qualifies does it consider alternatives with a penalty for each extra jump.
+
+With debug mode enabled, readers can compare **Basic** and **Smart** under [Justification mode](../reader/typography.md#justification-mode). Smart keeps the ordinary breaks when it finds no improvement. Unsupported paragraphs use Basic.
+
+See [paragraph scoring and search limits](../../src/engine/blaze/UPSTREAM.md#paragraph-breaks-for-justified-prose) and [reader controls](../reader/typography.md).
+
 ## Markdown
 
 The built-in Markdown provider accepts UTF-8 files with the `.md` or `.markdown` suffix, in any case. It supplies one named stream. Blaze reads that stream directly through MD4C, using the GitHub dialect. It parses the generated markup in memory and builds the table of contents from headings. The reader uses one document fragment for bookmarks, highlights and shared positions. Text and Layout previews open the same stream in a separate document at the current position. The filename supplies the title.

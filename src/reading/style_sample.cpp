@@ -260,10 +260,10 @@ StyleSample renderSample(const EngineFontInputs &fonts, const StyleSampleRequest
     result.cropRatio = request.cropRatio;
     if (request.values.isEmpty() || request.page.isEmpty())
         return result;
-    auto document =
-            sampleDocument(request.key == "word_spacing" || request.key == "justification_tracking"
-                                   || request.key == "ruled_lines",
-                           request.key == "hanging_punctuation");
+    auto document = sampleDocument(
+            request.key == "word_spacing" || request.key == "justification_tracking"
+                    || request.key == "smart_justification" || request.key == "ruled_lines",
+            request.key == "hanging_punctuation");
     if (document.blocks.isEmpty())
         return result;
     if (request.boldHeading)

@@ -24,6 +24,7 @@ public:
 
     enum class Feature {
         WordSpacing,
+        Justification,
         Tracking,
         HangingPunctuation,
         RuledLines,
@@ -45,7 +46,7 @@ public:
     {
         QString preset;
         int wordSpacing, paragraphSpacing, paragraphIndent, tracking;
-        bool hangingPunctuation;
+        bool smartJustification, hangingPunctuation;
         QString ruledLines, widowsOrphans, verticalSpacing;
     };
 
@@ -56,6 +57,7 @@ public:
         bool skipOpeningIndent = true;
         QJsonObject normalization;
         int tracking = 0;
+        bool smartJustification = false;
         bool hangingPunctuation = false;
         QString ruledLines = "off", ruledShade = "medium", ruledWidth = "column";
         int ruledOffset = 0;
@@ -80,6 +82,7 @@ public:
 
     void restoreDefaults() { current.restoreDefaults(); }
 
+    void setJustificationAvailable(bool available);
     void chooseNormalization(QJsonObject value);
     void openChoice(SettingsPanel &panel, Feature feature, const QString &alignment);
     // Keep the samples for this feature if they already show every choice.
@@ -101,7 +104,7 @@ private:
 
     ui::DescribedOption *hideNonlinearOption = nullptr;
     ui::DescribedOption *inpageFootnotesOption = nullptr;
-    ui::CaptionButton *verticalSpacingButton = nullptr;
+    ui::CaptionButton *verticalSpacingButton = nullptr, *justificationButton = nullptr;
     ui::CaptionButton *wordSpacingButton = nullptr, *trackingButton = nullptr,
                       *hangingPunctuationButton = nullptr, *ruledLinesButton = nullptr,
                       *widowsOrphansButton = nullptr;

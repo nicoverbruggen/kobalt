@@ -89,6 +89,12 @@ LibrarySettings::LibrarySettings(LibraryView &library, ReaderHostServices servic
     if (options.showKobaltLibrarySupported)
         panel->systemPage.setShowKobaltLibrary(host.integrations.showKobaltLibrary());
     bind(options);
+    // The justification sample uses a fixed passage and needs no open book.
+    panel->stylingRequested = [this, inputs](StylingPage::Feature feature) {
+        if (feature == StylingPage::Feature::Justification)
+            stylingSamples.showJustification(*panel, inputs, draft.darkOption.checked());
+    };
+    panel->stylingHidden = [this] { stylingSamples.cancel(); };
     original = draft.preferencesForSave(*panel, preferences, host.display, {});
 }
 
@@ -129,6 +135,8 @@ void LibrarySettings::previewTheme()
     previewIconColor();
     setProperty(ui::softerDividersProperty, draft.softerDividersOption.checked());
     applyLibraryPalette(this, dark);
+    stylingSamples.cancel();
+    panel->invalidateStylingSamples();
 }
 
 void LibrarySettings::fit()

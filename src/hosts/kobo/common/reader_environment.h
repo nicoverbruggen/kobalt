@@ -67,6 +67,7 @@ struct ReaderEnvironment
                                      QStringLiteral(KOBALT_VERSION),
                                      QString::fromLatin1(kobaltCommit) };
     Validation validation = Validation::CheckingAssets;
+    bool verifiedOpeningPendingFonts = false;
     QJsonObject sampleSettings;
     std::shared_ptr<AssetBundle> validationAssets;
     // The coordinator shows or closes the validation window.
@@ -292,11 +293,13 @@ struct ReaderEnvironment
     void invalidateAssets()
     {
         ++assetGeneration;
+        preparedPlaceholders.clear();
         requestedStorage = 0;
         preparingOpeningFonts = false;
         cancelOpeningFontWait();
         finishHomeFontWait(false);
 #ifdef KOBALT_PACKAGE_READER
+        verifiedOpeningPendingFonts = false;
         validationAssets.reset();
 #endif
         assets.invalidate();
@@ -334,6 +337,13 @@ struct ReaderEnvironment
         return true;
     }
 
+    bool canPrepareSpeculatively() const
+    {
+        return !preparingOpeningFonts && !startupPreparationCancelled;
+    }
+
+    void cancelStartupPreparation() { startupPreparationCancelled = true; }
+
     void verifyAssets(QObject *context, const char *reason, std::function<void(bool)> finished = {},
                       std::function<quint64()> storageGeneration = {})
     {
@@ -347,12 +357,14 @@ struct ReaderEnvironment
                     && (!storageGeneration || storageGeneration() == permit);
         };
         const QPointer<QObject> guard(context);
+        const bool boot = !systemFontsReady && qstrcmp(reason, "boot") == 0;
         qt::invoke(
                 engineWorker(),
-                [this, guard, generation, reason, finished, current, storageGeneration, permit] {
+                [this, guard, generation, reason, finished, current, storageGeneration, permit,
+                 boot] {
                     // Holding this lock never waits for a GUI callback. The queued
                     // result runs separately, after the last asset file is closed.
-                    std::lock_guard<std::mutex> reading(stockStorageWork());
+                    std::unique_lock<std::mutex> reading(stockStorageWork());
                     if (generation != assetGeneration.load())
                         return;
                     DiagnosticOperation operation("asset-verification");
@@ -360,6 +372,8 @@ struct ReaderEnvironment
                     const bool validated = current() && installation.validated(activationToken);
                     if (!validated && current())
                         announceInstallation(generation);
+#else
+                    const bool validated = true;
 #endif
                     const bool valid = current() && assets.verify(current);
                     auto fonts = valid ? ui::readOpeningFonts(assets, current) : ui::OpeningFonts{};
@@ -376,10 +390,37 @@ struct ReaderEnvironment
                             preferences.value(appearance::systemGrayscaleKey).toBool();
                     const bool confirmed =
                             preferences.value(appearance::systemGrayscaleConfirmedKey).toBool();
+                    const bool warm = boot && validated && valid && fonts && current();
+                    QStringList placeholders, firmware;
+                    if (warm) {
+#ifdef KOBALT_PACKAGE_READER
+                        // A verified, previously accepted installation can take an
+                        // opening now. Keep the existing asynchronous font wait
+                        // instead of sending that tap to Nickel during the scan.
+                        qt::invoke(
+                                qApp,
+                                [this, guard, current] {
+                                    if (guard && current()
+                                        && validation == Validation::CheckingAssets)
+                                        verifiedOpeningPendingFonts = true;
+                                },
+                                Qt::QueuedConnection);
+#endif
+                        DiagnosticOperation timing("prepare-placeholder-files");
+                        placeholders = placeholderFontFiles(assets, bootCopies, current);
+                    }
+                    // Firmware fonts and temporary copies are outside USB storage.
+                    reading.unlock();
+                    const bool scan = warm && current();
+                    if (scan) {
+                        DiagnosticOperation timing("prepare-system-fonts");
+                        firmware = systemFontFiles(QStringLiteral(KOBALT_SYSTEM_FONT_DIRECTORY),
+                                                   bootCopies);
+                    }
                     qt::invoke(
                             qApp,
                             [this, guard, generation, reason, valid, fonts, finished, grayscale,
-                             confirmed,
+                             confirmed, scan, placeholders, firmware,
 #ifdef KOBALT_PACKAGE_READER
                              validated, preferences,
 #endif
@@ -403,6 +444,7 @@ struct ReaderEnvironment
                                     return;
                                 }
 #ifdef KOBALT_PACKAGE_READER
+                                verifiedOpeningPendingFonts = false;
                                 if (validation == Validation::CheckingAssets) {
                                     validation =
                                             validated ? Validation::Ready : Validation::Pending;
@@ -419,6 +461,13 @@ struct ReaderEnvironment
                                 if (guard && setSystemGrayscale) {
                                     grayscaleConfirmed = confirmed;
                                     setSystemGrayscale(grayscale);
+                                }
+                                // Never replace a directory already used by an early opening.
+                                if (guard && scan && !systemFontsReady) {
+                                    systemFonts = firmware;
+                                    systemFontsReady = true;
+                                    preparedPlaceholders = placeholders;
+                                    systemFontDirectory = bootCopies.directory();
                                 }
                                 ui::setPreparedOpeningFonts(assets, fonts);
                                 preparingOpeningFonts = false;
@@ -608,6 +657,9 @@ struct ReaderEnvironment
     bool profileMigrationFinished = false;
 #endif
 
+    // Separate writers for a boot scan and a concurrent foreground opening.
+    // Keep both directories alive while the engine or Qt can map their files.
+    FontCopies bootCopies;
     FontCopies fontCopies;
     storage::Paths paths{ QString::fromLatin1(profileDir),
 #ifdef KOBALT_READER_HARDWARE
@@ -626,16 +678,19 @@ struct ReaderEnvironment
         if (!systemFontsReady) {
             systemFonts = systemFontFiles(QStringLiteral(KOBALT_SYSTEM_FONT_DIRECTORY), fontCopies);
             systemFontsReady = true;
+            systemFontDirectory = fontCopies.directory();
         }
         inputs.sources.systemFiles = systemFonts;
-        inputs.contentAddressedFontDirectory = fontCopies.directory();
+        inputs.contentAddressedFontDirectory = systemFontDirectory;
         return inputs;
     }
 
     QString placeholderFamily()
     {
         if (placeholder.isEmpty())
-            placeholder = placeholderFontFamily(assets, fontCopies);
+            placeholder = preparedPlaceholders.isEmpty()
+                    ? placeholderFontFamily(assets, fontCopies)
+                    : registerPlaceholderFonts(preparedPlaceholders);
         return placeholder;
     }
 
@@ -714,6 +769,7 @@ private:
     quint64 requestedStorage = 0;
     std::atomic<quint64> assetGeneration{ 0 };
     bool preparingOpeningFonts = false;
+    bool startupPreparationCancelled = false;
     std::function<void()> openingFontsReady;
     std::function<void(bool)> homeFontsReady;
 
@@ -729,6 +785,8 @@ private:
     QString lastRecordedRelease;
     storage::RecordWriter lastBoot;
     QString placeholder;
+    QStringList preparedPlaceholders;
+    QString systemFontDirectory;
     QStringList systemFonts;
     bool systemFontsReady = false;
 };

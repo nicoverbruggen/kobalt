@@ -415,13 +415,11 @@ public:
                     [this](bool valid) {
                         if (kobalt::NativeLifecycle::stockStorageBlocked())
                             return;
-                        attempt(false);
-                        // The preload at ready skips while the assets are unchecked,
-                        // which on a device often outlasts Nickel's startup.
-                        if (valid && controller) {
-                            controller->prepareReaderControls();
-                            controller->preloadLastBook();
-                        }
+                        // A new controller starts preparation inside attempt().
+                        if (!controller)
+                            attempt(false);
+                        else if (valid)
+                            controller->prepareStartupReader();
                     },
                     kobalt::NativeLifecycle::stockStorageGeneration);
         }
@@ -583,10 +581,8 @@ public:
         kobalt::diagnostic(
                 "ready", { { "startup_ms", double(elapsed.elapsed()) }, { "opener", fromOpener } });
         candidate->finishStartup();
-        // Nickel has finished its startup. Get the book shown last ready, so
-        // tapping it opens at once.
-        candidate->prepareReaderControls();
-        candidate->preloadLastBook();
+        // Prepare hidden controls first, then preload if Nickel is idle.
+        candidate->prepareStartupReader();
         nh_log("reader: native controller ready");
     }
 
@@ -616,9 +612,16 @@ private:
 
 int initialize()
 {
+    const bool detailed = kobalt::diagnosticsRequested(QString::fromLatin1(configDir));
+    QElapsedTimer migration;
+    if (detailed)
+        migration.start();
     // Remove old files while Nickel is initializing. The coordinator requests
     // their library reconciliation once native startup has completed.
-    if (!kobalt::storage::migratePreviews(QString::fromLatin1(configDir) + "/cache/previews", true))
+    const bool migrated = kobalt::storage::migratePreviews(
+            QString::fromLatin1(configDir) + "/cache/previews", true);
+    const double migrationMs = detailed ? migration.nsecsElapsed() / 1e6 : 0;
+    if (!migrated)
         nh_log("reader: preview cache migration incomplete");
 #ifdef KOBALT_READER_HARDWARE
     kobalt::installCrashReports(QString::fromLatin1(configDir) + "/crash-reporting",
@@ -630,8 +633,10 @@ int initialize()
                                          QString::fromLatin1(configDir) + "/crash-reporting");
 #endif
     kobalt::setDiagnosticSystem(kobalt::nickel::diagnosticSystem());
-    kobalt::initializeDiagnostics(QString::fromLatin1(configDir) + "/diagnostics",
-                                  kobalt::diagnosticsRequested(QString::fromLatin1(configDir)));
+    kobalt::initializeDiagnostics(QString::fromLatin1(configDir) + "/diagnostics", detailed);
+    if (detailed)
+        kobalt::diagnostic("preview-migration",
+                           { { "elapsed_ms", migrationMs }, { "ok", migrated } }, false);
     kobalt::setDiagnosticsMarker(QString::fromLatin1(configDir));
     kobalt::nickel::checkOnboardRecoveryFiles(QStringLiteral("/mnt/onboard"));
     kobalt::initializeStandbyDiagnostics();

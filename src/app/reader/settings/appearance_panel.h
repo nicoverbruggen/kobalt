@@ -42,6 +42,7 @@ class AppearancePanel
 {
 public:
     AppearancePanel(const AppearanceLayout &layout, const AppearancePanelInputs &inputs);
+    void installHeaderFooter(QWidget *custom, QVBoxLayout *customRows, bool phone);
     void installPresets(AppearanceSheet &sheet);
     void showPhonePreset(bool phone);
     TextPresetSection &presetSection() const;

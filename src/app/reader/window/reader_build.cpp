@@ -1046,6 +1046,7 @@ static bool prepareNextPanel(PreparedControls &c, const KeyboardFactory &keyboar
     auto *parent = c.root();
     parent->setFont(ui::interfaceFont());
     if (!c.toolbar.panel) {
+        DiagnosticOperation timing("prepare-toolbar");
         prepareToolbar(c);
         return false;
     }
@@ -1058,12 +1059,16 @@ static bool prepareNextPanel(PreparedControls &c, const KeyboardFactory &keyboar
         return false;
     }
     if (!c.menu) {
+        DiagnosticOperation timing("prepare-appearance");
         c.menu = new AppearanceSheet(parent);
+        c.appearance = makeAppearance(c.menu, c.menu->controls(), c.appearanceInputs);
+        return false;
+    }
+    if (!c.headerFooter) {
+        DiagnosticOperation timing("prepare-header-footer");
         c.headerFooter = new HeaderFooterView(parent);
-        auto layout = c.menu->controls();
-        layout.headerFooter = c.headerFooter->body();
-        layout.headerFooterRows = c.headerFooter->rows();
-        c.appearance = makeAppearance(c.menu, layout, c.appearanceInputs);
+        c.appearance->installHeaderFooter(c.headerFooter->body(), c.headerFooter->rows(),
+                                          c.appearanceInputs.phone);
         return false;
     }
     if (!c.dictionary) {
@@ -1100,6 +1105,7 @@ static bool prepareNextPanel(PreparedControls &c, const KeyboardFactory &keyboar
         return false;
     }
     if (!c.settings) {
+        DiagnosticOperation timing("prepare-settings");
         SettingsPanelInputs inputs;
         inputs.downloadableDictionaries = downloadableDictionaries;
         inputs.animationSupport = c.animations;
@@ -1107,7 +1113,13 @@ static bool prepareNextPanel(PreparedControls &c, const KeyboardFactory &keyboar
         inputs.readingTimeoutSupported = c.readingTimeoutSupported;
         inputs.systemGrayscale = c.systemGrayscale;
         c.settings = new SettingsPanel(parent, inputs);
+        // The animation hook can change before the next turn. Its option
+        // must exist whenever there is a settings panel to update.
         c.settings->ensurePage(SettingsPage::Display);
+        return false;
+    }
+    {
+        DiagnosticOperation timing("prepare-zen");
         c.settings->ensurePage(SettingsPage::Zen);
     }
     if (c.staged && !c.staged->stagedNavigation)
@@ -1210,8 +1222,9 @@ bool prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
         if (c.settings)
             c.settings->displayPage.setAnimationSupport(animations);
     }
-    if (c.toolbar.panel && c.menu && c.scrubber && c.pins && c.dictionary && c.link && c.search
-        && c.image && c.stats && c.choices && c.marks && c.selection && c.settings) {
+    if (c.toolbar.panel && c.menu && c.headerFooter && c.scrubber && c.pins && c.dictionary
+        && c.link && c.search && c.image && c.stats && c.choices && c.marks && c.selection
+        && c.settings && c.settings->pageIsBuilt(SettingsPage::Zen)) {
         if (preparedPage && c.staged && themePreferences) {
             DiagnosticOperation timing("reader-controls-prepare");
             c.theme(display, hardware.brand, *themePreferences);
@@ -1239,8 +1252,11 @@ bool prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
     }
     // Polish every new widget, including the light panel and swipe notice,
     // before the Kobo caller restores Nickel's Large Print scale.
-    for (auto *child : c.root()->findChildren<QWidget *>())
-        child->ensurePolished();
+    {
+        DiagnosticOperation timing("prepare-polish");
+        for (auto *child : c.root()->findChildren<QWidget *>())
+            child->ensurePolished();
+    }
     if (c.staged) {
         if (themePreferences)
             ui::prepareReaderText();
@@ -1249,8 +1265,10 @@ bool prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
             if (!existing.contains(panel))
                 c.stagedPanels.append(panel);
     }
-    if (themePreferences)
+    if (themePreferences) {
+        DiagnosticOperation timing("prepare-theme");
         c.theme(display, hardware.brand, *themePreferences);
+    }
     return complete;
 }
 

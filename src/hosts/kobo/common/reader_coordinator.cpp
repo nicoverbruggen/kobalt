@@ -24,6 +24,7 @@
 #include "reading/reader_session.h"
 #include "engine/engine_activity.h"
 #include "native_lifecycle.h"
+#include "standby_input.h"
 #include "native_authorization.h"
 #include "native_publication.h"
 #include "native_progress.h"
@@ -1124,8 +1125,32 @@ std::unique_ptr<ReaderSession> ReaderCoordinator::takePreparedSession()
     return std::make_unique<ReaderSession>(environment_.fonts(), environment_.placeholderFamily());
 }
 
-void ReaderCoordinator::prepareReaderControls()
+void ReaderCoordinator::measureEventDelay(const char *phase)
 {
+    if (!diagnosticsActive())
+        return;
+    QElapsedTimer timer;
+    timer.start();
+    qt::invoke(
+            this,
+            [timer, phase] {
+                diagnostic("ui-queue-delay",
+                           { { "phase", QString::fromLatin1(phase) },
+                             { "elapsed_ms", timer.nsecsElapsed() / 1e6 } },
+                           false);
+            },
+            Qt::QueuedConnection);
+}
+
+void ReaderCoordinator::prepareStartupReader()
+{
+    prepareReaderControls(true);
+}
+
+void ReaderCoordinator::prepareReaderControls(bool preloadBook)
+{
+    DiagnosticOperation requestTiming("request-reader-controls");
+    measureEventDelay("controls");
 #ifdef KOBALT_PACKAGE_READER
     // Asset verification can finish before or after Nickel starts.
     validateInstallation();
@@ -1135,8 +1160,18 @@ void ReaderCoordinator::prepareReaderControls()
         return;
     }
     finishStartup();
+    // Returning after an update is an explicit opening. Keep it independent
+    // of the availability of the hidden page and speculative work.
+    if (preloadBook && awaitingReturn && !returnTicket.isEmpty()) {
+        prepareControlPart(nullptr);
+        preloadLastBook();
+        return;
+    }
 #endif
-    prepareControlPart(nullptr);
+    // The verified asset flag can become visible before the boot worker
+    // publishes its fonts. Its completion will resume startup preparation.
+    if (!preloadBook || environment_.canPrepareSpeculatively())
+        prepareControlPart(nullptr, preloadBook);
 }
 
 void ReaderCoordinator::prepareInterface(QJsonObject &preferences)
@@ -1147,13 +1182,14 @@ void ReaderCoordinator::prepareInterface(QJsonObject &preferences)
     ui::setInterfaceTextSize(appearance::interfaceTextSize(preferences));
 }
 
-void ReaderCoordinator::prepareControlPart(const QJsonObject *snapshot)
+void ReaderCoordinator::prepareControlPart(const QJsonObject *snapshot, bool preloadBook)
 {
     if (library || updating || busy || run.reader || lifecycle->blocked() || lifecycle->draining
         || NativeLifecycle::suspended() || !environment_.assetsAvailable() || !loadInterfaceFonts())
         return;
     NativeFontScaleScope building;
     // Read once per preparation. Nickel's text scale can change between parts.
+    DiagnosticOperation part("prepare-control-part");
     const auto request = ++controlRequest;
     const auto saved = snapshot
             ? *snapshot
@@ -1162,21 +1198,32 @@ void ReaderCoordinator::prepareControlPart(const QJsonObject *snapshot)
     prepareInterface(preferences);
     auto services = readerHostServices();
     services.display.setSystemGrayscale = environment_.setSystemGrayscale;
-    if (!preparedSession && !run.session && !preload.session) {
+    const bool prepareFonts = !preparedSession && !run.session && !preload.session;
+    if (prepareFonts) {
         preparedSession = takePreparedSession();
         preparedSession->prepareFonts();
     }
     if (!preparedPage)
         preparedPage = std::make_unique<NickelPage>();
     // One part per pass of the event loop, so Nickel can handle input in between.
-    if (!reader::prepareControls(preparedControls, services.display, services.hardware,
-                                 services.integrations, nativeOrientationSensor() != nullptr,
-                                 &preferences, preparedPage->prepare(), true))
-        kobalt::qt::later(0, this, [this, request, saved] {
+    if (prepareFonts
+        || !reader::prepareControls(preparedControls, services.display, services.hardware,
+                                    services.integrations, nativeOrientationSensor() != nullptr,
+                                    &preferences, preparedPage->prepare(), true)) {
+        kobalt::qt::later(0, this, [this, request, saved, preloadBook] {
             // Without a session, Nickel opened a book itself and needs the memory.
             if (request == controlRequest && (preparedSession || run.session || preload.session))
-                prepareControlPart(&saved);
+                prepareControlPart(&saved, preloadBook);
         });
+    } else if (preloadBook) {
+        // Yield to queued openings. Give a short startup scan one chance to
+        // finish, then abandon speculation if Nickel is still busy.
+        const int delay = NativeLifecycle::importIdle() ? 0 : 500;
+        qt::later(delay, this, [this, request, epoch = preloadRequest] {
+            if (request == controlRequest && epoch == preloadRequest)
+                preloadLastBook();
+        });
+    }
 }
 
 bool ReaderCoordinator::canPreload() const
@@ -1186,15 +1233,31 @@ bool ReaderCoordinator::canPreload() const
             && !NativeLifecycle::suspended();
 }
 
+bool ReaderCoordinator::preloadOpportunity() const
+{
+    if (!canPreload() || !idle() || !environment_.assetsAvailable())
+        return false;
+#ifdef KOBALT_PACKAGE_READER
+    if (awaitingReturn && !returnTicket.isEmpty())
+        return true;
+#endif
+    QString reason;
+    if (!standbyTouchQuiet())
+        reason = QStringLiteral("touch");
+    else if (bindings_.automaticBookOpening && !bindings_.automaticBookOpening())
+        reason = QStringLiteral("nickel");
+    else if (!NativeLifecycle::importIdle())
+        reason = QStringLiteral("import");
+    else
+        return true;
+    diagnostic("book-preload-skipped", { { "reason", reason } }, false);
+    return false;
+}
+
 void ReaderCoordinator::preloadLastBook()
 {
-#ifdef KOBALT_PACKAGE_READER
-    if (environment_.validation != Validation::Ready) {
-        validateInstallation();
-        return;
-    }
-#endif
-    if (!canPreload() || !environment_.assetsAvailable())
+    DiagnosticOperation requestTiming("request-book-preload");
+    if (!preloadOpportunity())
         return;
     if (!lastBook)
         lastBook = std::make_unique<storage::RecordWriter>();
@@ -1204,6 +1267,7 @@ void ReaderCoordinator::preloadLastBook()
     // writer thread. The archive check reads the book's ZIP directory.
     const bool queued = lastBook->tryPost([guard, paths, requestId = ++preloadRequest,
                                            recordPath = lastBookPath()] {
+        DiagnosticOperation lookup("preload-lookup");
         const auto record = storage::readJson(recordPath);
         const auto identity = record.value("book").toString();
         const auto path = record.value("path").toString();
@@ -1248,7 +1312,8 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
                                      QJsonObject saved, const QJsonObject &stored,
                                      const native::PublicationEndpoint &source)
 {
-    if (!canPreload())
+    DiagnosticOperation dispatch("preload-dispatch");
+    if (!preloadOpportunity())
         return;
     if (saved.value("book").toString() != identity)
         saved = {};
@@ -1330,6 +1395,7 @@ void ReaderCoordinator::cancelPreload()
     ++preloadRequest;
     if (!preload.session)
         return;
+    DiagnosticOperation cancelling("cancel-preload");
     if (preload.lease)
         preload.lease->cancel();
     preload.session.reset();
@@ -1445,6 +1511,8 @@ void ReaderCoordinator::openingInNickel()
 
 void ReaderCoordinator::releaseIdleBook()
 {
+    // A late boot font callback must not recreate the session we release here.
+    environment_.cancelStartupPreparation();
     ++controlRequest;
     preparedSession.reset();
     cancelPreload();

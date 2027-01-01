@@ -1072,6 +1072,8 @@ bool prepareProfile(const Paths &paths, ProfileRecovery *recovery)
         recovered.skipped.append(file);
         diagnostic("profile-import-skipped", { { "file", file } }, DiagnosticSeverity::Warning);
     };
+    // Beta 3 and earlier stored reading positions and bookmarks as JSON.
+    // Beta 4 switched to SQLite. Keep this import for profiles that skipped that upgrade.
     const QRegularExpression bookName("^" + QRegularExpression::escape(paths.bookPrefix)
                                       + "[0-9a-f]{64}\\.json$");
     for (const auto &file : directory.entryInfoList({ "*.json" }, QDir::Files | QDir::NoSymLinks)) {

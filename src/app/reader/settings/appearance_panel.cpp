@@ -38,6 +38,13 @@ using ui::ControlIcon;
 using ui::FontButton;
 
 namespace {
+int segmentRowHeight()
+{
+    // QSS heights exclude padding, as for the font button.
+    return metrics::control::segmentHeight + 2 * int(metrics::control::segmentVerticalPadding)
+            + 2 * int(metrics::control::border);
+}
+
 class ChoiceLabels : public QObject
 {
 public:
@@ -180,9 +187,7 @@ AppearancePanel::AppearancePanel(const AppearanceLayout &layout,
         button->setCheckable(true);
         hyphenButtons.append(button);
     }
-    // QSS heights exclude padding, as for the font button.
-    const int rowHeight = metrics::control::segmentHeight
-            + 2 * int(metrics::control::segmentVerticalPadding) + 2 * int(metrics::control::border);
+    const int rowHeight = segmentRowHeight();
     if (!inputs.systemRotation) {
         kobalt::ui::SegmentedRow rotation(pageLayout, pageRows, "rotation",
                                           strings::get("reader.rotation"));
@@ -276,17 +281,19 @@ AppearancePanel::AppearancePanel(const AppearanceLayout &layout,
 
     // The rest lives in the Header and footer sheet, which supplies these
     // rows: the presets, the slots, the progress bar, then independent text sizes.
-    if (!layout.headerFooter)
-        return;
-    auto *custom = layout.headerFooter;
-    auto *customRows = layout.headerFooterRows;
+    if (layout.headerFooter)
+        installHeaderFooter(layout.headerFooter, layout.headerFooterRows, inputs.phone);
+}
+
+void AppearancePanel::installHeaderFooter(QWidget *custom, QVBoxLayout *customRows, bool phone)
+{
     auto *cards = new QHBoxLayout;
     cards->setContentsMargins(0, 0, 0, 0);
     cards->setSpacing(0);
     for (const auto preset : headerfooter::presets) {
         auto *card = new PresetCard(preset, custom);
         card->setDivider(preset != headerfooter::Preset::Custom);
-        card->setVisible(preset != headerfooter::Preset::Phone || inputs.phone);
+        card->setVisible(preset != headerfooter::Preset::Phone || phone);
         cards->addWidget(card, 1);
         presetCards.append(card);
     }
@@ -341,7 +348,7 @@ AppearancePanel::AppearancePanel(const AppearanceLayout &layout,
     ticks->setIconSize(QSize(metrics::control::chapterIconSize + ui::px(6),
                              metrics::control::chapterIconSize + ui::px(6)));
     ticks->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-    ticks->setFixedWidth(rowHeight + ui::px(16));
+    ticks->setFixedWidth(segmentRowHeight() + ui::px(16));
     barRow.append(ticks);
     customRows->addSpacing(metrics::spacing::section);
     auto *divider = new ui::Panel(custom);

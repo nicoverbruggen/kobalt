@@ -63,7 +63,8 @@ private:
 
 // Keep this owner alive as long as Qt can retain registered font faces. Asset
 // invalidation releases verification state, not these independent copies.
-// Creation and writes belong on the GUI thread.
+// Give each instance a single writer. The boot worker prepares its own
+// copies. Register fonts with Qt on the GUI thread.
 class FontCopies
 {
 public:

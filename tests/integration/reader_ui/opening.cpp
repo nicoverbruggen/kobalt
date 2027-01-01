@@ -87,11 +87,19 @@ void ReaderUiTests::partlyPreparedReaderSeesAnimationChange()
         return reader::prepareControls(controls, display, hardware, integrations, false,
                                        &preferences, &host, onePart);
     };
+    // Interrupt between the appearance and header/footer sheets, then
+    // change animation support between the Display and Zen sections.
+    while (!host.findChild<QWidget *>("appearanceFont"))
+        QVERIFY(!prepare(true));
+    QVERIFY(!host.findChild<QWidget *>("headerFooterHint"));
     QVERIFY(!prepare(true));
-    QVERIFY(!prepare(true));
-    QVERIFY(!host.findChild<QWidget *>("settingsPageAnimations"));
+    QVERIFY(host.findChild<QWidget *>("headerFooterHint"));
+    while (!host.findChild<QWidget *>("settingsPanel"))
+        QVERIFY(!prepare(true));
+    QVERIFY(host.findChild<QWidget *>("settingsPageAnimations"));
     support = PageAnimationSupport::Supported;
     QVERIFY(prepare(false));
+    QVERIFY(host.findChild<QWidget *>("bottomNavigation"));
     auto *option = dynamic_cast<ui::DescribedOption *>(
             host.findChild<QWidget *>("settingsPageAnimations"));
     QVERIFY(option && option->isEnabled());

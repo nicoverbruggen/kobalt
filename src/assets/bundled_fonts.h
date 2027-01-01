@@ -1,6 +1,7 @@
 #pragma once
 #include <QStringList>
 #include <array>
+#include <functional>
 #include "font_catalog.h"
 
 namespace kobalt {
@@ -68,6 +69,10 @@ class FontCopies;
 QStringList bundledFontFiles(const AssetBundle &assets);
 EngineFontInputs engineFontInputs(const AssetBundle &assets, QString systemDirectory,
                                   QString sideloadDirectory);
+// File preparation may run on a worker before Qt registers the faces.
+QStringList placeholderFontFiles(const AssetBundle &assets, FontCopies &copies,
+                                 const std::function<bool()> &current = {});
 // Call on the GUI thread. Keep copies alive for Qt's font registrations.
+QString registerPlaceholderFonts(const QStringList &files);
 QString placeholderFontFamily(const AssetBundle &assets, FontCopies &copies);
 } // namespace kobalt

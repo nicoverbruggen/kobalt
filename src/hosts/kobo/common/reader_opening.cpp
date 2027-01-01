@@ -99,14 +99,14 @@ bool ReaderCoordinator::begin(const RetainOpening &retainOpening, LibraryOpening
     if (updating)
         return true;
 #ifdef KOBALT_PACKAGE_READER
-    // The asset check runs after every start and can take a while. Until it
-    // ends on an installation that was validated before, Nickel opens the book.
-    // A new installation is Pending before that check starts.
-    if (environment_.validation == Validation::CheckingAssets
-        || environment_.validation == Validation::Failed)
-        return false;
-    if (environment_.validation != Validation::Ready)
-        return true;
+    // A verified, previously accepted release can retain the tap while
+    // its font files are prepared. Other startup consumers still wait.
+    if (environment_.validation == Validation::CheckingAssets) {
+        if (!environment_.verifiedOpeningPendingFonts)
+            return false;
+    } else if (environment_.validation != Validation::Ready) {
+        return environment_.validation != Validation::Failed;
+    }
 #endif
     if (!available() || !environment_.interface() || !environment_.assetsAvailable())
         return false;
@@ -261,6 +261,7 @@ void ReaderCoordinator::showLoading(QJsonObject preferences)
 
 void ReaderCoordinator::startLoading(QJsonObject preferences)
 {
+    measureEventDelay("start-loading");
     run.openingStep("start-loading");
     QString nextIdentity, nextPath;
     const auto route = readerBookCandidateRoute(run.opening->volume(), &nextIdentity, &nextPath);
@@ -396,7 +397,10 @@ void ReaderCoordinator::prepareOpening(kobalt::ReaderBookRoute candidate, QJsonO
             return;
         }
         kobalt::storage::ProfileRecovery recovery;
-        profilePrepared = storage::prepareProfile(environment_.paths, &recovery);
+        {
+            DiagnosticOperation preparation("prepare-profile");
+            profilePrepared = storage::prepareProfile(environment_.paths, &recovery);
+        }
         if (!profilePrepared) {
             using Problem = storage::ProfileRecovery::Problem;
             const auto fallback = recovery.problem == Problem::Backup ? OpeningFallback::Backup

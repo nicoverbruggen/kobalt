@@ -284,6 +284,40 @@ private slots:
         QCOMPARE(changes.size(), 2);
     }
 
+    void bootFontsSurviveEarlyOpeningAndRemount()
+    {
+        kobalt::nickel::ReaderEnvironment environment(QStringLiteral(KOBALT_TEST_ASSET_ROOT));
+        QList<bool> verified;
+        const auto finish = [&](bool valid) { verified.append(valid); };
+        environment.verifyAssets(this, "boot", finish);
+        QSemaphore prepared;
+        kobalt::qt::invoke(
+                kobalt::engineWorker(), [&] { prepared.release(); }, Qt::QueuedConnection);
+        prepared.acquire();
+        QVERIFY(!environment.canPrepareSpeculatively());
+        // A foreground request before queued delivery owns the directory.
+        const auto directory = environment.fonts().contentAddressedFontDirectory;
+        QVERIFY(!directory.isEmpty());
+        QTRY_COMPARE(verified, QList<bool>{ true });
+        QVERIFY(environment.canPrepareSpeculatively());
+        QCOMPARE(environment.fonts().contentAddressedFontDirectory, directory);
+        environment.verifyAssets(this, "usb", finish);
+        QTRY_COMPARE(verified, QList<bool>({ true, true }));
+        QCOMPARE(environment.fonts().contentAddressedFontDirectory, directory);
+    }
+
+    void bootFontsDoNotRestartCancelledPreparation()
+    {
+        kobalt::nickel::ReaderEnvironment environment(QStringLiteral(KOBALT_TEST_ASSET_ROOT));
+        bool verified = false;
+        environment.verifyAssets(this, "boot", [&](bool valid) { verified = valid; });
+        // Nickel takes the book before the worker's queued completion runs.
+        environment.cancelStartupPreparation();
+        QTRY_VERIFY(verified);
+        QVERIFY(!environment.canPrepareSpeculatively());
+        QVERIFY(!environment.fonts().contentAddressedFontDirectory.isEmpty());
+    }
+
     void openingFontsDeliverOnlyToCurrentRequest()
     {
         QTemporaryDir root;
@@ -293,7 +327,7 @@ private slots:
                          .isEmpty());
         kobalt::nickel::ReaderEnvironment environment(root.path());
         QStringList called;
-        environment.verifyAssets(this, "startup", [&](bool) { called.append("stale startup"); });
+        environment.verifyAssets(this, "boot", [&](bool) { called.append("stale startup"); });
         environment.whenOpeningFontsReady([&] { called.append("stale opening"); });
 
         // Both verification and preparation finish on the worker. Hold its

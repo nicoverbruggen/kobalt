@@ -82,14 +82,27 @@ kobalt::EngineFontInputs kobalt::engineFontInputs(const AssetBundle &assets,
     return inputs;
 }
 
-QString kobalt::placeholderFontFamily(const AssetBundle &assets, FontCopies &copies)
+QStringList kobalt::placeholderFontFiles(const AssetBundle &assets, FontCopies &copies,
+                                         const std::function<bool()> &current)
 {
-    QString selected;
+    QStringList files;
     for (const auto *face : { "Regular", "Italic", "Bold" }) {
+        if (current && !current())
+            return {};
         const auto name = QString("IBMPlexSans-%1.ttf").arg(face);
         const auto bytes = assets.fontData(name);
         const auto path = bytes.isEmpty() ? QString() : copies.file(name, bytes);
-        const int id = path.isEmpty() ? -1 : QFontDatabase::addApplicationFont(path);
+        if (!path.isEmpty())
+            files.append(path);
+    }
+    return files;
+}
+
+QString kobalt::registerPlaceholderFonts(const QStringList &files)
+{
+    QString selected;
+    for (const auto &path : files) {
+        const int id = QFontDatabase::addApplicationFont(path);
         if (id < 0)
             continue;
         const auto families = QFontDatabase::applicationFontFamilies(id);
@@ -97,4 +110,9 @@ QString kobalt::placeholderFontFamily(const AssetBundle &assets, FontCopies &cop
             selected = families.first();
     }
     return selected.isEmpty() ? QString("DefaultSansSerif") : selected;
+}
+
+QString kobalt::placeholderFontFamily(const AssetBundle &assets, FontCopies &copies)
+{
+    return registerPlaceholderFonts(placeholderFontFiles(assets, copies));
 }

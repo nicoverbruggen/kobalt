@@ -119,12 +119,7 @@ public:
     bool handleHomeKey(QKeyEvent *event);
     void forgetSleepScreen();
     static void openingInNickel();
-    // Opens the book that Kobalt showed last in the background, when it is
-    // still a plain EPUB on the device, and keeps it as a closed book is kept.
-    // Tapping it then takes the fast reopening path. Any opening, USB or
-    // other transition cancels a preload that is still running.
-    void preloadLastBook();
-    void prepareReaderControls();
+    void prepareStartupReader();
     // Shared books leave the Library through Nickel's normal opening path.
     void openLibrary();
     // Kobalt's interface fonts, loaded once. The home sleep screen and the
@@ -269,7 +264,11 @@ private:
     // A new preparation or storage handoff invalidates the queued part's preferences.
     unsigned controlRequest = 0;
     void prepareInterface(QJsonObject &preferences);
-    void prepareControlPart(const QJsonObject *snapshot);
+    void measureEventDelay(const char *phase);
+    void prepareReaderControls(bool preloadBook = false);
+    void prepareControlPart(const QJsonObject *snapshot, bool preloadBook = false);
+    bool preloadOpportunity() const;
+    void preloadLastBook();
     std::unique_ptr<ReaderSession> preparedSession;
     std::unique_ptr<ReaderSession> takePreparedSession();
     // Shown by the next reader: a saved-data reset, or a benchmark result that

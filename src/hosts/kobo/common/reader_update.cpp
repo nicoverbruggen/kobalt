@@ -291,8 +291,7 @@ void ReaderCoordinator::validateInstallation()
                             environment.validation = Validation::Ready;
                             if (!current)
                                 return; // The remount verifies assets before resuming startup.
-                            self.prepareReaderControls();
-                            self.preloadLastBook();
+                            self.prepareStartupReader();
                         });
             });
 }

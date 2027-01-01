@@ -1,5 +1,6 @@
 #include "stardict.h"
 #include "support/main_thread.h"
+#include "support/diagnostics.h"
 #include "storage/reader_storage.h"
 #include "support/strings.h"
 #include <QFile>
@@ -535,11 +536,13 @@ DictionaryResult StarDict::lookup(const QString &word)
 
 void FolderDictionaries::prepare(const QString &directory, const std::function<bool()> &cancelled)
 {
+    DiagnosticOperation scan("dictionary-scan");
     mainthread::BlockingOperation operation("dictionary-index-write");
     QDirIterator files(directory, { "*.ifo" }, QDir::Files | QDir::NoSymLinks,
                        QDirIterator::Subdirectories);
-    int checked = 0;
-    while (files.hasNext() && checked++ < 2048) {
+    int checked = 0, cached = 0, added = 0;
+    while (files.hasNext() && checked < 2048) {
+        ++checked;
         const auto file = files.next();
         if (cancelled && cancelled())
             return;
@@ -558,16 +561,26 @@ void FolderDictionaries::prepare(const QString &directory, const std::function<b
         QFile previous(marker);
         if (previous.open(QIODevice::ReadOnly) && previous.readAll() == fingerprint
             && QFile::exists(prefix + ".idx.kobalt")
-            && (!QFile::exists(prefix + ".syn") || QFile::exists(prefix + ".syn.kobalt")))
+            && (!QFile::exists(prefix + ".syn") || QFile::exists(prefix + ".syn.kobalt"))) {
+            ++cached;
             continue;
+        }
         previous.close();
         QFile::remove(marker);
         QString error;
         if (!StarDict::prepare(info.path(), info.completeBaseName(), &error, cancelled))
             continue;
         // Without the marker the folder is only prepared again next time.
-        storage::writeFileAtomically(marker, fingerprint, "dictionary-ready-write");
+        if (storage::writeFileAtomically(marker, fingerprint, "dictionary-ready-write"))
+            ++added;
     }
+    if (diagnosticsActive())
+        diagnostic("dictionary-scan-counts",
+                   { { "cached", cached },
+                     { "attempted", checked - cached },
+                     { "added", added },
+                     { "skipped_invalid", 0 } },
+                   false);
 }
 
 FolderDictionaries::FolderDictionaries(QString directory,

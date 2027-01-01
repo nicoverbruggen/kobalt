@@ -4,6 +4,7 @@
 #include "support/strings.h"
 #include "ui/controls/labels/interface_label.h"
 #include "ui/controls/panel.h"
+#include "ui/controls/text.h"
 #include "ui/dialogs/modal_action.h"
 #include "ui/style/look.h"
 #include "ui/style/fonts.h"
@@ -75,7 +76,10 @@ QString summary(const TransferStatus &state)
 }
 } // namespace
 
-TransferDialog::TransferDialog(QWidget *parent, bool privateShelf) : ModalOverlay(parent)
+TransferDialog::TransferDialog(QWidget *parent, bool privateShelf)
+    : ModalOverlay(parent),
+      destinationText(privateShelf ? strings::get("transfer.private")
+                                   : strings::get("transfer.public"))
 {
     setObjectName("transferBooks");
     setDimmed(true);
@@ -164,15 +168,10 @@ TransferDialog::TransferDialog(QWidget *parent, bool privateShelf) : ModalOverla
     auto *progress = new ui::Panel(connection);
     progress->setDividers(Qt::TopEdge);
     auto *summaryRows = new QVBoxLayout(progress);
-    summaryRows->setContentsMargins(chrome::inset, spacing::section, chrome::inset,
-                                    spacing::section);
-    summaryRows->setSpacing(notice::headingGap);
     status = label(progress, "transferStatus", {}, notice::descriptionText, true);
+    destination = label(progress, "transferDestination", {}, chrome::descriptionText);
     summaryRows->addWidget(status);
-    summaryRows->addWidget(
-            label(progress, "transferDestination",
-                  privateShelf ? strings::get("transfer.private") : strings::get("transfer.public"),
-                  chrome::descriptionText));
+    summaryRows->addWidget(destination);
     column->addWidget(progress);
     card()->rows()->addWidget(connection);
     connection->hide();
@@ -220,7 +219,9 @@ void TransferDialog::updateStatus(const TransferStatus &state, bool wifiLost)
     finish->setText(receiving ? strings::get("transfer.stop") : strings::get("transfer.end"));
     status->setText(receiving                ? strings::get("transfer.receiving")
                             : state.received ? summary(state)
-                                             : QString());
+                                             : strings::get("transfer.waiting"));
+    destination->setText(receiving || state.received ? destinationText
+                                                     : strings::get("transfer.directions"));
     fitConnection();
 }
 
@@ -230,12 +231,27 @@ void TransferDialog::fitConnection()
     const int cardWidth = qMin(width() - 2 * int(ui::metrics::notice::sideClearance), px(988));
     const bool narrow = !modules.isNull() && cardWidth < px(850) && height() > width();
     const bool small = height() < px(narrow ? 1080 : 850);
-    const bool progress = !status->text().isEmpty();
-    const bool compact = height() < px(narrow ? 1250 : 980) || progress;
-    status->parentWidget()->setVisible(progress && !small);
-    instructions->setText(small && progress ? status->text()
-                                            : strings::get("transfer.instructions"));
+    const bool compact = height() < px(narrow ? 1280 : 980);
+    instructions->setText(strings::get("transfer.instructions"));
     ui::setTreeLook(instructions, ui::looks::font(px(small ? 22 : 28)).strong(false));
+
+    // The directions may wrap where the destination fits on one line. Reserve
+    // both lines before the first upload so the card never needs to recenter.
+    const int summaryInset = ui::metrics::chrome::inset;
+    const int padding = compact ? px(8) : int(ui::metrics::spacing::section);
+    auto *rows = status->parentWidget()->layout();
+    rows->setContentsMargins(summaryInset, padding, summaryInset, padding);
+    rows->setSpacing(compact ? px(4) : int(ui::metrics::notice::headingGap));
+    ui::setTreeLook(
+            status,
+            ui::looks::font(small ? px(22) : int(ui::metrics::notice::descriptionText), true));
+    ui::setTreeLook(destination,
+                    ui::looks::font(small ? px(20) : int(ui::metrics::chrome::descriptionText)));
+    const int textWidth = cardWidth - 2 * (summaryInset + int(ui::metrics::notice::cardBorder));
+    destination->setMinimumHeight(
+            qMax(ui::wrappedInterfaceTextHeight(strings::get("transfer.directions"),
+                                                destination->font(), textWidth),
+                 ui::wrappedInterfaceTextHeight(destinationText, destination->font(), textWidth)));
     auto *grid = static_cast<QGridLayout *>(manual->parentWidget()->layout());
     if (narrow != stacked) {
         stacked = narrow;

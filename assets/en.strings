@@ -422,6 +422,8 @@
 "transfer.private" = "Books will only appear in Kobalt Library.";
 "transfer.public" = "Books will be saved on your device.";
 "transfer.starting" = "Starting transfer…";
+"transfer.waiting" = "Waiting for transfers...";
+"transfer.directions" = "You can transfer books from or to this device.";
 "transfer.receiving" = "Receiving a book…";
 "transfer.stop" = "Stop Active Transfer";
 "transfer.end" = "End Wi-Fi Transfer";

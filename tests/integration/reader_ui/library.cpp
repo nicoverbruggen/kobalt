@@ -191,7 +191,6 @@ void ReaderUiTests::libraryTransfer()
         QVERIFY(scan->x() < manual->x());
     }
     QVERIFY(!scan->font().bold() && !manual->font().bold());
-    QVERIFY(!status->isVisible());
     QVERIFY(!dialog->findChild<QLabel *>("modalTitle"));
     auto *instructions = dialog->findChild<QLabel *>("modalDescription");
     QVERIFY(instructions && !instructions->font().bold() && instructions->wordWrap());
@@ -220,11 +219,44 @@ void ReaderUiTests::libraryTransfer()
     QVERIFY(alternative->isVisible() && alternative->font().italic());
     QCOMPARE(alternative->text(), strings::get("transfer.alternative"));
     QVERIFY(shortcut->font().bold() && !address->font().bold());
-    QCOMPARE(destination->text(), strings::get("transfer.private"));
+    const auto checkStableTransfer = [&] {
+        const auto geometry = [&] {
+            QCoreApplication::processEvents();
+            QList<QRect> result{ dialog->card()->geometry(), qr->pixmap().rect() };
+            const QList<QWidget *> widgets{
+                instructions, scan,        manual,  divider, qr,
+                noPin,        shortcut,    address, code,    status->parentWidget(),
+                status,       destination, finish
+            };
+            for (auto *widget : widgets)
+                result.append(QRect(widget->mapTo(dialog, QPoint()), widget->size()));
+            return result;
+        };
+        const auto idle = geometry();
+        auto transfer = state;
+        transfer.receiving = "Novel.epub";
+        dialog->updateStatus(transfer);
+        QCOMPARE(geometry(), idle);
+        QCOMPARE(destination->text(), strings::get("transfer.private"));
+        transfer.receiving.clear();
+        transfer.received = 1;
+        transfer.bytes = 2300000;
+        dialog->updateStatus(transfer);
+        QCOMPARE(geometry(), idle);
+        QVERIFY(status->text().contains("2.3 MB"));
+        QCOMPARE(destination->text(), strings::get("transfer.private"));
+        dialog->updateStatus(state);
+        QCOMPARE(geometry(), idle);
+        QVERIFY(status->isVisible() && destination->isVisible());
+        QCOMPARE(status->text(), strings::get("transfer.waiting"));
+        QCOMPARE(destination->text(), strings::get("transfer.directions"));
+    };
+    checkStableTransfer();
     QVERIFY(view.rect().contains(dialog->card()->geometry()));
     view.resize(ui::px(760), ui::px(1280));
     QTRY_VERIFY(manual->y() > qr->geometry().bottom());
     QVERIFY(shortcut->isVisible());
+    checkStableTransfer();
     state.localUrl.clear();
     dialog->updateStatus(state);
     QVERIFY(!shortcut->isVisible() && !alternative->isVisible());

@@ -26,7 +26,8 @@ private:
     QImage modules;
     void fitConnection();
     QLabel *instructions, *scan, *qr, *noPin, *manual, *address, *shortcut, *code, *status,
-            *alternative;
+            *alternative, *destination;
+    const QString destinationText;
     QHBoxLayout *pin;
     QWidget *connection = nullptr, *divider, *details;
     bool stacked = false;

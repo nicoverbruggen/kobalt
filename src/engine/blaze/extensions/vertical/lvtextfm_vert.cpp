@@ -1177,6 +1177,8 @@ void alignLineHorizontalVerticalPostPass( LVFormatter* fmt, formatted_line_t * f
                     && (src->o.objflags & LTEXT_OBJECT_IS_ORTHOGONAL_SPACER)
                     && (int)word->o.height > orthogonal_cross_extent )
                 orthogonal_cross_extent = word->o.height;
+            else if ( word->flags & LTEXT_WORD_IS_IMAGE )
+                orthogonal_cross_extent = std::max(orthogonal_cross_extent, (int)word->width);
             else if ( (word->flags & LTEXT_WORD_IS_INLINE_BOX) && widensColumn((ldomNode *)src->object) )
                 orthogonal_cross_extent = std::max(orthogonal_cross_extent, (int)word->o.height);
         }
@@ -2584,9 +2586,9 @@ struct VerticalPaddingEdges {
 
 static VerticalPaddingEdges verticalPaddingEdges(formatted_text_fragment_t * pbuffer,
         formatted_line_t * line, ldomNode * node, src_text_fragment_t * src,
-        int line_x, bool line_has_image)
+        int line_x, bool line_has_image, int reference_em)
 {
-    int em = node->getFont()->getSize();
+    int em = std::max(reference_em, node->getFont()->getSize());
     int origin = verticalCharacterLeft(pbuffer, line, src, line_x, em, line_has_image);
     css_style_ref_t style = node->getStyle();
     return {
@@ -2685,7 +2687,7 @@ bool getVerticalDecorationMetrics(formatted_text_fragment_t * pbuffer,
     if ( (decoration_flags & LTEXT_TD_UNDERLINE) && measureBorder(decoration_node, 1) > 0 ) {
         // The caller applies the script shift after resolving the decoration.
         metrics.inline_end = verticalPaddingEdges(pbuffer, frmline, decoration_node,
-                NULL, line_x, line_has_image).right;
+                NULL, line_x, line_has_image, reference_em).right;
     }
     else
         metrics.inline_end = line_x - (column_width - reference_em) / 2;
@@ -2697,7 +2699,7 @@ bool getVerticalDecorationMetrics(formatted_text_fragment_t * pbuffer,
 struct VerticalInlineFragment {
     ldomNode * node;
     src_text_fragment_t * src;
-    int top, bottom;
+    int top, bottom, em;
     bool first, last;
 };
 
@@ -2718,14 +2720,13 @@ void drawVerticalInlineBoxes(LVDrawBuf * buf, formatted_text_fragment_t * pbuffe
             open.clear();
             continue;
         }
-        if ( (src->flags & LTEXT_HAS_EXTRA) && getLTextExtraProperty(src, LTEXT_EXTRA_CSS_HIDDEN)
-                && !buf->WantsHiddenContent() )
-            continue;
         ldomNode * node = (ldomNode *)src->object;
         path.clear();
         for ( ldomNode * n = node && node->isEffectiveText() ? node->getParentNode() : node;
                 n && n->getRendMethod() != erm_final; n = n->getParentNode() ) {
-            if ( n->getRendMethod() == erm_inline )
+            // Hidden descendants still occupy space in their visible ancestors.
+            if ( n->getRendMethod() == erm_inline && (buf->WantsHiddenContent()
+                    || n->getStyle()->visibility < css_v_hidden) )
                 path.push_back(n);
         }
         int start = y + line->x + word->x;
@@ -2743,10 +2744,12 @@ void drawVerticalInlineBoxes(LVDrawBuf * buf, formatted_text_fragment_t * pbuffe
             if ( depth == open.size() || boxes[open[depth]].node != *it ) {
                 open.resize(depth);
                 open.push_back(boxes.size());
-                boxes.push_back({*it, script ? src : NULL, start, end, false, false});
+                boxes.push_back({*it, script ? src : NULL, start, end, 0, false, false});
             }
             VerticalInlineFragment & box = boxes[open[depth]];
             box.bottom = end;
+            if ( !pad && !(src->flags & LTEXT_SRC_IS_OBJECT) && src->t.font )
+                box.em = std::max(box.em, (int)((LVFont *)src->t.font)->getSize());
             if ( pad && node == box.node ) {
                 // A pad includes the margin, but only the border and padding
                 // (word->o.height) are inside this element's painted area.
@@ -2771,7 +2774,7 @@ void drawVerticalInlineBoxes(LVDrawBuf * buf, formatted_text_fragment_t * pbuffe
             continue;
         css_style_ref_t style = node->getStyle();
         VerticalPaddingEdges edges = verticalPaddingEdges(pbuffer, line, node,
-                box.src, line_x, line_has_image);
+                box.src, line_x, line_has_image, box.em);
         int left = edges.left - measureBorder(node, 3);
         int right = edges.right + measureBorder(node, 1);
         lUInt32 color = style->background_color.type == css_val_color
@@ -2847,7 +2850,7 @@ static bool isEmphasisSkipped(lChar32 ch, JLReqVertClass cls)
 void drawEmphasisMarks(
     LVDrawBuf * buf, formatted_line_t * frmline,
     src_text_fragment_t * srcline, formatted_word_t * word,
-    LVFont * font, int strut, bool vertical, int x, int y, const lvRect & clip)
+    LVFont * font, formatted_text_fragment_t * pbuffer, bool line_has_image, bool vertical, int x, int y, const lvRect & clip)
 {
     if ( !(srcline->flags & LTEXT_HAS_EXTRA) )
         return;
@@ -2888,14 +2891,31 @@ void drawEmphasisMarks(
     if ( mark_font.isNull() || !mark_font->getGlyphInfo(mark, &glyph, '?') )
         return;
     auto *node = (ldomNode *)srcline->object;
-    if (node->isEffectiveText())
+    if (node && node->isEffectiveText())
         node = node->getParentNode();
+    if (!node || node->getStyle().isNull())
+        return;
+    // Blaze: horizontal and sideways text adds spacing once per advancing
+    // cluster. Measure the same run so combining tails and cursive scripts
+    // do not introduce extra gaps between marks.
+    const int spacing = srcline->letter_spacing + word->added_letter_spacing;
+    std::vector<lUInt16> advances;
+    std::vector<lUInt8> flags;
+    if (sideways && spacing > 0 && word->t.len > 1) {
+        const int length = word->t.len;
+        advances.resize(length);
+        flags.resize(length);
+        if (font->measureText(text, length, advances.data(), flags.data(), 0x7FFF, '?',
+                srcline->lang_cfg, spacing, false, WORD_FLAGS_TO_FNT_FLAGS(word->flags)) != length)
+            advances.clear();
+    }
     const auto style = node->getStyle();
     const auto oldColor = buf->GetTextColor();
     if (style->emphasis_color.type == css_val_color)
-        buf->SetTextColor(style->emphasis_color.value);
-    const int height = frmline->height;
-    const int text_right = x - height + (height <= strut && em < strut ? (strut + em) / 2 : em);
+        buf->SetTextColor(buf->getInvertColors() ? invertNonGrayscaleColor(style->emphasis_color.value)
+                                                : style->emphasis_color.value);
+    const int text_right = vertical
+            ? verticalCharacterLeft(pbuffer, frmline, srcline, x, em, line_has_image) + em : x;
     const int mark_left = (style->emphasis_position & css_style_rec_t::side_left)
             ? text_right - em - mark_em : text_right;
     const int mark_top = (style->emphasis_position & css_style_rec_t::side_under)
@@ -2903,7 +2923,16 @@ void drawEmphasisMarks(
     int slot_start = 0;
     for ( int i = 0; i < (int)word->t.len; i++ ) {
         const lChar32 ch = text[i];
-        if ( i > 0 && isVerticalClusterExtender(ch) )
+        bool regional_tail = false;
+        if ( ch >= 0x1F1E6 && ch <= 0x1F1FF ) {
+            int run = 0;
+            while ( i - run > 0 && text[i - run - 1] >= 0x1F1E6 && text[i - run - 1] <= 0x1F1FF )
+                ++run;
+            regional_tail = (run & 1) != 0;
+        }
+        if ( i > 0 && isVerticalClusterExtender(ch)
+                && (!sideways || regional_tail || !(isVerticalUprightSymbol(ch) || isBopomofoTone(ch))
+                    || text[i-1] == 0x200D || (ch >= 0x1F3FB && ch <= 0x1F3FF)) )
             continue;
         const JLReqVertClass cls = getJLReqVertClass(ch);
         // Each mark is in the middle of the slot of its character.
@@ -2911,9 +2940,16 @@ void drawEmphasisMarks(
         const int slot = tcy ? em
                 : sideways ? font->getCharWidth(ch)
                 : em * getJLReqVertLayout(getVerticalClass(srcline, ch)).width_halves / 2;
+        const bool rtl = word->flags & LTEXT_WORD_DIRECTION_IS_RTL;
+        int origin = !vertical && rtl ? word->width - slot_start - slot : slot_start;
+        if (!advances.empty()) {
+            if (flags[i] & LCHAR_IS_CLUSTER_TAIL)
+                continue;
+            origin = rtl ? advances.back() - advances[i] : (i ? advances[i - 1] : 0);
+        }
         const int x_mark = (vertical ? mark_left + (mark_em - glyph.blackBoxX) / 2
-                : x + slot_start + (slot - glyph.blackBoxX) / 2) - glyph.originX;
-        const int y_ink = vertical ? y + frmline->x + word->x + slot_start + (slot - glyph.blackBoxY) / 2
+                : x + origin + (slot - glyph.blackBoxX) / 2) - glyph.originX;
+        const int y_ink = vertical ? y + frmline->x + word->x + origin + (slot - glyph.blackBoxY) / 2
                 : mark_top + (mark_em - glyph.blackBoxY) / 2;
         slot_start += slot;
         const bool skip = !tcy && isEmphasisSkipped(ch, cls);

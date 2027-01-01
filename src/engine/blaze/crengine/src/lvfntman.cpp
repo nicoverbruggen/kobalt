@@ -2388,6 +2388,14 @@ public:
         return FT_HAS_VERTICAL(_face) ? shaped : _size;
     }
 
+    // A decomposed kana mark can share the base cluster and still have
+    // a full vertical advance, especially with synthesized vertical metrics.
+    static bool verticalMarkTail(const lChar32 *text, int len, const hb_glyph_info_t *info, int i) {
+        const unsigned cluster = info[i].cluster;
+        return i > 0 && info[i-1].cluster == cluster && cluster + 1 < (unsigned)len
+            && getJLReqVertClass(text[cluster+1]) == JLREQ_VERT_COMBINING_MARK;
+    }
+
     // Blaze: the JFM class of a shaped glyph. Centred punctuation fills its em
     // square, so it cannot share the half-em slot of a corner glyph.
     JLReqVertClass verticalGlyphClass(lChar32 ch, lUInt32 glyph) {
@@ -3969,7 +3977,9 @@ public:
                                 // Blaze: the vertical form of ˊ, ˇ or ˋ has no advance. As a letter
                                 // beside Latin text it is drawn in its horizontal form.
                                 hb_codepoint_t letter = 0;
-                                if ( hcl < len && isBopomofoTone(text[hcl]) && !isBopomofoToneAt(text, hcl, len)
+                                if ( verticalMarkTail(text, len, glyph_info, hg) )
+                                    advance = 0;
+                                else if ( hcl < len && isBopomofoTone(text[hcl]) && !isBopomofoToneAt(text, hcl, len)
                                         && hb_font_get_nominal_glyph(_hb_font, text[hcl], &letter) ) {
                                     advance = FONT_METRIC_TO_PX(hb_font_get_glyph_h_advance(_hb_font, letter));
                                 }
@@ -5239,6 +5249,26 @@ public:
             // to fit overhangs while preserving overlapping glyphs' alpha.
             bool is_render_rotate = (flags & LFNT_HINT_RENDER_ROTATE_FOR_VERTICAL) != 0;
             VerticalRotationBuffer rotation;
+            // Blaze: rotate around the same baseline, including inserted hyphens.
+            const auto rotateGlyph = [&](LVFontGlyphCacheItem *item, int gx, int gy) {
+                const int bw = item->bmp_width, bh = item->bmp_height;
+                if (bw <= 0 || bh <= 0)
+                    return;
+                const int left = x0 + _height - (gy - y) - bh, top = y + gx - x0;
+                if (item->bmp_pixelformat != 4) {
+                    rotation.add(item->bmp, item->bmp_pitch > 0 ? item->bmp_pitch : bw,
+                                 bw, bh, left, top, clip.left, clip.top, clip.right, clip.bottom);
+                    return;
+                }
+                // Color glyphs have four bytes per pixel, not an alpha mask.
+                const int pitch = item->bmp_pitch > 0 ? item->bmp_pitch : bw * 4;
+                std::vector<lUInt8> pixels((size_t)bw * bh * 4);
+                for (int row = 0; row < bh; ++row)
+                    for (int col = 0; col < bw; ++col)
+                        memcpy(pixels.data() + 4 * ((size_t)col * bh + bh - 1 - row),
+                               item->bmp + row * pitch + 4 * col, 4);
+                buf->DrawColorGlyph(left, top, pixels.data(), bh, bw, bh * 4, palette);
+            };
             if (is_render_rotate)
                 rotation.include(std::max(x, clip.left), std::max(y, clip.top),
                                  std::min(x + _height, clip.right), std::min(y + width, clip.bottom));
@@ -5459,7 +5489,10 @@ public:
                        width, text_decoration_back_gap, target_w, target_h, svg_collector );
                     if (is_rtl)
                         fb_t_end = fb_t_start;
-                    x += fb_advance;
+                    if (is_vertical_draw)
+                        y += fb_advance;
+                    else
+                        x += fb_advance;
                     x_64 = x * 64;
                     #ifdef DEBUG_DRAW_TEXT
                         printf("DTHB ### drawn past notdef > X+= %d\n[...]", fb_advance);
@@ -5500,6 +5533,13 @@ public:
                             #endif
                             continue;
                         }
+                        // Blaze: outside a Bopomofo syllable the tone is a spacing
+                        // letter. Use the same nominal glyph as measureText().
+                        const unsigned source = glyph_info[i].cluster;
+                        hb_codepoint_t drawGlyph = glyph_info[i].codepoint;
+                        const bool standaloneTone = is_vertical_draw && source < (unsigned)len
+                                && isBopomofoTone(text[source]) && !isBopomofoToneAt(text, source, len)
+                                && hb_font_get_nominal_glyph(_hb_font, text[source], &drawGlyph);
                         // Regular drawing of glyph at the baseline
                         int draw_x = x;
                         bool use_subpixel_glyph = use_fractional_positioning
@@ -5513,7 +5553,7 @@ public:
                         if (!item) {
                             // Bitmap/color/monochrome glyphs cannot represent a phase,
                             // so use the normal cache entry and rounded placement.
-                            item = getGlyphByIndex(glyph_info[i].codepoint);
+                            item = getGlyphByIndex(drawGlyph);
                             use_subpixel_glyph = false;
                             draw_x = x;
                         }
@@ -5533,8 +5573,12 @@ public:
                         // Blaze: TTB shaping in vertical mode carries the
                         // advance in y_advance (negative, y-up) instead of
                         // x_advance. Override w with abs(y_advance) when present.
-                        if (is_vertical_draw && glyph_pos[i].y_advance) {
-                            w = verticalAdvance(abs(FONT_METRIC_TO_PX(glyph_pos[i].y_advance + _synth_weight_strength)));
+                        if (standaloneTone) {
+                            w = FONT_METRIC_TO_PX(hb_font_get_glyph_h_advance(_hb_font, drawGlyph));
+                        } else if (is_vertical_draw && verticalMarkTail(text, len, glyph_info, i)) {
+                            w = 0;
+                        } else if (is_vertical_draw && glyph_pos[i].y_advance) {
+                            w = verticalAdvance(abs(FONT_METRIC_TO_PX(glyph_pos[i].y_advance)));
                             // Natural vertical advance (before the JLReq slot override).
                             vert_natural_adv = w;
                             lUInt32 ci = glyph_info[i].cluster;
@@ -5681,12 +5725,13 @@ public:
                                     if (cluster_idx < (lUInt32)len)
                                         cluster_char = text[cluster_idx];
                                     JLReqVertClass vert_class = verticalGlyphClass(cluster_char, glyph_info[i].codepoint);
+                                    if (standaloneTone)
+                                        vert_class = JLREQ_VERT_OTHER;
                                     // Blaze: a dakuten that has no glyph together with its kana. It
                                     // goes over the slot before it, at the place that the font gives
                                     // it relative to the right side of that kana.
                                     if (vert_class == JLREQ_VERT_COMBINING_MARK
-                                            || (i > hg && cluster_idx + 1 < (lUInt32)len
-                                                && getJLReqVertClass(text[cluster_idx + 1]) == JLREQ_VERT_COMBINING_MARK)) {
+                                            || verticalMarkTail(text, len, glyph_info, i)) {
                                         const hb_position_t mark_advance = hb_font_get_glyph_h_advance(
                                                 _hb_font, glyph_info[i].codepoint);
                                         VertGlyphMetrics vm;
@@ -5803,7 +5848,8 @@ public:
                                     lUInt32 cluster = glyph_info[i].cluster;
                                     // Blaze: brackets also turn when the font has no vertical form for them.
                                     const bool is_bracket = cluster < (lUInt32)len && isVerticalBracket(text[cluster]);
-                                    if (cluster < (lUInt32)len && !isBopomofoTone(text[cluster]) && (is_bracket || (needsVerticalRotation90CW(text[cluster])
+                                    if (cluster < (lUInt32)len && text[cluster] != 0x02D9 && !isBopomofoToneAt(text, cluster, len)
+                                            && (is_bracket || (needsVerticalRotation90CW(text[cluster])
                                                 && !((flags & LFNT_HINT_VERTICAL_UPRIGHT) && text[cluster] < 0x2000)))) {
                                         hb_codepoint_t nominal = 0;
                                         bool has_nominal = hb_font_get_glyph(_hb_font, text[cluster], 0, &nominal) != 0;
@@ -5852,12 +5898,7 @@ public:
                                 }
                                 if (!did_rotate) {
                                     if (is_render_rotate) {
-                                        // Blaze: rotate each bitmap around the same baseline,
-                                        // including descenders and negative side bearings.
-                                        const int bw = item->bmp_width, bh = item->bmp_height;
-                                        rotation.add(item->bmp, item->bmp_pitch > 0 ? item->bmp_pitch : bw,
-                                                     bw, bh, x0 + _height - (gy - y) - bh, y + gx - x0,
-                                                     clip.left, clip.top, clip.right, clip.bottom);
+                                        rotateGlyph(item, gx, gy);
                                     } else {
                                         if (flags & LFNT_HINT_EXACT_HANGING_DIAG) {
                                             ltext_vert_exact_hanging_draw_count++;
@@ -5944,9 +5985,11 @@ public:
                 }
                 if (item) {
                     w = item->advance;
-                    drawGlyphItem(buf, draw_x + item->origin_x,
-                                   y + _baseline - item->origin_y,
-                                   item, palette);
+                    if (is_render_rotate)
+                        rotateGlyph(item, draw_x + item->origin_x, y + _baseline - item->origin_y);
+                    else
+                        drawGlyphItem(buf, draw_x + item->origin_x,
+                                      y + _baseline - item->origin_y, item, palette);
                     x  += w; // + letter_spacing; (let's not add any letter-spacing after hyphen)
                 }
             }
@@ -6197,7 +6240,7 @@ public:
         } // else fallback to the non harfbuzz code
     #endif
 
-        int advance = x - x0;
+        int advance = flags & LFNT_HINT_IS_VERTICAL ? y - text_origin_y : x - x0;
         if ( flags & LFNT_DRAW_DECORATION_MASK ) {
             if ( drawVerticalTextDecorations(buf, x0, text_origin_y, width, advance,
                     _size, _height, _underline_thickness,

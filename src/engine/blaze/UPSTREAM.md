@@ -229,7 +229,7 @@ The formatter checks the distance between words from different text nodes. It sc
 
 HarfBuzz asks FreeType to load a glyph on a vertical origin cache miss. Frequent Japanese characters compete for the same entries. A HarfBuzz sub-font caches the exact origin from its parent and delegates the other metrics to that parent. It checks the glyph number on each lookup. A different parent, a new font serial or a font cache clear discards the table.
 
-The table takes 24 KiB and is allocated only when measuring top-to-bottom runs with a font that has vertical metrics and at least 2,048 glyphs. Fonts with variation coordinates or synthetic HarfBuzz styling use the original path.
+The table takes 24 KiB and is allocated only when measuring top-to-bottom runs of at least two characters with hyphenation disabled, using a font that has vertical metrics and at least 2,048 glyphs. Fonts with variation coordinates or synthetic HarfBuzz styling use the original path.
 
 **Code:** [vertical_origins.h](extensions/vertical/vertical_origins.h) and `measureText` in [lvfntman.cpp](crengine/src/lvfntman.cpp).
 
@@ -537,7 +537,13 @@ Symbols such as `℃`, `★` and `※` stand upright, as Unicode specifies in UA
 
 [lvtextfm.cpp](crengine/src/lvtextfm.cpp) reports vertical rules at the trailing edge of each column. A border can stop at the longest column, so the rule ends there too. A float can shorten a page-wide rule.
 
+Sideways runs retain their text direction and keep regional quotes and tone marks with the run. [lvfntman.cpp](crengine/src/lvfntman.cpp) measures and draws combining tails without an extra advance, counts fallback advances along the writing axis and rotates inserted hyphens and color pixels.
+
 The CJK bold threshold follows a lighter base weight, and the primary and nominal fallback caches account for that adjustment. Each fallback passes the requested weight to the next face, even when its own available weights differ.
+
+[lvstsheet.cpp](crengine/src/lvstsheet.cpp) accepts a color before or after an emphasis style and applies priority to both. The shorthand resets omitted components to `none` or `currentColor`. [lvtextfm_vert.cpp](extensions/vertical/lvtextfm_vert.cpp) places marks relative to the text, including in columns widened by images, and adjusts their color in night mode. Inline backgrounds include larger descendants and the space taken by hidden children. Joined emoji can include BMP symbols. Extended Bopomofo shares the ideograph spacing rules, while supplementary variation selectors do not.
+
+The pinned upstream passes letter spacing to the font but has no emphasis painter. Reading the Blaze painter showed that it added individual character widths, so marks fell behind letters as the gaps grew. Horizontal and sideways text with letter spacing now uses the measured cluster positions for the marks, including spacing added by justification. Marks on fully visible horizontal lines use the same overflow clip as glyphs so dots below the last line remain visible when space allows.
 
 Spacing follows JLReq in more places than in the original support. Tate-chu-yoko and ruby groups are spaced like ideographs, so they get the half em after `、` and before `「`. Latin text next to punctuation is spaced like an ideograph, without the quarter em that separates it from ideographs. Line breaking and drawing share one spacing function. A column does not start with a middle dot, colon, `！` or `？`. Emphasis marks are half the size of the text and skip punctuation. Text with ruby gets no marks, because they would cover the ruby or touch the next column. The `text-emphasis-style` property works as well as the shorthand. Justification also stretches the space next to ruby. All of this was reproduced with synthetic pages.
 

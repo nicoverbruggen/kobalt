@@ -5940,51 +5940,80 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
             case cssd_text_emphasis_style:
             case cssd_text_emphasis_style2: // -webkit-text-emphasis-style
             case cssd_text_emphasis_style3: // -epub-text-emphasis-style
-                // Blaze: keep a quoted mark as its Unicode scalar value.
+            {
+                // Blaze: the shorthand accepts a color on either side of the style.
+                const bool shorthand = prop_code == cssd_text_emphasis
+                        || prop_code == cssd_text_emphasis2 || prop_code == cssd_text_emphasis3;
                 prop_code = cssd_text_emphasis;
-                IF_g_SET_n_AND_break(true, css_tes_inherit, css_tes_none);
-                {
-                    if (*decl == '\'' || *decl == '"') {
-                        char quote = *decl++;
-                        const char *start = decl;
-                        while (*decl && *decl != quote)
-                            ++decl;
-                        if (*decl) {
-                            lString32 mark = Utf8ToUnicode(lString8(start, decl - start));
-                            ++decl;
-                            if (!mark.empty())
-                                n = css_tes_character + mark[0];
-                        }
-                        break;
+                css_length_t color(css_val_unspecified, css_generic_currentcolor);
+                const auto readColor = [&]() {
+                    const char *value = decl;
+                    css_length_t parsed;
+                    if (!shorthand || !parse_color_value(value, parsed))
+                        return false;
+                    color = parsed;
+                    decl = value;
+                    skip_spaces(decl);
+                    return true;
+                };
+                const bool colored = g < 0 && readColor();
+                if (g >= 0) {
+                    n = g == css_g_initial ? css_tes_none : css_tes_inherit;
+                    if (n == css_tes_inherit)
+                        color = css_length_t(css_val_inherited, 0);
+                } else if (colored && (!*decl || *decl == ';' || *decl == stop_char || *decl == '!')) {
+                    n = css_tes_none;
+                } else if (*decl == '\'' || *decl == '"') {
+                    char quote = *decl++;
+                    const char *start = decl;
+                    while (*decl && *decl != quote)
+                        ++decl;
+                    if (*decl) {
+                        lString32 mark = Utf8ToUnicode(lString8(start, decl - start));
+                        ++decl;
+                        if (!mark.empty())
+                            n = css_tes_character + mark[0];
                     }
-                    // Parse optional "filled" / "open" modifier then shape.
-                    // substr_icompare advances past the keyword only — using
-                    // next_token here would consume the ';' and make next_property()
-                    // drop the following declaration.
-                    bool is_open = false;
-                    if ( substr_icompare("filled", decl) ) {
+                } else if (substr_icompare("none", decl)) {
+                    n = css_tes_none;
+                } else {
+                    bool open = substr_icompare("open", decl);
+                    const bool modifier = open || substr_icompare("filled", decl);
+                    skip_spaces(decl);
+                    int shape = parse_name(decl, css_tes_shape_names, -1);
+                    if (shape >= 0) {
                         skip_spaces(decl);
-                    } else if ( substr_icompare("open", decl) ) {
-                        is_open = true;
-                        skip_spaces(decl);
-                    }
-                    int shape = parse_name( decl, css_tes_shape_names, -1 );
-                    if ( shape >= 0 ) {
-                        // The modifier can also follow the shape.
-                        skip_spaces(decl);
-                        if ( substr_icompare("open", decl) )
-                            is_open = true;
-                        // shape: 0=dot 1=circle 2=sesame 3=double-circle 4=triangle
-                        // filled: css_tes_filled_dot=1, open: css_tes_open_dot=2
-                        n = 1 + shape * 2 + (is_open ? 1 : 0);
-                    } else if ( substr_icompare("none", decl) ) {
-                        n = css_tes_none;
-                    } else {
-                        // "filled" or "open" alone → default shape = sesame for CJK
-                        n = is_open ? css_tes_open_sesame : css_tes_filled_sesame;
+                        if (!modifier && !substr_icompare("filled", decl))
+                            open = substr_icompare("open", decl);
+                        n = 1 + shape * 2 + (open ? 1 : 0);
+                    } else if (modifier) {
+                        n = open ? css_tes_open_sesame : css_tes_filled_sesame;
                     }
                 }
+                skip_spaces(decl);
+                if (g < 0 && !colored && n != -1)
+                    readColor();
+                // parse_important checks a copy. Consume it before validating the end.
+                if (*decl == '!') {
+                    const char *priority = decl + 1;
+                    skip_spaces(priority);
+                    if (substr_icompare("important", priority)) {
+                        parsed_important = IMPORTANT_DECL_SET;
+                        decl = priority;
+                        skip_spaces(decl);
+                    }
+                }
+                if (*decl && *decl != ';' && *decl != stop_char) {
+                    n = -1;
+                    break;
+                }
+                if (shorthand && n != -1) {
+                    buf << (lUInt32)(cssd_emphasis_color | importance | parsed_important);
+                    buf << (lUInt32)color.type;
+                    buf << (lUInt32)color.value;
+                }
                 break;
+            }
             case cssd_visibility:
                 IF_g_SET_n_AND_break(true, css_v_inherit, css_v_visible);
                 n = parse_name( decl, css_v_names, -1 );

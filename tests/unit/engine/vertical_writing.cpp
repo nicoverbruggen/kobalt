@@ -14,6 +14,7 @@
 #include <QtEndian>
 #include <algorithm>
 #include <cstdio>
+#include "engine/blaze/extensions/vertical/lvfntman_vert.h"
 #include "engine/blaze/extensions/vertical/lvfntman_vert_buffer.h"
 #include "engine/blaze/extensions/vertical/lvtextfm_vert_diag.h"
 
@@ -342,6 +343,12 @@ static void checkChinesePunctuation()
     require(cornerReference.size() == 8, "Simplified Chinese punctuation touches a neighbour");
     samePlaces(column(plainSimplified, "zh-CN", corners), cornerReference, em * 0.1,
                "A font without vertical forms misplaced Simplified Chinese");
+    // A decomposed kana combining mark must not add a second em in a font without vmtx.
+    const auto plainDecomposed = column(plainSimplified, "ja", "口さ&#x309A;口");
+    const auto plainPrecomposed = column(plainSimplified, "ja", "口ざ口");
+    require(plainDecomposed.size() == plainPrecomposed.size()
+                    && qAbs(plainDecomposed.last().top() - plainPrecomposed.last().top()) <= 2,
+            "A combining mark added an extra vertical slot without vmtx");
     // Japanese keeps the full stop in the upper right corner, in half an em.
     const auto japanese = column("Noto Serif CJK JP", "ja", "口。「口」口");
     require(japanese.size() == 6 && center(japanese[1]).x() > center(japanese[0]).x() + em * 0.2
@@ -497,6 +504,25 @@ static void checkVerticalSpacing()
 
     // Marks stand to the right of the text. Punctuation gets none.
     const int right = ink(page("ja", "口口、口")).right() + 1;
+    const auto emphasized = [&](const QByteArray &css) {
+        return page("ja", "<span style='" + css + "'>口口</span>");
+    };
+    require(emphasized("text-emphasis:bogus") == emphasized("text-emphasis:none"),
+            "Invalid emphasis produced sesame marks");
+    require(emphasized("text-emphasis-color:red;text-emphasis:dot")
+                            == emphasized("text-emphasis:dot")
+                    && emphasized("text-emphasis:circle;text-emphasis:red")
+                            == emphasized("text-emphasis:none"),
+            "Shorthand kept a previous emphasis color or style");
+    const auto redDots = emphasized("text-emphasis-style:dot;text-emphasis-color:red");
+    require(redDots != emphasized("text-emphasis:none"), "Missing longhand dots");
+    require(emphasized("text-emphasis:red dot") == redDots, "Color-first shorthand lost dots");
+    require(emphasized("text-emphasis:dot filled red") == redDots,
+            "Shape-first shorthand lost dots");
+    require(emphasized(
+                    "text-emphasis:dot filled red!important;text-emphasis-style:circle;text-emphasis-color:blue")
+                    == redDots,
+            "Emphasis shorthand lost priority");
     for (const QByteArray property :
          { "text-emphasis", "text-emphasis-style", "-webkit-text-emphasis-style",
            "-epub-text-emphasis-style" }) {
@@ -558,6 +584,11 @@ static void checkVerticalSpacing()
             columnInk(page("ja", "口<span style='text-orientation:sideways'>三</span>口"));
     require(turned.size() == 3, "A sideways ideograph was not turned");
 
+    require(isVerticalClusterExtender(0x2640) && isVerticalClusterExtender(0x2695)
+                    && isVerticalClusterExtender(0x2764),
+            "A BMP symbol cannot finish a joined emoji");
+    require(isUniformVerticalIdeograph(0x31a0) && !isUniformVerticalIdeograph(0xe0100),
+            "Bopomofo and variation selectors have the wrong slot classification");
     // A joiner makes one emoji of two, where the font has it. The font has no picture of
     // a person joined to books, so the joiner is not drawn there.
     require(columnInk(page("ja", "口&#x1F468;&#x200D;&#x1F469;&#x200D;&#x1F467;口")).size()
@@ -612,6 +643,26 @@ static void checkVerticalSpacing()
     require(columnInk(page("zh-TW", "口aˇa口")).last().top()
                     > columnInk(page("zh-TW", "口aa口")).last().top() + em / 4,
             "ˇ took no space in Latin text");
+
+    const auto uprightTone = page("zh-TW", "口<span style='text-orientation:upright'>ˇ</span>口");
+    require(columnInk(uprightTone).last().top()
+                    > columnInk(page("zh-TW", "口口")).last().top() + em / 4,
+            "An upright spacing tone lost its advance");
+    // Sideways emphasis marks must still advance past spacing tones.
+    const auto sidewaysMarked = [&](const QByteArray &text) {
+        return page("ja",
+                    "<span style='text-orientation:sideways;text-emphasis:dot'>" + text
+                            + "</span>");
+    };
+    const auto sidewaysPlain = page("ja", "<span style='text-orientation:sideways'>aˇb</span>");
+    const int markEdge = ink(sidewaysPlain).right() + 1;
+    const auto markStrip = [&](const QImage &img) {
+        return img.copy(markEdge, 0, img.width() - markEdge, img.height());
+    };
+    const auto abMarks = markStrip(sidewaysMarked("ab"));
+    const auto toneMarks = markStrip(sidewaysMarked("aˇb"));
+    require(columnInk(toneMarks).size() == 3 && ink(toneMarks).bottom() > ink(abMarks).bottom() + 2,
+            "Sideways emphasis marks stopped advancing at a spacing tone");
 
     // Hangul stored as separate letters looks the same as whole syllables, also
     // after a change of element.
@@ -796,6 +847,14 @@ static void checkVerticalInlineBoxes()
                                   "<span style='background:black;color:white'>口</span>"
                                   "<span style='background:black;color:white;"
                                   "font-size:0.75em'>口</span>");
+        const auto large = render(mode, 180,
+                                  "<span style='background:black;color:white'>口"
+                                  "<span style='font-size:1.5em'>口</span></span>");
+        require(ink(large).width() == em * 3 / 2, "Background clipped a larger child");
+        const auto hidden = render(mode, 180,
+                                   "<span style='background:black;color:white'>口"
+                                   "<span style='visibility:hidden'>口</span></span>");
+        require(ink(hidden).height() >= 2 * em, "Hidden text shortened a visible background");
         const auto bounds = ink(fills);
         const auto raised = render(mode, 180,
                                    "<span style='background:black;color:white'>"

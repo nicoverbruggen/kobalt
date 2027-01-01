@@ -1010,11 +1010,11 @@ void checkSvgPaint()
 // Measure only the added ink, independently of the shape of the letters.
 void checkTextDecorations()
 {
-    auto render = [](const QByteArray &style, bool vertical) {
+    auto render = [](const QByteArray &style, bool vertical, const QByteArray &text = "日本語") {
         auto files = test::engineBook(false, 1, 1);
         auto chapter =
                 test::publisherHtml(QByteArray("<p style='margin:2em;line-height:2'><span style='")
-                                    + style + "'>日本語</span></p>");
+                                    + style + "'>" + text + "</span></p>");
         if (vertical)
             chapter.replace("<body>", "<body style='writing-mode:vertical-rl'>");
         files["OEBPS/c1.xhtml"] = chapter;
@@ -1048,12 +1048,65 @@ void checkTextDecorations()
                                 "-epub-text-emphasis-color:blue;-epub-text-emphasis-position:over left",
                                 vertical),
                 "Open emphasis mark rendered filled");
+
+        // The first and last marks should move apart by the same amount as
+        // their letters, including when a Latin word runs down a column.
+        auto spans = [&](const QByteArray &spacing) {
+            const auto image = render(mark + "over right;text-orientation:sideways;" + spacing,
+                                      vertical, "MMMM");
+            QRect letters, marks;
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x) {
+                    const auto pixel = image.pixel(x, y);
+                    if (qBlue(pixel) > qRed(pixel) + 32)
+                        marks |= QRect(x, y, 1, 1);
+                    else if (qRed(pixel) < 128 && qBlue(pixel) < 128)
+                        letters |= QRect(x, y, 1, 1);
+                }
+            }
+            require(!letters.isEmpty() && !marks.isEmpty(), "Missing letters or emphasis marks");
+            return QPoint(vertical ? letters.height() : letters.width(),
+                          vertical ? marks.height() : marks.width());
+        };
+        const auto growth = spans("letter-spacing:0.25em") - spans("");
+        require(growth.x() > 6 && qAbs(growth.x() - growth.y()) <= 2,
+                "Emphasis marks did not follow letter spacing");
         if (vertical) {
             const QByteArray rule = "text-decoration:underline;-epub-text-underline-position:";
             const auto left = pixels(render(rule + "left", true), false);
             const auto right = pixels(render(rule + "right", true), false);
             require(left.right() < right.left(), "Both vertical underlines used the same edge");
         }
+    }
+    // The last line has room below it even without a following paragraph.
+    const auto blueDots = [](bool following, int spacing) {
+        auto files = test::engineBook(false, 1, 1);
+        auto chapter = test::publisherHtml(
+                QByteArray("<p style='margin:0'><span style='text-emphasis:dot blue;"
+                           "text-emphasis-position:under right'>日本語</span></p>")
+                + (following ? "<p style='margin:2em 0'>次</p>" : ""));
+        chapter.replace("</head>", "<style>html,body{margin:0;padding:0}</style></head>");
+        files["OEBPS/c1.xhtml"] = chapter;
+        EngineDocument model(test::readerFonts());
+        openPublication(model, files, {},
+                        { { "font_face", "Noto Serif CJK JP" },
+                          { "font_pixels", 40 },
+                          { "line_spacing", spacing },
+                          { "line_spacing_version", 1 } });
+        const auto image = model.image(0);
+        int blue = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+                blue += qBlue(image.pixel(x, y)) > qRed(image.pixel(x, y)) + 32;
+        return blue;
+    };
+    for (int spacing : { 150, 125 }) {
+        const int control = blueDots(true, spacing), last = blueDots(false, spacing);
+        require(control > 0 && last == control,
+                qPrintable(QString("Missing final emphasis at %1%: %2 vs %3 blue pixels")
+                                   .arg(spacing)
+                                   .arg(last)
+                                   .arg(control)));
     }
 }
 

@@ -122,7 +122,7 @@ bool isUniformVerticalIdeograph(lChar32 c)
     if (c >= 0x30A0 && c <= 0x30FB) return true;
     if (c >= 0x30FD && c <= 0x30FF) return true;
     // Bopomofo
-    if (c >= 0x3105 && c <= 0x312F) return true;
+    if (isBopomofo(c)) return true;
     // CJK Unified Ideographs Extension A
     if (c >= 0x3400 && c <= 0x4DBF) return true;
     // CJK Unified Ideographs
@@ -134,7 +134,7 @@ bool isUniformVerticalIdeograph(lChar32 c)
     // CJK Compatibility Ideographs
     if (c >= 0xF900 && c <= 0xFAFF) return true;
     // CJK Unified Ideographs Extension B and beyond
-    if (c >= 0x20000) return true;
+    if (c >= 0x20000 && c <= 0x3FFFF) return true;
     return false;
 }
 
@@ -211,6 +211,7 @@ bool isVerticalClusterExtender(lChar32 c)
         || (c >= 0xFE00 && c <= 0xFE0F)     // variation selectors
         || (c >= 0x1F1E6 && c <= 0x1F1FF)   // second half of a flag
         || (c >= 0x1F300 && c <= 0x1FAFF)   // skin tones and joined emoji
+        || (c >= 0x2620 && c <= 0x2767)     // BMP symbols in joined emoji
         || (c >= 0xE0020 && c <= 0xE007F)   // tags
         || (c >= 0xE0100 && c <= 0xE01EF);  // ideographic variation selectors
 }

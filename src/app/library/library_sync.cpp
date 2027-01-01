@@ -15,7 +15,8 @@ LibrarySync::LibrarySync(const QString &path, const ReaderHostServices &host,
       coordinator(
               client, host.integrations.syncNetwork, {},
               [this](const Coordinator::Event &event) {
-                  if (event.kind == Coordinator::EventKind::Status)
+                  if (event.kind == Coordinator::EventKind::Status
+                      || event.kind == Coordinator::EventKind::Completed)
                       status(event.message);
               },
               false)

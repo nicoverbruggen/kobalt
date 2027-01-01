@@ -13,6 +13,7 @@
 #include <QLineEdit>
 #include "hosts/shared/library_progress.h"
 #include <QCheckBox>
+#include <utility>
 
 using namespace desktop_tests;
 
@@ -1308,7 +1309,23 @@ void DesktopTests::libraryAtStart()
 
 void DesktopTests::libraryGlobalSettings()
 {
+    class RetryWifi final : public SyncNetwork
+    {
+    public:
+        bool connected() const override { return online; }
+
+        void prepare(bool, std::function<void(bool)> done) override
+        {
+            done(std::exchange(online, true));
+        }
+
+        void cancel() override { }
+
+        bool online = false;
+    };
+
     Fixture fixture(false, false, false, true, false, false, [](ReaderHostServices &services) {
+        services.integrations.syncNetwork = [] { return std::make_unique<RetryWifi>(); };
         services.integrations.kosyncHttp = [] {
             return std::make_unique<ChoiceProgressHttp>(
                     std::make_shared<QByteArray>(R"({"authorized":"OK"})"));
@@ -1355,6 +1372,13 @@ void DesktopTests::libraryGlobalSettings()
     QVERIFY(!revealed || !revealed->isVisible());
     QTRY_VERIFY(!revealed);
     edit("kosyncPassword", "test-password");
+    click("kosyncLogin");
+    // Cancelling Wi-Fi leaves the draft ready to submit again.
+    auto *login = view->findChild<QAbstractButton *>("kosyncLogin");
+    QVERIFY(login && login->isVisible() && login->isEnabled());
+    auto *status = view->findChild<QLabel *>("kosyncStatus");
+    QVERIFY(status);
+    QCOMPARE(status->text(), strings::get("kosync.no_connection"));
     click("kosyncLogin");
     auto *finish = view->findChild<QAbstractButton *>("kosyncStart");
     QTRY_VERIFY(finish && finish->isVisible());

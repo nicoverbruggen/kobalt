@@ -909,6 +909,12 @@ void DesktopTests::globalLayout()
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool() && !fixture.visible("appearanceMargins"));
     const auto first = fixture.state();
+    QTRY_COMPARE(storage::readJson(fixture.paths.preferences())
+                         .value("page_margins")
+                         .toObject()
+                         .value("margin_pixels")
+                         .toInt(),
+                 marginDesign(first.value("margin_pixels").toInt()));
     const auto settings = storage::readJson(fixture.paths.preferences());
     QCOMPARE(settings.value("orientation").toInt(), 2);
     const auto margins = settings.value("page_margins").toObject();

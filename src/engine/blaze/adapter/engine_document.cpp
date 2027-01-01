@@ -24,6 +24,7 @@
 #include "document_cache.h"
 #include "font_weight.h"
 #include "render/blue_noise.h"
+#include "render/highlight_paint.h"
 #include "render/page_refresh_regions.h"
 #include "render/page_content.h"
 #include "render/ruled_lines.h"
@@ -2879,6 +2880,7 @@ QImage EngineDocument::image(int pageNumber)
     content.textOnly = !buffer.hasImages && !hasColor;
     content.formattingWarning = buffer.hasUnsupportedFormatting;
     setPageContent(result, content);
+    render::setVerticalHighlights(result, engine_->verticalScreen(pageNumber));
     // A turn can skip several physical pages of non-linear text.
     const int current = page();
     if (pageNumber == current || pageNumber == turnTarget(current, -1)

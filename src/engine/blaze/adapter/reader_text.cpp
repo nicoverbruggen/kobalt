@@ -1818,11 +1818,7 @@ AnnotationGeometry EngineDocument::annotationGeometry(const QString &start, cons
         return result;
     }
     result.rectangles = rangeRects(start, end);
-    const int current = page();
-    auto *pageList = engine_->getPageList();
-    result.vertical = pageList->hasMixedWritingModes()
-            ? css_wm_is_vertical((*pageList)[engine_->firstColumn(current)]->writing_mode)
-            : engine_->isVerticalText();
+    result.vertical = engine_->verticalScreen(page());
     const auto spans = pageTextRanges(*engine_);
     const auto endpoint = [&](ldomXPointerEx pointer, bool ending) {
         SelectionEndpoint edge;

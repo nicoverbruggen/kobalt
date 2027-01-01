@@ -1,4 +1,5 @@
 #include "render/preview_paint.h"
+#include "render/highlight_paint.h"
 #include "check.h"
 #include <QImage>
 
@@ -55,6 +56,22 @@ int main()
         require(page.pixel(2, 3) == ink && page.pixel(5, 3) == ink,
                 "The preview lost part of the underline");
         require(page.pixel(2, 4) == paper, "The underline extended below the range");
+        // A column's length must not thicken its stroke. Dots stay aligned to page Y.
+        for (const auto *style : { "underline", "dotted" }) {
+            QImage column(28, 104, QImage::Format_RGB32);
+            column.fill(paper);
+            render::setVerticalHighlights(column, true);
+            const QRect passage(4, 5, 18, 90);
+            render::paintPreviewHighlights(column, { { passage } }, { { "a", "b", "gray", style } },
+                                           dark);
+            for (int y = 0; y < column.height(); ++y) {
+                const bool marked = y >= passage.top() && y <= passage.bottom()
+                        && (style == QStringLiteral("underline") || y % 3 == 0);
+                require(column.pixel(passage.right(), y) == (marked ? ink : paper)
+                                && column.pixel(passage.right() - 1, y) == paper,
+                        "A preview misplaced a vertical underline");
+            }
+        }
         const auto preview = render::scalePagePreview(page, { 4, 6 });
         require(preview.size() == QSize(4, 3) && preview.pixel(0, 0) == tint,
                 "The preview lost its proportions or highlight color");

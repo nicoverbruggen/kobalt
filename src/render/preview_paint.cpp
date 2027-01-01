@@ -9,6 +9,7 @@ void paintPreviewHighlights(QImage &image, const QVector<QVector<QRect>> &geomet
                             const QVector<ReaderMarkupRange> &saved, bool dark)
 {
     // Later marks own any overlap, including the space above an underline.
+    const bool vertical = verticalHighlights(image);
     QPainter painter(&image);
     QRegion covered;
     for (int index = geometry.size() - 1; index >= 0; --index) {
@@ -16,7 +17,7 @@ void paintPreviewHighlights(QImage &image, const QVector<QVector<QRect>> &geomet
         for (const auto &rect : geometry[index])
             region += rect;
         paintHighlightMark(painter, geometry[index], region - covered,
-                           highlightTint(saved[index].color), saved[index].style, dark);
+                           highlightTint(saved[index].color), saved[index].style, dark, vertical);
         covered += region;
     }
 }

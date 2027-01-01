@@ -233,6 +233,11 @@ public:
         return text;
     }
 
+    bool verticalScreen(int screen)
+    {
+        return verticalPage(*getPageList()->get(firstColumn(screen)));
+    }
+
     void drawColumn(LVDrawBuf &buffer, int page, int column)
     {
         const int physical =

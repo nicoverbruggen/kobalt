@@ -1164,12 +1164,13 @@ void ReadingPage::paintBody(QPainter &painter, QWidget *illustrationTarget) cons
             }
             tints.append({ { savedAnnotations, "gray" }, region });
         }
+        const bool vertical = kobalt::render::verticalHighlights(renderedBody);
         for (const auto &tint : tints) {
             painter.save();
             painter.translate(0, topHeight());
             kobalt::render::paintHighlightMark(painter, tint.mark.rectangles, tint.visible,
                                                kobalt::render::highlightTint(tint.mark.color),
-                                               tint.mark.style, ui::darkTheme(this));
+                                               tint.mark.style, ui::darkTheme(this), vertical);
             painter.restore();
         }
     }

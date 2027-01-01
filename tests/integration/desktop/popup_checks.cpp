@@ -50,6 +50,9 @@ void checkAnnotationPageEndMenu(int preset, bool dark, bool vertical, bool small
     QVERIFY(page);
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuAnnotate"));
+    const auto lastBox = edges.last.rectangles.last().translated(0, page->topHeight());
+    const QRect side(lastBox.topRight(), QSize(1, lastBox.height() / 2));
+    const auto plain = vertical ? page->snapshot().copy(side) : QImage();
     const auto lastWord = edges.last.rectangles.last().center();
     QVERIFY(fixture.selectWord(page, lastWord + QPoint(0, page->topHeight())));
     QTRY_VERIFY(fixture.visible("annotationSave"));
@@ -158,8 +161,19 @@ void checkAnnotationPageEndMenu(int preset, bool dark, bool vertical, bool small
     QVERIFY(page->annotationContains(lastWord));
     QVERIFY(!page->annotationHandleRect(true).isEmpty());
     QCOMPARE(page->annotationHandleRect(false).center(), grip);
+    if (vertical)
+        QVERIFY(fixture.press(smallText ? "annotationStyle_dotted" : "annotationStyle_underline"));
     QVERIFY(fixture.press("annotationSave"));
     QTRY_COMPARE(fixture.stored("highlights.json", "highlights").size(), 1);
+    if (vertical) {
+        // Even a single character needs a stroke down its side, away from the bottom edge.
+        QTRY_VERIFY(!page->annotationContains(lastWord));
+        QTRY_VERIFY(page->snapshot().copy(side) != plain);
+        const auto saved = page->snapshot().copy(lastBox);
+        QVERIFY(fixture.turnPage(1));
+        QVERIFY(fixture.turnPage(-1));
+        QTRY_COMPARE(page->snapshot().copy(lastBox), saved);
+    }
 }
 
 void checkReadingCards(int preset, bool dark, bool vertical, bool customFont)

@@ -1,5 +1,6 @@
 #include "../common/uninstall_marker.h"
 #include "private_functions.h"
+#include "bluetooth_veto.h"
 #include "hooks.h"
 #include "periodic_sync.h"
 #include "hosts/kobo/common/nickelfix.h"
@@ -44,6 +45,9 @@ using namespace kobalt::nickel_qt5;
 static int initializeReaderHooks()
 {
     const int result = initializeReader();
+    if (!result && kobalt::nativePowerCategory)
+        kobalt::bluetoothCategoryCaller =
+                kobalt::resolveStandbyCaller("_ZN16BluetoothManagerD0Ev", bluetoothVetoCaller);
     if (result || kobalt::nickelFixInstalled())
         return result;
     auto *nickel = dlopen("libnickel.so.1.0.0", RTLD_LAZY | RTLD_NOLOAD);
@@ -207,6 +211,12 @@ static nh_hook readerHooks[] = {
       .lib = "libnickel.so.1.0.0",
       .out = nh_symoutptr(kobalt::nativePowerStringToFile),
       .desc = "Defer reader standby if input arrives during preparation",
+      .optional = true },
+    { .sym = "_Z12powermanagerv",
+      .sym_new = "kobalt_power_category",
+      .lib = "libnickel.so.1.0.0",
+      .out = nh_symoutptr(kobalt::nativePowerCategory),
+      .desc = "Identify standby vetoes without enabling firmware logging",
       .optional = true },
     { .sym = "_ZN12PowerManager10canSuspendEv",
       .sym_new = "kobalt_can_suspend",

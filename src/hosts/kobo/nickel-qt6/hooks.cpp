@@ -1,5 +1,6 @@
 #include "../common/uninstall_marker.h"
 #include "hooks.h"
+#include "bluetooth_veto.h"
 #include "periodic_sync.h"
 #include "hosts/kobo/common/native_event_history.h"
 #include "hosts/kobo/common/native_tile_cover.h"
@@ -36,6 +37,39 @@ bool firmwareSupported()
 } // namespace kobalt::nickel_qt6
 
 using namespace kobalt::nickel_qt6;
+
+extern "C" void *nh_dlhook(void *, const char *, void *);
+
+namespace {
+bool (*nativeBluetoothUp)(const void *);
+quintptr bluetoothCaller = 0;
+
+bool observeBluetoothUp(const void *manager)
+{
+    const bool up = nativeBluetoothUp(manager);
+    if (up
+        && (reinterpret_cast<quintptr>(__builtin_return_address(0)) & ~quintptr(1))
+                == bluetoothCaller)
+        kobalt::observeStandbyVeto("BluetoothManager");
+    return up;
+}
+
+} // namespace
+
+void kobalt::nickel_qt6::installBluetoothVetoHook()
+{
+    bluetoothCaller =
+            kobalt::resolveStandbyCaller("_ZN16BluetoothManager8stopScanEv", bluetoothVetoCaller);
+    if (!bluetoothCaller)
+        return;
+    auto *nickel = dlopen("libnickel.so.1.0.0", RTLD_LAZY | RTLD_NOLOAD);
+    if (!nickel)
+        return;
+    nativeBluetoothUp = reinterpret_cast<decltype(nativeBluetoothUp)>(nh_dlhook(
+            nickel, "_ZNK16BluetoothManager2upEv", reinterpret_cast<void *>(observeBluetoothUp)));
+    dlclose(nickel);
+}
+
 static nh_hook readerHooks[] = {
     { .sym = "_ZN5Event12setExtraDataE4QMapI7QString8QVariantE",
       .sym_new = "kobalt_event_set_extra_data",
@@ -156,6 +190,12 @@ static nh_hook readerHooks[] = {
       .lib = "libnickel.so.1.0.0",
       .out = nh_symoutptr(kobalt::nativeSuspendDeviceWithAlarm),
       .desc = "Trace native alarm standby calls when diagnostics are enabled",
+      .optional = true },
+    { .sym = "_Z12powermanagerv",
+      .sym_new = "kobalt_power_category",
+      .lib = "libnickel.so.1.0.0",
+      .out = nh_symoutptr(kobalt::nativePowerCategory),
+      .desc = "Identify standby vetoes without enabling firmware logging",
       .optional = true },
     { .sym = "_ZN12PowerManager10canSuspendEv",
       .sym_new = "kobalt_can_suspend",

@@ -145,7 +145,7 @@ public:
     std::function<bool()> readerInputActive;
     static bool protectStandbyInput();
     static void disconnected();
-    static bool canSuspend(bool nickelAllows = true);
+    static bool canSuspend(bool nickelAllows = true, const StandbyCheck *check = nullptr);
     // For the scenario player: true makes canSuspend answer false, so Nickel's
     // standby leaves the device awake while a run lasts.
     static void holdAwake(bool hold);
@@ -176,6 +176,7 @@ private:
     void powerEvent(const char *event, QJsonObject fields);
     void recordRadioState(const char *phase);
     SleepEvidence sleepStart;
+    StandbyReasons sleepRefusals;
     bool measuringSleep = false;
     std::function<void()> scanDone;
     bool eventFilter(QObject *object, QEvent *event) override;

@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <sys/types.h>
+#include <cstdint>
 
 namespace kobalt {
 extern ssize_t (*nativePowerWrite)(int, const void *, size_t);
@@ -38,6 +39,40 @@ struct SleepEvidence
 };
 
 void recordStandbyRefusal(bool nickel);
+
+// A manager can consult its log category twice for one veto. Several
+// managers can refuse the same synchronous check.
+extern const void *(*nativePowerCategory)();
+extern quintptr bluetoothCategoryCaller;
+quintptr standbyDenialCaller(quintptr start, size_t bytes);
+using StandbyCallerMatcher = std::uintptr_t (*)(std::uintptr_t, std::uintptr_t, std::size_t);
+quintptr resolveStandbyCaller(const char *anchor, StandbyCallerMatcher match);
+
+struct StandbyCheck
+{
+    bool requested = false;
+    const char *managers[11] = {};
+    bool run(bool (*check)(void *), void *manager);
+};
+
+void observeStandbyRequest();
+void observeStandbyVeto(const char *manager);
+
+// GUI-thread counters for one sleep interval. Keep the retry path allocation-free.
+struct StandbyReasons
+{
+    void add(const char *reason);
+    QJsonObject fields() const;
+
+    struct Count
+    {
+        char name[40] = {};
+        unsigned count = 0;
+    };
+
+    Count reasons[16];
+    unsigned other = 0;
+};
 
 quint64 activePowerWrite();
 void initializeStandbyDiagnostics();

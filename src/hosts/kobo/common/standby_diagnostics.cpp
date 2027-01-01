@@ -5,12 +5,17 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMap>
+#include <QScopedValueRollback>
 #include <QRegularExpression>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
+#if defined(KOBALT_READER_HARDWARE) && defined(Q_OS_LINUX)
+#  include <dlfcn.h>
+#  include <link.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 #ifdef Q_OS_LINUX
@@ -71,6 +76,8 @@ struct Trace
 };
 
 thread_local Trace trace;
+
+thread_local StandbyCheck *currentCheck = nullptr;
 thread_local bool countingSuspend = false;
 std::atomic<unsigned> suspendWrites{ 0 }, failedWrites{ 0 };
 std::atomic<unsigned> nickelVetoes{ 0 }, kobaltVetoes{ 0 };
@@ -385,6 +392,198 @@ extern "C" __attribute__((visibility("default"))) ssize_t kobalt_touch_read(int 
         diagnostic("input-driver-read", fields, false);
     }
     errno = error;
+    return result;
+}
+
+const void *(*nativePowerCategory)();
+
+// Some handlers (notably FSSyncManager) also log when allowing suspend.
+// Only accept a category return followed by a known Thumb denial path:
+// test debug logging, branch to the debug message, otherwise store false
+// through the permission request. The hook itself establishes the callee.
+quintptr standbyDenialCaller(quintptr start, size_t bytes)
+{
+    static constexpr std::uint16_t paths[][5] = {
+        { 0x7a03, 0xb92b, 0x2300, 0x3720, 0x7023 }, { 0x7a03, 0xb92b, 0x2300, 0x3728, 0x7023 },
+        { 0x7a03, 0xb95b, 0x2300, 0x3720, 0x7023 }, { 0x7a03, 0xb963, 0x2300, 0x371c, 0x702b },
+        { 0x7a03, 0xb9a3, 0x2300, 0x702b, 0x373c }, { 0x7a03, 0xb973, 0x2300, 0x4a44, 0x7023 },
+        { 0x7a03, 0xb9fb, 0x2300, 0x4a22, 0x702b }, { 0x7a03, 0xb913, 0x2300, 0x7023, 0xe7ec },
+        { 0x7a03, 0xb913, 0x2300, 0x7023, 0xe7eb }, { 0x7a03, 0xb913, 0x2300, 0x702b, 0xe7ec },
+        { 0x7a03, 0xb983, 0x2300, 0x702b, 0x4a1a }, { 0x7a03, 0xb993, 0x2300, 0x702b, 0x4a1c },
+        { 0x7a03, 0x2b00, 0xd12d, 0x2300, 0x7033 }, { 0x7a03, 0x2b00, 0xd12e, 0x2300, 0x7033 },
+        { 0x7a03, 0x2b00, 0xd175, 0x2300, 0x702b },
+    };
+    quintptr found = 0;
+    for (size_t i = 0; i + sizeof(paths[0]) <= bytes; i += 2) {
+        const auto *code = reinterpret_cast<const unsigned char *>(start + i);
+        if (code[0] != 0x03 || code[1] != 0x7a)
+            continue;
+        for (const auto &path : paths) {
+            if (std::memcmp(code, path, sizeof(path)) != 0)
+                continue;
+            if (found)
+                return 0;
+            found = start + i;
+        }
+    }
+    return found;
+}
+
+#if defined(KOBALT_READER_HARDWARE) && defined(Q_OS_LINUX)
+namespace {
+// A Qt connection can predate our plugin. Nickel checks the powermanager
+// category on the veto branch even with debug logging off. Resolve the
+// exported handler ranges once, never during a standby decision.
+struct VetoSite
+{
+    const char *name;
+    const char *symbol;
+    quintptr caller = 0;
+};
+
+VetoSite vetoSites[] = {
+    { "PlugWorkflowManager", "_ZN19PlugWorkflowManager16onAboutToSuspendEP17PermissionRequest" },
+    { "WirelessManager", "_ZN15WirelessManager16onAboutToSuspendEP17PermissionRequest" },
+    { "PeriodicSyncScheduler",
+      "_ZN21PeriodicSyncScheduler16onAboutToSuspendEP17PermissionRequest" },
+    { "N3SyncManager", "_ZN13N3SyncManager16onAboutToSuspendEP17PermissionRequest" },
+    { "FSSyncManager", "_ZN13FSSyncManager16onAboutToSuspendEP17PermissionRequest" },
+    { "N3PowerWorkflowManager",
+      "_ZN22N3PowerWorkflowManager16onAboutToSuspendEP17PermissionRequest" },
+    { "PowerTimer", "_ZN10PowerTimer16onAboutToSuspendEP17PermissionRequest" },
+    { "KepubBookReader", "_ZN15KepubBookReader14aboutToSuspendEP17PermissionRequest" },
+    { "ScopedSuspendDisable", "_ZN20ScopedSuspendDisable11vetoSuspendEP17PermissionRequest" },
+    { "DemoModeWatchdog", "_ZN16DemoModeWatchdog16onAboutToSuspendEP17PermissionRequest" },
+};
+
+} // namespace
+
+quintptr bluetoothCategoryCaller = 0;
+
+quintptr resolveStandbyCaller(const char *anchor, StandbyCallerMatcher match)
+{
+    auto *symbol = dlsym(RTLD_DEFAULT, anchor);
+    Dl_info info{};
+    void *extra = nullptr;
+    if (!symbol || !(reinterpret_cast<quintptr>(symbol) & 1)
+        || !dladdr1(symbol, &info, &extra, RTLD_DL_SYMENT) || !extra || !info.dli_sname
+        || std::strcmp(info.dli_sname, anchor) != 0)
+        return 0;
+
+    struct Lookup
+    {
+        Dl_info owner;
+        StandbyCallerMatcher match;
+        size_t size;
+        quintptr caller;
+    } lookup{ info, match, static_cast<const ElfW(Sym) *>(extra)->st_size, 0 };
+
+    dl_iterate_phdr(
+            [](dl_phdr_info *module, size_t, void *data) {
+                auto &result = *static_cast<Lookup *>(data);
+                const auto &owner = result.owner;
+                if (module->dlpi_addr != reinterpret_cast<quintptr>(owner.dli_fbase))
+                    return 0;
+                for (int i = 0; i < module->dlpi_phnum; ++i) {
+                    const auto &p = module->dlpi_phdr[i];
+                    if (p.p_type != PT_LOAD || (p.p_flags & (PF_R | PF_X)) != (PF_R | PF_X))
+                        continue;
+                    const auto start = reinterpret_cast<quintptr>(owner.dli_saddr) & ~quintptr(1);
+                    const auto base = module->dlpi_addr + p.p_vaddr;
+                    if (start < base || start - base >= p.p_filesz
+                        || result.size > p.p_filesz - (start - base))
+                        continue;
+                    result.caller = result.match ? result.match(start, base, p.p_filesz)
+                                                 : standbyDenialCaller(start, result.size);
+                    if (result.caller)
+                        break;
+                }
+                return 1;
+            },
+            &lookup);
+    return lookup.caller;
+}
+
+namespace {
+void resolveVetoSites()
+{
+    if (nativePowerCategory)
+        for (auto &site : vetoSites)
+            site.caller = resolveStandbyCaller(site.symbol, nullptr);
+}
+} // namespace
+
+extern "C" __attribute__((visibility("default"))) const void *kobalt_power_category()
+{
+    if (currentCheck) {
+        const auto caller = reinterpret_cast<quintptr>(__builtin_return_address(0)) & ~quintptr(1);
+        if (bluetoothCategoryCaller && caller == bluetoothCategoryCaller)
+            observeStandbyVeto("BluetoothManager");
+        for (const auto &site : vetoSites) {
+            if (caller == site.caller) {
+                observeStandbyVeto(site.name);
+                break;
+            }
+        }
+    }
+    return nativePowerCategory();
+}
+#endif
+
+bool StandbyCheck::run(bool (*check)(void *), void *manager)
+{
+    QScopedValueRollback<StandbyCheck *> scope(currentCheck);
+    currentCheck = this;
+    return check(manager);
+}
+
+void observeStandbyRequest()
+{
+    if (currentCheck)
+        currentCheck->requested = true;
+}
+
+void observeStandbyVeto(const char *manager)
+{
+    if (!currentCheck)
+        return;
+    for (auto &seen : currentCheck->managers) {
+        if (seen == manager)
+            return;
+        if (!seen) {
+            seen = manager;
+            return;
+        }
+    }
+}
+
+void StandbyReasons::add(const char *reason)
+{
+    for (auto &entry : reasons) {
+        if (!entry.count) {
+            const auto length = std::strlen(reason);
+            if (length >= sizeof(entry.name))
+                break;
+            std::memcpy(entry.name, reason, length + 1);
+        } else if (std::strcmp(entry.name, reason) != 0) {
+            continue;
+        }
+        ++entry.count;
+        return;
+    }
+    ++other;
+}
+
+QJsonObject StandbyReasons::fields() const
+{
+    QJsonObject result;
+    for (const auto &entry : reasons) {
+        if (!entry.count)
+            break;
+        result[QString::fromLatin1(entry.name)] = double(entry.count);
+    }
+    if (other)
+        result["other"] = double(other);
     return result;
 }
 
@@ -740,6 +939,9 @@ void sampleStandbyEvidence(quint64 attempt, const char *phase)
 
 void initializeStandbyDiagnostics()
 {
+#if defined(KOBALT_READER_HARDWARE) && defined(Q_OS_LINUX)
+    resolveVetoSites();
+#endif
     if (!diagnosticsActive())
         return;
     diagnostic("standby-diagnostic-capabilities",

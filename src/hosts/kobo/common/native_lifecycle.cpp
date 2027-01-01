@@ -364,7 +364,9 @@ extern "C" __attribute__((visibility("default"))) void kobalt_usb_about_to_conne
 
 extern "C" __attribute__((visibility("default"))) bool kobalt_can_suspend(void *manager)
 {
-    return NativeLifecycle::canSuspend(nativeCanSuspend(manager));
+    StandbyCheck check;
+    const bool allowed = check.run(nativeCanSuspend, manager);
+    return NativeLifecycle::canSuspend(allowed, &check);
 }
 
 extern "C" __attribute__((visibility("default"))) void kobalt_usb_connect(void *manager)
@@ -439,6 +441,7 @@ NativeLifecycle::NativeLifecycle(QObject *parent) : QObject(parent)
 
 void NativeLifecycle::standbyRequested()
 {
+    observeStandbyRequest();
     if (diagnosticsActive())
         diagnostic("standby-request", {}, false);
 }
@@ -492,6 +495,7 @@ void NativeLifecycle::beginSleep(const char *source)
     const bool starting = !measuringSleep;
     if (starting) {
         sleepStart = SleepEvidence::snapshot();
+        sleepRefusals = {};
         measuringSleep = true;
     }
     wakeRetry.stop();
@@ -570,7 +574,11 @@ void NativeLifecycle::finishWake()
         const auto end = SleepEvidence::snapshot();
         powerEvent("sleep-end", {});
         recordRadioState("wake");
-        diagnostic("sleep-summary", end.since(sleepStart));
+        auto summary = end.since(sleepStart);
+        const auto reasons = sleepRefusals.fields();
+        if (!reasons.isEmpty())
+            summary["refusal_reasons"] = reasons;
+        diagnostic("sleep-summary", summary);
         measuringSleep = false;
     } else {
         powerEvent("reader-resumed", {});
@@ -636,12 +644,26 @@ const char *NativeLifecycle::standbyBlocker()
     return active->beforeStandby ? active->beforeStandby() : nullptr;
 }
 
-bool NativeLifecycle::canSuspend(bool nickelAllows)
+bool NativeLifecycle::canSuspend(bool nickelAllows, const StandbyCheck *check)
 {
     // Nickel decides first. Preparing Kobalt for standby can queue a save.
     const char *reason = nickelAllows ? standbyBlocker() : "nickel";
-    if (reason)
+    if (reason) {
         recordStandbyRefusal(!nickelAllows);
+        if (active && active->measuringSleep) {
+            auto &reasons = active->sleepRefusals;
+            if (nickelAllows || !check)
+                reasons.add(reason);
+            else if (!check->managers[0])
+                reasons.add(check->requested ? "unknown-manager" : "no-request-observed");
+            else
+                for (auto *manager : check->managers) {
+                    if (!manager)
+                        break;
+                    reasons.add(manager);
+                }
+        }
+    }
     static const char *previous = nullptr;
     static quint64 attempts = 0;
     if (!diagnosticsActive()) {

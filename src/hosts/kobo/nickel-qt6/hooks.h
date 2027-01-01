@@ -6,6 +6,7 @@ class QWidget;
 namespace kobalt::nickel_qt6 {
 bool firmwareSupported();
 int initializeReader();
+void installBluetoothVetoHook();
 #ifdef KOBALT_READER_HARDWARE
 bool uninstallReader();
 #endif

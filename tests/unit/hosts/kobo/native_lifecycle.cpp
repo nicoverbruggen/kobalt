@@ -1,3 +1,5 @@
+#include "hosts/kobo/nickel-qt5/bluetooth_veto.h"
+#include "hosts/kobo/nickel-qt6/bluetooth_veto.h"
 #include "hosts/kobo/common/last_boot.h"
 #include "hosts/kobo/common/startup_recovery.h"
 #include "hosts/kobo/common/native_lifecycle.h"
@@ -25,6 +27,7 @@ extern "C" void kobalt_power_off(void *, bool);
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <QThread>
@@ -284,12 +287,56 @@ static void lastSuccessfulBoot()
             "A downgrade with unavailable firmware was not recorded");
 }
 
+static void bluetoothVetoSite()
+{
+    // Thumb instructions relative to BluetoothManagerD0Ev in 4.38.23852.
+    QByteArray code(0x48, 0);
+    code += QByteArray::fromHex("5b6888681d6863f75aea0028e7d02bf72aed037a13b900232b70e0e72bf722ed");
+    const auto base = reinterpret_cast<std::uintptr_t>(code.data());
+    require(kobalt::nickel_qt5::bluetoothVetoCaller(base, base, code.size()) == base + 0x5a,
+            "Expected the first category return address on the Bluetooth denial path");
+    require(!kobalt::nickel_qt5::bluetoothVetoCaller(base, base, code.size() - 1)
+                    && !kobalt::nickel_qt5::bluetoothVetoCaller(base, base + 2, code.size()),
+            "Bluetooth matcher accepted a partial mapping");
+    for (int i = 0x48; i < code.size(); ++i) {
+        code.data()[i] ^= 1;
+        require(!kobalt::nickel_qt5::bluetoothVetoCaller(base, base, code.size()),
+                "Bluetooth attribution survived a changed decision sequence");
+        code.data()[i] ^= 1;
+    }
+    // Firmware 6.1 calls up() before branching over the slot teardown.
+    QByteArray newer(0x150, 0);
+    newer += QByteArray::fromHex("5b6890681d68d0f518edf0b9");
+    newer += QByteArray(62, 0);
+    newer += QByteArray::fromHex("1b4b02a8e158fef7b8fd9df80c3013b900232b70d5e7");
+    const auto stop = reinterpret_cast<std::uintptr_t>(newer.data());
+    const auto match = kobalt::nickel_qt6::bluetoothVetoCaller;
+    require(match(stop, stop, newer.size()) == stop + 0x15a,
+            "Expected the Bluetooth query return address");
+    require(!match(stop, stop, newer.size() - 1), "Accepted truncated Bluetooth denial");
+    for (int i = 0x150; i < newer.size(); ++i) {
+        if (i >= 0x150 + 12 && i < 0x150 + 74)
+            continue;
+        newer.data()[i] ^= 1;
+        require(!match(stop, stop, newer.size()), "Accepted changed Bluetooth query or denial");
+        newer.data()[i] ^= 1;
+    }
+}
+
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
     require(QString::fromLatin1(kobalt::nickel::selectionPath)
                     == QString::fromLatin1(kobalt::nickel::configDir) + "/config.json",
             "Kobo selection filename changed");
+    // FSSyncManager logs on both paths in firmware 5 and 6.
+    const std::uint16_t sync[] = { 0x7a03, 0x2b00, 0xd0eb, 0x6843, 0x466f,
+                                   0x7a03, 0x2b00, 0xd175, 0x2300, 0x702b };
+    const auto address = reinterpret_cast<quintptr>(sync);
+    require(!kobalt::standbyDenialCaller(address, sizeof(sync) - 1)
+                    && kobalt::standbyDenialCaller(address, sizeof(sync)) == address + 10,
+            "An allow-path log must never count as a suspend veto");
+    bluetoothVetoSite();
     sharedBatteryNotification();
     lastSuccessfulBoot();
     QTemporaryDir root;
@@ -637,9 +684,20 @@ int main(int argc, char **argv)
             }
             if (name == "sleep-summary") {
                 ++summaries;
-                require(event.value("nickel_refusals").toInt() == 1
-                                && event.value("kobalt_refusals").toInt() >= 1,
-                        "Sleep summary must distinguish firmware and reader vetoes");
+                const auto reasons = event.value("refusal_reasons").toObject();
+                require(event.value("nickel_refusals").toInt() == 5
+                                && event.value("kobalt_refusals").toInt() >= 1
+                                && reasons.value("no-request-observed").toInt() == 1
+                                && reasons.value("unknown-manager").toInt() == 2
+                                && reasons.value("PlugWorkflowManager").toInt() == 2
+                                && reasons.value("WirelessManager").toInt() == 2
+                                && reasons.value("BluetoothManager").toInt() == 2,
+                        "Sleep summary lost or double-counted a standby veto");
+                int total = 0;
+                for (auto count : reasons)
+                    total += count.toInt();
+                require(total == 9 + event.value("kobalt_refusals").toInt(),
+                        "Count each manager once per refused check");
             }
             if ((name == "sleep-start" || name == "sleep-end")
                 && event.value("battery_usage").toInt() > previousSamples)
@@ -649,7 +707,29 @@ int main(int argc, char **argv)
         emit power->aboutToSleep();
         QCoreApplication::processEvents();
         require(!kobalt::NativeLifecycle::canSuspend(), "Sleep suspended an accepted save");
-        require(!kobalt::NativeLifecycle::canSuspend(false), "A firmware veto was ignored");
+        kobalt::nativeCanSuspend = [](void *) { return false; };
+        require(!kobalt_can_suspend(standby), "A pre-signal refusal was ignored");
+        kobalt::nativeCanSuspend = [](void *manager) {
+            emit static_cast<PowerManager *>(manager)->aboutToSuspend(nullptr);
+            return false;
+        };
+        require(!kobalt_can_suspend(standby), "An unobserved slot veto was ignored");
+        kobalt::nativeCanSuspend = [](void *manager) {
+            kobalt::observeStandbyVeto("PlugWorkflowManager");
+            kobalt::observeStandbyVeto("BluetoothManager");
+            emit static_cast<PowerManager *>(manager)->aboutToSuspend(nullptr);
+            kobalt::observeStandbyVeto("WirelessManager");
+            kobalt::observeStandbyVeto("WirelessManager");
+            return false;
+        };
+        require(!kobalt_can_suspend(standby) && !kobalt_can_suspend(standby),
+                "A repeated firmware veto was ignored");
+        kobalt::nativeCanSuspend = [](void *manager) {
+            emit static_cast<PowerManager *>(manager)->aboutToSuspend(nullptr);
+            return false;
+        };
+        require(!kobalt_can_suspend(standby), "An earlier unknown veto was ignored");
+        kobalt::nativeCanSuspend = [](void *) { return true; };
         require(kobalt::NativeLifecycle::onboardSettingsAvailable(),
                 "Sleep alone must permit the Wi-Fi settings check");
         pending = false;
@@ -667,6 +747,48 @@ int main(int argc, char **argv)
                 "USB disconnect without sleep must not fabricate another wake");
         kobalt::setDiagnosticObserver({});
         require(snapshots == 2, "Battery readings were missing from sleep diagnostics");
+    }
+    // Replay the long overnight refusal run with no diagnostic observer. An
+    // observer itself enables detailed logging, unlike a regular release.
+    {
+        kobalt::setDetailedDiagnostics(false);
+        require(!kobalt::diagnosticsActive(), "Expected regular diagnostics");
+        kobalt::clearDiagnosticLog();
+        power->asleep = power->visible = true;
+        emit power->aboutToSleep();
+        QCoreApplication::processEvents();
+        const int before = samples;
+        kobalt::nativeCanSuspend = [](void *manager) {
+            emit static_cast<PowerManager *>(manager)->aboutToSuspend(nullptr);
+            kobalt::observeStandbyVeto("PeriodicSyncScheduler");
+            return false;
+        };
+        for (int i = 0; i < 7805; ++i)
+            require(!kobalt_can_suspend(standby), "A scheduler veto was lost");
+        require(samples == before, "Refusals sampled the battery");
+        kobalt::nativeCanSuspend = [](void *) { return true; };
+        wake();
+        std::thread drain([] { require(kobalt::flushDiagnostics(), "Log did not drain"); });
+        drain.join();
+        QFile log(kobalt::diagnosticLogPath());
+        require(log.open(QIODevice::ReadOnly), "Missing regular diagnostics");
+        int summaries = 0;
+        while (!log.atEnd()) {
+            const auto entry = QJsonDocument::fromJson(log.readLine()).object();
+            const auto event = entry.value("event").toString();
+            require(event != "standby-request" && !event.startsWith("standby-refus"),
+                    "Regular logs recorded individual standby checks");
+            if (event == "sleep-summary") {
+                const auto reasons = entry.value("refusal_reasons").toObject();
+                require(reasons.size() == 1
+                                && reasons.value("PeriodicSyncScheduler").toInt() == 7805
+                                && entry.value("nickel_refusals").toInt() == 7805,
+                        "Regular diagnostics lost refusals or retained an earlier sleep");
+                ++summaries;
+            }
+        }
+        require(summaries == 1, "Expected one regular sleep summary");
+        kobalt::setDetailedDiagnostics(true);
     }
     // A failed reader save can wait in memory only while Nickel owns sleep.
     {

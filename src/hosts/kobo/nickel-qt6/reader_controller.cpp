@@ -736,6 +736,7 @@ int initialize()
     coreInitialized = true;
 #endif
     kobalt::diagnostic("startup-listening");
+    installBluetoothVetoHook();
     return 0;
 }
 } // namespace

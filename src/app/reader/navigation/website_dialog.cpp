@@ -1,7 +1,6 @@
 #include "website_dialog.h"
 #include "ui/controls/labels/private_text_label.h"
 #include "ui/controls/labels/interface_label.h"
-#include "ui/controls/text.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/buttons/cell_button.h"
 #include "ui/controls/icons.h"
@@ -15,6 +14,9 @@
 #include "ui/style/private_text.h"
 #include "ui/style/look.h"
 #include <QPainter>
+#include <QScrollArea>
+#include <QTextEdit>
+#include <QtMath>
 
 namespace kobalt {
 namespace metrics = ui::metrics;
@@ -37,21 +39,15 @@ public:
 
 WebsiteDialog::WebsiteDialog(QWidget *parent)
     : ui::ChoiceModal(parent,
-                      { " ", strings::get("link_panel.browser_confirmation"), {}, "browserPrompt" },
+                      { {}, strings::get("link_panel.browser_confirmation"), {}, "browserPrompt" },
                       { strings::get("common.cancel"), "linkNo" },
                       { strings::get("link_panel.open_browser"), "linkOpen" })
 {
     setObjectName("browserConfirmation");
     auto *content = card();
-    address = descriptionLabel();
-    address->setObjectName("browserUrl");
-    auto *heading = address->parentWidget();
-    auto *headingRows = static_cast<QVBoxLayout *>(heading->layout());
-    headingRows->removeWidget(address);
+    auto *headingRows = titleLabel()->parentWidget()->layout();
     headingRows->setContentsMargins(metrics::chrome::inset, metrics::notice::cardMargins.top(),
                                     metrics::chrome::inset, metrics::notice::headingGap);
-    address->setMinimumHeight(0);
-    address->setMaximumHeight(QWIDGETSIZE_MAX);
     // Keep the scroll area in the card's body. Qt's nested height-for-width
     // layout can undercount it when the footer switches to stacked buttons.
     auto *addressRow = new QWidget(content);
@@ -59,24 +55,36 @@ WebsiteDialog::WebsiteDialog(QWidget *parent)
     addressLayout->setContentsMargins(metrics::chrome::inset, 0, metrics::chrome::inset,
                                       metrics::notice::cardMargins.bottom());
     addressLayout->setSpacing(0);
-    scroll = new WebsiteAddressScrollArea(addressRow);
-    scroll->setObjectName("browserUrlScroll");
+    if (ui::hostSheet()) {
+        // Under a host sheet, retain Kobalt's nonselectable label and painting.
+        auto *area = new WebsiteAddressScrollArea(addressRow);
+        address = new ui::InterfaceLabel(area);
+        address->setObjectName("browserUrl");
+        address->setTextFormat(Qt::PlainText);
+        address->setWordWrap(true);
+        address->setAlignment(Qt::AlignHCenter | Qt::AlignTop);
+        address->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        ui::setTreeLook(address, ui::looks::font(chrome::descriptionText));
+        area->setObjectName("browserUrlScroll");
+        area->setWidgetResizable(true);
+        area->setWidget(address);
+        scroll = area;
+    } else {
+        // A selectable QLabel clips unbroken paths. Let the same document wrap,
+        // hit-test and paint the address and its selection.
+        selectableAddress = new QTextEdit(addressRow);
+        selectableAddress->setObjectName("browserUrl");
+        selectableAddress->setReadOnly(true);
+        selectableAddress->setTabChangesFocus(true);
+        selectableAddress->setTextInteractionFlags(Qt::TextSelectableByMouse
+                                                   | Qt::TextSelectableByKeyboard);
+        selectableAddress->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        selectableAddress->document()->setDocumentMargin(0);
+        ui::setLook(selectableAddress, ui::looks::font(chrome::descriptionText));
+        ui::setLook(selectableAddress->viewport(), ui::Look().filled(ui::Tone::Paper));
+        scroll = selectableAddress;
+    }
     scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setWidgetResizable(true);
-    address->setTextFormat(Qt::PlainText);
-    address->setWordWrap(true);
-    address->setAlignment(Qt::AlignCenter | Qt::AlignTop);
-    address->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    // An address has no words to balance, so it wraps as Qt wraps it, with or
-    // without a selection. Labels paint their own text under a host's
-    // application sheet, without a selection, so the address is selectable
-    // only on other hosts.
-    if (auto *label = dynamic_cast<ui::InterfaceLabel *>(address))
-        label->setBalancedWrapping(false);
-    if (!ui::hostSheet())
-        address->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-    ui::setTreeLook(address, ui::looks::font(chrome::descriptionText));
-    scroll->setWidget(address);
     addressLayout->addWidget(scroll);
     content->rows()->insertWidget(1, addressRow);
     error = new ui::InterfaceLabel(strings::get("link_panel.browser_unavailable"), content);
@@ -109,7 +117,11 @@ WebsiteDialog::WebsiteDialog(QWidget *parent)
 void WebsiteDialog::open(const QString &target)
 {
     destination = target;
-    address->setText(target);
+    if (selectableAddress) {
+        selectableAddress->setPlainText(target);
+        selectableAddress->setAlignment(Qt::AlignHCenter);
+    } else
+        address->setText(target);
     const QUrl url(target, QUrl::StrictMode);
     const bool available = url.isValid() && !url.host().isEmpty()
             && (url.scheme() == "http" || url.scheme() == "https") && browserAvailable
@@ -131,12 +143,21 @@ void WebsiteDialog::arrange()
     const int textWidth = qMax(1,
                                width - margins.left() - margins.right() - headingMargins.left()
                                        - headingMargins.right());
-    address->ensurePolished();
+    int textHeight;
+    if (selectableAddress) {
+        selectableAddress->ensurePolished();
+        auto *document = selectableAddress->document();
+        document->setTextWidth(textWidth);
+        textHeight = qCeil(document->size().height());
+        // The live viewport may already be narrower because of its scrollbar.
+        document->setTextWidth(selectableAddress->viewport()->width());
+    } else {
+        address->ensurePolished();
+        textHeight = address->heightForWidth(textWidth);
+    }
     // Qt shows the scroll bar even for a short address that fits. Show it
     // only for an address taller than the box.
-    const int needed =
-            qMax<int>(ui::px(60),
-                      ui::wrappedInterfaceTextHeight(address->text(), address->font(), textWidth));
+    const int needed = qMax<int>(ui::px(60), textHeight);
     const int most = qMax<int>(chrome::actionHeight, height() / 3);
     scroll->setVerticalScrollBarPolicy(needed > most ? Qt::ScrollBarAsNeeded
                                                      : Qt::ScrollBarAlwaysOff);

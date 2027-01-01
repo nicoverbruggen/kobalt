@@ -15,9 +15,38 @@
 #include "app/reader/navigation/website_dialog.h"
 #include "hosts/kobo/common/browser_handoff.h"
 #include <QApplication>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QScrollBar>
+#include <QTextEdit>
 #include <QVariant>
 #include <QtMath>
 #include "check.h"
+
+static void checkAddressSelection(QTextEdit *url, const QString &address)
+{
+    require(url && url->isReadOnly(), "Website address is missing or editable");
+    auto *view = url->viewport();
+    url->setFocus();
+    const auto before = view->grab().toImage();
+    const auto mouse = [&](QEvent::Type type, QPoint point, Qt::MouseButton button,
+                           Qt::MouseButtons buttons) {
+        QMouseEvent event(type, point, view->mapToGlobal(point), button, buttons, Qt::NoModifier);
+        QApplication::sendEvent(view, &event);
+    };
+    const QPoint start(1, 1), end(view->width() - 2, view->height() - 2);
+    mouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton);
+    mouse(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton);
+    mouse(QEvent::MouseButtonRelease, end, Qt::LeftButton, Qt::NoButton);
+    require(url->textCursor().selectedText() == address, "Dragging across the address missed text");
+    const auto selected = view->grab().toImage();
+    QKeyEvent left(QEvent::KeyPress, Qt::Key_Left, Qt::ShiftModifier);
+    QApplication::sendEvent(url, &left);
+    require(url->textCursor().selectedText() == address.chopped(1),
+            "Shift+Left did not shorten the address selection");
+    require(selected != before, "Dragging across the address left no visible selection");
+    require(view->grab().toImage() != selected, "Address highlight ignored Shift+Left");
+}
 
 void checkLinkPanel()
 {
@@ -130,6 +159,8 @@ void checkLinkPanel()
         const QString address = "https://example.org/";
         website.open(address);
         QApplication::processEvents();
+        auto *addressView = website.findChild<QTextEdit *>("browserUrl");
+        checkAddressSelection(addressView, address);
         auto *confirm = website.findChild<QPushButton *>("linkOpen");
         require(confirm && !confirm->isEnabled(),
                 "Unavailable browser did not disable confirmation");
@@ -155,12 +186,17 @@ void checkLinkPanel()
             kobalt::WebsiteDialog large(&browserHost);
             large.browserAvailable = [] { return true; };
             large.secondaryButton()->setText("Keep reading without opening the browser");
-            large.open(address);
+            const auto wrapped = address + QString("chapter").repeated(10);
+            large.open(wrapped);
             QApplication::processEvents();
             auto *card = large.card();
             auto *cancel = large.secondaryButton();
             auto *heading = card->findChild<QLabel *>("browserPrompt");
-            auto *url = card->findChild<QLabel *>("browserUrl");
+            auto *url = card->findChild<QTextEdit *>("browserUrl");
+            checkAddressSelection(url, wrapped);
+            require(!url->horizontalScrollBar()->isVisible()
+                            && !url->verticalScrollBar()->isVisible(),
+                    "A wrapped website address did not fit the dialog");
             require(url->mapTo(card, QPoint()).y() - heading->mapTo(card, QPoint()).y()
                                     - heading->height()
                             == int(kobalt::ui::metrics::notice::headingGap),
@@ -176,5 +212,27 @@ void checkLinkPanel()
                     "Large-text browser prompt lost its footer frame");
         }
         kobalt::ui::setLargeText(savedScale);
+        const auto longPath = address + QString("chapter").repeated(200);
+        // Repeat the layout with the vertical scrollbar already taking up space.
+        for (int pass = 0; pass < 2; ++pass) {
+            website.open(longPath);
+            QApplication::processEvents();
+            require(addressView->verticalScrollBar()->isVisible()
+                            && !addressView->horizontalScrollBar()->isVisible(),
+                    "The long address should scroll vertically only");
+        }
+        const auto previousSheet = qApp->styleSheet();
+        qApp->setStyleSheet("QLabel { color: black; }");
+        {
+            kobalt::WebsiteDialog styled(&browserHost);
+            styled.open(address);
+            QApplication::processEvents();
+            auto *label = styled.findChild<QLabel *>("browserUrl");
+            require(label && label->isVisible() && label->text() == address
+                            && !(label->textInteractionFlags()
+                                 & (Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard)),
+                    "Host style sheet lost the plain website address");
+        }
+        qApp->setStyleSheet(previousSheet);
     }
 }

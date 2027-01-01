@@ -6,8 +6,10 @@
 #include "ui/dialogs/choice_modal.h"
 #include "engine/links.h"
 #include <QUrl>
-#include <QScrollArea>
+#include <QAbstractScrollArea>
 #include "ui/controls/paged_text.h"
+
+class QTextEdit;
 
 namespace kobalt {
 class WebsiteDialog : public ui::ChoiceModal
@@ -23,8 +25,9 @@ protected:
 
 private:
     QString destination;
-    QLabel *address, *error;
-    QScrollArea *scroll = nullptr;
+    QLabel *address = nullptr, *error;
+    QTextEdit *selectableAddress = nullptr;
+    QAbstractScrollArea *scroll = nullptr;
     QPushButton *confirm;
     void arrange();
 };

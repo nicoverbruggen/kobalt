@@ -1176,6 +1176,18 @@ Kobalt ends such a line box at the end of its page, in each column of a two-colu
 
 **Upstream:** not upstream. The breaks in the leading are a Blaze change.
 
+### A first-line indent pushes a floated image over the text
+
+**Summary:** A left float reserves space for the illustration, but a paragraph indent moves the image to the right. The first letters of each line beside it can disappear.
+
+Blaze stores the indent on the paragraph. Clearing it on the image fragment alone leaves the paragraph indent in effect. After collecting the fragments of a horizontal float, Blaze clears the paragraph indent when the only content is an image and any surrounding whitespace collapses. This also covers a floated paragraph with a span around the image. Floats with text keep their indent.
+
+Reproduced in Blaze with both forms in two EPUBs and covered by the [image proportions test](../../../tests/unit/engine/image_proportions.cpp).
+
+**Code:** `ldomNode::renderFinalBlock` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
+
+**Upstream:** By inspection at the recorded revision, upstream reads the first fragment’s indent and clears it for a directly floated image. It retains the indent for an inline image inside a floated paragraph.
+
 ### An inherited odd-pixel text-indent becomes hanging
 
 **Summary:** an inherited `text-indent` with an odd pixel value can turn into a hanging indent.

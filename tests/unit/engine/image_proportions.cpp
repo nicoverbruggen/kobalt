@@ -341,6 +341,23 @@ int main(int argc, char **argv)
                                                { "margin_pixels", 0 },
                                                { "top_margin_pixels", 0 },
                                                { "bottom_margin_pixels", 0 } });
+    // A paragraph indent must not push an image outside the space reserved for its float.
+    for (const auto &body :
+         { QByteArray("<p style='text-indent:2em'><img style='float:left' src='art.png'/></p>"),
+           QByteArray("<p style='text-indent:2em;float:left;max-width:50%'>"
+                      "<span><img src='art.png'/></span>\n  </p>") }) {
+        auto data = base;
+        data["c.xhtml"] = "<html xmlns='http://www.w3.org/1999/xhtml'><body>" + body
+                + "<p style='text-indent:0'>Text beside the illustration.</p></body></html>";
+        kobalt::EngineDocument model(kobalt::test::readerFonts());
+        QString error;
+        require(model.openResources(kobalt::test::memoryResources(data),
+                                    kobalt::test::resourceSizes(data), { 800, 1000 }, settings,
+                                    &error),
+                qPrintable(error));
+        const auto bounds = redBounds(model.image(0));
+        require(!bounds.isEmpty() && bounds.left() == 0, "Indent shifted a floated image");
+    }
     // At 129 visible images the regions collapse to one full-page rectangle.
     for (const int count : { 1, 129 }) {
         auto data = base;

@@ -24115,6 +24115,30 @@ int ldomNode::getSurroundingAddedHeight(bool account_height_below_strut_baseline
     return h;
 }
 
+// Blaze: pretty-printed XHTML can leave collapsible spaces around an image.
+static bool hasOnlyImage( LFormattedText * text )
+{
+    bool found = false;
+    for ( int i = 0; i < text->GetSrcCount(); i++ ) {
+        const src_text_fragment_t * src = text->GetSrcInfo(i);
+        if ( src->flags & LTEXT_SRC_IS_OBJECT ) {
+            if ( found || !(src->o.objflags & LTEXT_OBJECT_IS_IMAGE) )
+                return false;
+            found = true;
+        }
+        else {
+            if ( src->flags & LTEXT_FLAG_PREFORMATTED )
+                return false;
+            for ( int j = 0; j < src->t.len; j++ ) {
+                lChar32 c = src->t.text[j];
+                if ( c != ' ' && c != '\t' && c != '\r' && c != '\n' )
+                    return false;
+            }
+        }
+    }
+    return found;
+}
+
 /// formats final block
 // 'fmt' is the rect of the block node, and MUST have its width set
 // (as ::renderFinalBlock( this, f.get(), fmt...) needs it to compute text-indent in %
@@ -24185,6 +24209,12 @@ int ldomNode::renderFinalBlock(  LFormattedTextRef & frmtext, RenderRectAccessor
     // Add this node's inner content (text and children nodes) as source text
     // and image fragments into the empty LFormattedText object
     ::renderFinalBlock( this, f.get(), fmt, flags, 0, -1, lang_cfg );
+    // Blaze: the float reserves the image width without a first-line indent.
+    // Applying one would push the image over adjacent text.
+    ldomNode * parent = getParentNode();
+    if ( parent && parent->isEffectiveFloatingBox() && !css_wm_is_vertical(effective_writing_mode)
+            && hasOnlyImage(f.get()) )
+        f->setTextIndent(0, false);
     // We need to store this LFormattedTextRef in the cache for it to
     // survive when leaving this function (some callers do use it).
     cache.set( this, f );

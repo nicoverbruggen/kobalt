@@ -1106,6 +1106,16 @@ Blaze requests CMYK rows and converts them in place to opaque pixels. It treats 
 
 **Upstream:** present upstream by source inspection.
 
+### The first language to load a dictionary sets its break limits
+
+**Summary:** after an Indonesian book, English could break “slowly” as “slow-ly”.
+
+Reproduced in Blaze. Indonesian falls back to the US patterns with a minimum suffix of two letters. English uses the same patterns but requires three. The first lookup fixed the limits for every later use of that dictionary, even after the book closed. Blaze now caches each method by dictionary ID and both minimum lengths.
+
+**Code:** `HyphMan::getHyphMethodForDictionary` in [hyphman.cpp](crengine/src/hyphman.cpp).
+
+**Upstream:** present by source inspection. The cache uses only the dictionary ID.
+
 ### Norwegian language tags select English hyphenation
 
 **Summary:** the dictionary lookup recognizes `no` but misses Bokmål and Nynorsk.

@@ -434,6 +434,27 @@ static void open(kobalt::EngineDocument &model, const QByteArray &content, QSize
             qPrintable(error));
 }
 
+// The first book loads US patterns with the fallback two-letter suffix.
+// English requires three letters, even when those patterns are already loaded.
+static void checkLanguageHyphenation()
+{
+    const auto lines = [](const QByteArray &lang) {
+        kobalt::EngineDocument model(kobalt::test::readerFonts());
+        const auto book = "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>"
+                          "html,body,p{margin:0;padding:0;text-indent:0;text-align:left}"
+                          "</style></head><body><p lang='"
+                + lang + "'>It turned round and swam slowly back to her.</p></body></html>";
+        open(model, book, QSize(504, 480));
+        require(model.setHyphenation("on"), "Cannot enable hyphenation");
+        const auto hits = model.searchPage("slowly", 0).hits;
+        require(hits.size() == 1, "Missing word in hyphenation sample");
+        return model.rangeRects(hits.first().start, hits.first().end).size();
+    };
+    require(lines("id") == 2, "Fallback patterns should permit slow-ly");
+    require(lines("en") == 1, "English inherited the fallback two-letter suffix");
+    require(lines("id") == 2, "English changed the fallback hyphenation limits");
+}
+
 static void checkJustificationSwitch()
 {
     kobalt::EngineDocument model(kobalt::test::readerFonts());
@@ -642,6 +663,7 @@ int main(int argc, char **argv)
     // Keep the narrow CSS-pixel viewport used to distinguish these two
     // line-break modes. Device-density CSS sizing has its own reader check.
     const int previousPpi = kobalt::readingPpi.exchange(96);
+    checkLanguageHyphenation();
     checkParagraphSearch();
     checkThaiWraps();
     const auto strict = render("strict");

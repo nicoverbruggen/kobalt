@@ -276,8 +276,11 @@ HyphMethod * HyphMan::getHyphMethodForDictionary( lString32 id, int leftHyphenMi
         return &SOFTHYPHENS_HYPH;
     if ( p->getType() != HDT_DICT_ALAN && p->getType() != HDT_DICT_TEX )
         return &NO_HYPH;
+    // Blaze: English and the fallback share patterns but require different suffix lengths.
+    lString32 key = id;
+    key << U':' << fmt::decimal(leftHyphenMin) << U':' << fmt::decimal(rightHyphenMin);
     HyphMethod * method;
-    if ( _loaded_hyph_methods.get(id, method) ) {
+    if ( _loaded_hyph_methods.get(key, method) ) {
         // printf("getHyphMethodForDictionary reusing cached %s\n", UnicodeToUtf8(p->getFilename()).c_str());
         return method;
     }
@@ -298,7 +301,7 @@ HyphMethod * HyphMan::getHyphMethodForDictionary( lString32 id, int leftHyphenMi
     // printf("CRE: loaded hyphenation dict %s\n", UnicodeToUtf8(id).c_str());
     if ( newmethod->largest_overflowed_word )
         printf("CRE WARNING: %s: some hyphenation patterns were too long and have been ignored: increase MAX_PATTERN_SIZE from %d to %d\n", UnicodeToUtf8(id).c_str(), MAX_PATTERN_SIZE, newmethod->largest_overflowed_word);
-    _loaded_hyph_methods.set(id, newmethod);
+    _loaded_hyph_methods.set(key, newmethod);
     return newmethod;
 }
 

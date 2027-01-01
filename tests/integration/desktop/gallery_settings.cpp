@@ -440,6 +440,11 @@ void ScreenshotTests::kosyncChoice()
         QVERIFY(title->height() >= title->heightForWidth(title->width()));
         dialog->secondaryButton()->click();
         QTRY_VERIFY(!dialog);
+        // ChoiceProgressHttp rejects writes. Wait for the upload failure before
+        // turning the page for the next scene.
+        auto *status = fixture.window.readerWindow()->findChild<QLabel *>("kosyncStatus");
+        QVERIFY(status);
+        QTRY_COMPARE(status->text(), strings::get("kosync.server_error"));
     }
 }
 

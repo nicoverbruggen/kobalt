@@ -888,7 +888,6 @@ void KosyncPage::present()
             || status == strings::get("kosync.resumed");
     const bool pending = status == strings::get("kosync.pending");
     const bool neutral = status == strings::get("kosync.skipped")
-            || status == strings::get("kosync.kept_local")
             || status == strings::get("kosync.jump_pending")
             || status == strings::get("kosync.retry_later");
     const bool detail = !status.isEmpty() && !success && status != strings::get("kosync.signed_in")

@@ -310,7 +310,6 @@
 /* Arguments: %1 percentage read; %2 device name. */
 "kosync.resume_description" = "Another device saved a position at %1 (%2). Choose which position to keep.";
 "kosync.use_remote" = "Use synced position";
-"kosync.kept_local" = "Keeping your current reading position. It will be uploaded on the next sync.";
 "kosync.resumed" = "Resumed at the synced position.";
 
 /* app */

@@ -377,6 +377,7 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                         showOpening();
                     break;
                 case Coordinator::EventKind::Cancelled:
+                    syncAfterAnnotations = false;
                     annotationDecision = {};
                     inlineSync = false;
                     openingSync = false;
@@ -388,6 +389,7 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                         setStatus({});
                     break;
                 case Coordinator::EventKind::FinalStarted:
+                    syncAfterAnnotations = false;
                     annotationDecision = {};
                     inlineSync = false;
                     openingSync = false;
@@ -407,9 +409,12 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                             settingsPage->setServerSystem(client->serverSystemLabel());
                         }
                     }
+                    const bool syncKeptPosition = std::exchange(syncAfterAnnotations, false);
                     const QPointer<KosyncController> guard(this);
                     finish(fallback ? strings::get("crosspoint.fallback_title") : event.message,
                            event.finalUpload);
+                    if (guard && syncKeptPosition)
+                        synchronize(true);
                     if (guard && event.interactiveConnectionFailed && !callbacks.settingsVisible()
                         && callbacks.lifecycle().active()) {
                         page->notice = event.message;
@@ -1321,7 +1326,12 @@ void KosyncController::openChoice(const kosync::Progress &remote,
         coordinator->keepLocal();
         positionFailed = false;
         dismiss();
-        setStatus(strings::get("kosync.kept_local"));
+        // Re-read before uploading. Stay here resolves only the update we showed.
+        // An Android annotation retry can still be running behind this dialog.
+        if (coordinator->busy())
+            syncAfterAnnotations = true;
+        else
+            synchronize(true);
     };
     connect(dialog->secondaryButton(), &QPushButton::clicked, this, keep);
     // Closing the choice does not authorize a write over the remote position.

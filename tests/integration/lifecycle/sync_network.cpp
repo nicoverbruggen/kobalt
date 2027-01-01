@@ -473,7 +473,7 @@ void ReaderLifecycleTests::verifyKosyncChoice(const QString &decision)
     QTRY_VERIFY(!widget || !widget->isVisible());
     auto *status = host.window()->findChild<QLabel *>("kosyncStatus");
     if (decision == "keep") {
-        sync->click();
+        // Stay here completes the manual exchange without another Sync now.
         QTRY_COMPARE_WITH_TIMEOUT(status->text(), strings::get("kosync.up_to_date"), 12000);
     } else if (forward) {
         QTRY_COMPARE_WITH_TIMEOUT(status->text(), strings::get("kosync.resumed"), 12000);

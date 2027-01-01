@@ -106,7 +106,7 @@ The Automatic sync settings row appears only when Automatic sync is selected. Ta
 
 - Forward, Jump ahead is the bold action. Backward, Stay here is bold and focused, and Go back is the other action. Unresolvable positions show no graph, an unavailable chapter and the title Resume synced reading?, with Stay here and Use synced position. Missing device names or timestamps are stated as unavailable.
 
-- Stay here keeps your place. The next sync sends your local position if the server still has the same update. A new update from another device is checked again. Jump ahead, Go back and Use synced position open the received CREngine position and save it locally. A choice from Sync now can appear over the Sync page. Other settings pages and reading tools defer the choice.
+- Stay here keeps your place and immediately checks the server again. If the synced position is unchanged, Kobalt uploads your current position. If another reader has sent a new position, Kobalt checks it before proceeding. Dismissing the dialog leaves the choice unresolved. Jump ahead, Go back and Use synced position open the received CREngine position and save it locally. A choice from Sync now can appear over the Sync page. Other settings pages and reading tools defer the choice.
 
 - An invalid position leaves the book readable and blocks automatic uploads for that position. In Automatic sync mode, Kobalt switches to Fully manual. If it cannot save the setting, it shows an account storage error and keeps the previous setting. Use Sync now to revisit the choice. Exact position compatibility with KOReader depends on both readers producing compatible document structures.
 

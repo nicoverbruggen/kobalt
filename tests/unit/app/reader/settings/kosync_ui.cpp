@@ -848,8 +848,7 @@ int main(int argc, char **argv)
             "successful sync has a local date and time");
     auto *headline = page->findChild<QLabel *>("kosyncHeadline");
     require(headline, "Sync dashboard has a headline");
-    for (auto *key :
-         { "kosync.skipped", "kosync.kept_local", "kosync.jump_pending", "kosync.retry_later" }) {
+    for (auto *key : { "kosync.skipped", "kosync.jump_pending", "kosync.retry_later" }) {
         page->setStatus(strings::get(key), false);
         require(headline->text() == strings::get("kosync.title"),
                 "Normal outcomes do not show a warning");

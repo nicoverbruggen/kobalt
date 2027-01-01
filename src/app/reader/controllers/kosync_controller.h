@@ -118,6 +118,7 @@ private:
     enum class Pause { Ready, RetryProgress, Handled };
     Pause pause = Pause::Ready;
     bool retryOnReturn = false;
+    bool syncAfterAnnotations = false;
     crosspoint::Review annotationDecision;
     QVector<crosspoint::Review> reviews;
     void reviewAnnotations();

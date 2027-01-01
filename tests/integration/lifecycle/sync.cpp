@@ -668,6 +668,27 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
     if (upload)
         QCOMPARE(http->lastUpload.value("progress").toString(), kosync::uploadPosition(local));
     QCOMPARE(network->releases, manual ? 0 : 1);
+    if (mode == kosync::Mode::Manual && backward) {
+        // A single Stay here must publish the local position, even in fully
+        // manual mode. Neither the choice nor the second GET confirms the PUT.
+        auto *status = host.window()->findChild<QLabel *>("kosyncStatus");
+        auto *keep = host.window()->findChild<QPushButton *>("kosyncKeep");
+        QVERIFY(status && keep);
+        http->hold = true;
+        keep->click();
+        QCOMPARE(network->requests, 2);
+        connectWifi();
+        QTRY_COMPARE(http->held.size(), 1);
+        QCOMPARE(http->uploads, 0);
+        http->held.takeFirst()->finish();
+        QTRY_COMPARE(http->held.size(), 1);
+        QCOMPARE(http->uploads, 1);
+        QCOMPARE(http->lastUpload.value("progress").toString(), kosync::uploadPosition(local));
+        QVERIFY(status->text() != strings::get("kosync.up_to_date"));
+        http->held.takeFirst()->finish();
+        QTRY_COMPARE(status->text(), strings::get("kosync.up_to_date"));
+        QCOMPARE(session->state().value("position").toString(), local);
+    }
     if (!expectChoice && !equal && !sleepBetween) {
         host.shutdown();
         QTRY_VERIFY(host.idle());
@@ -1438,7 +1459,7 @@ void ReaderLifecycleTests::kosyncFailure()
 void ReaderLifecycleTests::kosyncBufferedTurn_data()
 {
     QTest::addColumn<QString>("decision");
-    for (const auto *name : { "keep", "resume", "dismiss", "matched", "boundary" })
+    for (const auto *name : { "keep", "changed", "resume", "dismiss", "matched", "boundary" })
         QTest::newRow(name) << QString::fromLatin1(name);
 }
 
@@ -1551,15 +1572,31 @@ void ReaderLifecycleTests::kosyncBufferedTurn()
     QVERIFY(!session->busy());
     QCOMPARE(position(), local);
 
+    if (decision == "changed") {
+        auto updated = QJsonDocument::fromJson(http->readBody).object();
+        updated["timestamp"] = 123;
+        http->readBody = QJsonDocument(updated).toJson();
+    }
     if (decision == "dismiss")
         QVERIFY(clickAt(canvas, QPoint(nativeSize.width() / 2, 4)));
     else
         QVERIFY(click(canvas,
                       decision == "resume" ? choice->primaryButton() : choice->secondaryButton()));
-    QTRY_VERIFY(!panelVisible(host.window(), "kosyncChoice"));
+    if (decision == "changed") {
+        QTRY_COMPARE(http->requests, 2);
+        QTRY_VERIFY(panelVisible(host.window(), "kosyncChoice"));
+    } else {
+        QTRY_VERIFY(!panelVisible(host.window(), "kosyncChoice"));
+    }
     QTRY_VERIFY(!session->busy());
     QCOMPARE(position(), decision == "resume" ? remote : local);
-    QCOMPARE(http->uploads, 0);
+    if (decision == "keep" || boundary) {
+        QTRY_COMPARE(http->uploads, 1);
+        QCOMPARE(http->requests, 3);
+        QCOMPARE(http->lastUpload.value("progress").toString(), kosync::uploadPosition(local));
+    } else {
+        QCOMPARE(http->uploads, 0);
+    }
 }
 
 // A response received under a native dialog resumes when the host releases input.

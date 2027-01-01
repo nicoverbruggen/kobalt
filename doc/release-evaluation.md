@@ -501,7 +501,7 @@ The `check.` scenarios test what the reader does, not how long it takes. A run o
 | `check.zen-mode` | Zen mode removes the Layout tab, and holding its Leave button turns it off. |
 | `check.saved-words` | A looked-up word is in the word list, opens its page, and Remove takes it out. Skipped without a dictionary. |
 | `check.sync.account` | KOSync refuses a wrong password, signs in with the right one, sends the position and signs out. |
-| `check.sync.positions` | A position from another reader opens the dialog, Stay here keeps the page, and the other button goes to that position. |
+| `check.sync.positions` | A position from another reader opens the dialog, Stay here keeps the page and uploads it immediately, and the other button goes to that position. |
 | `check.footnote` | A note opens over the page and closes. Skipped on a Kobo, which can only open the benchmark book. |
 
 The two `check.sync.` scenarios use a KOSync server inside the player. It replaces the network connection of the reader, so they need no Wi-Fi and no account, and they send nothing. `tools/scenario/sync_server.h` describes it.

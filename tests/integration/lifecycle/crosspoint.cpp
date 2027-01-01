@@ -1269,9 +1269,12 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         access.sync().deferOnPause(rejectProgress);
         access.sync().returnFromPause();
         QVERIFY(access.sync().busy());
+        const int uploads = http->uploads;
         choice->secondaryButton()->click();
+        QTRY_COMPARE(http->uploads, uploads + 1);
         QTRY_VERIFY(!access.sync().busy());
-        QCOMPARE(status->text(), strings::get("crosspoint.result_one"));
+        QCOMPARE(status->text(),
+                 strings::get("crosspoint.partial").arg(strings::get("crosspoint.result_one")));
         settings->show();
     }
     QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));

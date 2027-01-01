@@ -2300,7 +2300,9 @@ void LVDocView::drawPageTo(LVDrawBuf * drawbuf, LVRendPageInfo & page,
 						&m_markRanges);
 				edge += is_vert ? -fheight : fheight;
 			}
-			if ( has_footnotes) {
+			// Blaze: a note can fill a page of its own. There is no body
+			// to separate and the rule would fall outside the text area.
+			if ( has_footnotes && page.height ) {
 				drawbuf->SetClipRect(NULL);
 				lUInt32 cl = drawbuf->GetTextColor();
 				cl = (cl & 0xFFFFFF) | (0x55000000);

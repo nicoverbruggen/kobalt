@@ -982,6 +982,7 @@ private:
     QMap<std::tuple<quintptr, int, int>, bool> imageInversion_;
     bool hideNonlinearFragments_ = false;
     bool inpageFootnotes_ = false;
+    bool keepFootnotesTogether_ = false;
     bool normalizePageMargins_ = true, reduceChapterSpacing_ = true;
     bool normalizeWrapperMargins_ = false;
     bool normalizeTextColors_ = false;

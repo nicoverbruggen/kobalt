@@ -292,7 +292,8 @@ void DesktopTests::menuGesture()
                                     "settingsHideOpeningCover",
                                     "settingsNitpicksTypographyHeading",
                                     "settingsSideloadedFontsFirst",
-                                    "settingsFineTypography" };
+                                    "settingsFineTypography",
+                                    "settingsKeepFootnotesTogether" };
     QCOMPARE(rowNames, expectedRows);
     auto *ignoreInactive =
             qobject_cast<QCheckBox *>(fixture.widget("settingsIgnoreInactiveReadingTime"));

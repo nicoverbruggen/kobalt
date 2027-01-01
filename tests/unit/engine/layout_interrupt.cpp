@@ -56,6 +56,143 @@ void checkDelayedFinalFootnote()
             "The final page must contain the deferred footnote");
 }
 
+void checkFittingFootnotes()
+{
+    const lString32 note(U"note");
+    for (const auto mode : { css_wm_horizontal_tb, css_wm_vertical_rl }) {
+        for (const int preceding : { 40, 50, 60, 90 }) {
+            LVRendPageList pages;
+            LVRendPageContext splitter(&pages, 100, 10);
+            splitter.setCurrentWritingMode(mode);
+            splitter.AddLine(0, preceding, 0);
+            // These last two lines must travel together. The citation on the
+            // second line refers to the same note twice.
+            splitter.AddLine(preceding, preceding + 10,
+                             RN_SPLIT_AFTER_AVOID | RN_LINE_WIDOW_PROTECTION
+                                     | RN_LINE_JUSTIFIABLE_TEXT | RN_LINE_PARAGRAPH_PROTECTION);
+            splitter.AddLine(preceding + 10, preceding + 20, 0);
+            splitter.addLink(note);
+            splitter.addLink(note);
+            splitter.enterFootNote(note);
+            for (int y = 120; y < 150; y += 10)
+                splitter.AddLine(y, y + 10, y == 120 ? RN_SPLIT_BEFORE_ALWAYS : 0);
+            splitter.leaveFootNote();
+            splitter.Finalize();
+            const int page = preceding == 40 ? 0 : 1;
+            require(pages.length() > page && pages[0]->height == (page ? preceding : 60)
+                            && (!page || (pages[0]->footnotes.empty() && pages[1]->height == 20))
+                            && pages[page]->footnotes.length() == 1
+                            && pages[page]->footnotes[0].start == 120
+                            && pages[page]->footnotes[0].height == 30,
+                    "A fitting footnote split or left its protected citation behind");
+            if (preceding == 90)
+                require(pages[0]->flags & RN_PAGE_PARAGRAPH_PROTECTION_GAP,
+                        "A reference suppressed the widow protection gap");
+        }
+    }
+    // The first note fits by itself. A second reference needs room too.
+    // With one reference, a paragraph margin must not turn four lines into five.
+    for (bool twoNotes : { false, true }) {
+        LVRendPageList pages;
+        LVRendPageContext splitter(&pages, 100, 10);
+        const lString32 other(U"other");
+        const int before = twoNotes ? 30 : 40;
+        splitter.AddLine(0, before, 0);
+        splitter.AddLine(before, before + 10, 0);
+        splitter.addLink(note);
+        if (twoNotes)
+            splitter.addLink(other);
+        splitter.enterFootNote(note);
+        for (int y = 100; y < 150; y += 10) {
+            int flags = y == 100 ? RN_SPLIT_BEFORE_ALWAYS : 0;
+            if (!twoNotes && y == 120)
+                flags |= RN_LINE_WHITESPACE;
+            splitter.AddLine(y, y + 10, flags);
+        }
+        splitter.leaveFootNote();
+        if (twoNotes) {
+            splitter.enterFootNote(other);
+            splitter.AddLine(150, 160, RN_SPLIT_BEFORE_ALWAYS);
+            splitter.AddLine(160, 170, 0);
+            splitter.leaveFootNote();
+        }
+        splitter.Finalize();
+        require(pages.length() >= 2 && pages[0]->height == before && pages[0]->footnotes.empty()
+                        && pages[1]->height == 10
+                        && pages[1]->footnotes.length() == (twoNotes ? 2 : 1)
+                        && pages[1]->footnotes[0].height == 50,
+                "The citation lost a second note or split a short multi-paragraph note");
+    }
+}
+
+void checkLongFootnotes()
+{
+    const lString32 note(U"long");
+    // Both pages have room for two note lines. Only a gap above 33%
+    // permits a split when the whole note would fit with its citation.
+    for (const int preceding : { 66, 67 }) {
+        LVRendPageList pages;
+        LVRendPageContext splitter(&pages, 100, 10);
+        splitter.AddLine(0, preceding, 0);
+        splitter.AddLine(preceding, preceding + 10, 0);
+        splitter.addLink(note);
+        splitter.enterFootNote(note);
+        for (int y = 100; y < 130; y += 6)
+            splitter.AddLine(y, y + 6, y == 100 ? RN_SPLIT_BEFORE_ALWAYS : 0);
+        splitter.leaveFootNote();
+        splitter.Finalize();
+        const bool split = preceding == 66;
+        require(pages.length() >= 2 && pages[0]->footnotes.length() == int(split)
+                        && pages[1]->footnotes.length() == 1
+                        && pages[1]->footnotes[0].height == (split ? 18 : 30),
+                "The default footnote gap threshold changed");
+    }
+
+    // The note alone fits one page. With the citation it is too tall.
+    // Start beside the reference and leave two lines for the next page.
+    {
+        LVRendPageList pages;
+        LVRendPageContext splitter(&pages, 100, 10);
+        splitter.AddLine(0, 10, 0);
+        splitter.addLink(note);
+        splitter.enterFootNote(note);
+        for (int y = 10; y < 100; y += 10)
+            splitter.AddLine(y, y + 10, y == 10 ? RN_SPLIT_BEFORE_ALWAYS : 0);
+        splitter.leaveFootNote();
+        splitter.Finalize();
+        require(pages.length() >= 2 && pages[0]->footnotes.length() == 1
+                        && pages[0]->footnotes[0].height == 70 && pages[1]->footnotes.length() == 1
+                        && pages[1]->footnotes[0].start == 80
+                        && pages[1]->footnotes[0].height == 20,
+                "A near-page note left its citation or a single line behind");
+    }
+    for (const int lineHeight : { 10, 230 }) {
+        LVRendPageList pages;
+        LVRendPageContext splitter(&pages, 100, 10);
+        splitter.AddLine(0, 20, 0);
+        splitter.addLink(note);
+        splitter.enterFootNote(note);
+        // Seven lines fit below the reference. The remaining eleven need
+        // two pages, so the first continuation must leave two for the last.
+        const int length = lineHeight == 10 ? 180 : 230;
+        for (int y = 20; y < 20 + length; y += lineHeight)
+            splitter.AddLine(y, y + lineHeight, y == 20 ? RN_SPLIT_BEFORE_ALWAYS : 0);
+        splitter.leaveFootNote();
+        splitter.Finalize();
+        int next = 20;
+        for (int i = 0; i < pages.length(); ++i) {
+            const auto &notes = pages[i]->footnotes;
+            if (notes.length() == 0)
+                continue;
+            require(notes.length() == 1 && notes[0].start == next && notes[0].height <= 100
+                            && notes[0].height >= 20,
+                    "Long note lost its place, overflowed or left a single line");
+            next += notes[0].height;
+        }
+        require(next == 20 + length, "Incomplete long note");
+    }
+}
+
 void checkFullPageTableFootnote()
 {
     EngineDocument fontHost(test::readerFonts());
@@ -419,6 +556,8 @@ int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     checkDelayedFinalFootnote();
+    checkFittingFootnotes();
+    checkLongFootnotes();
     checkFullPageTableFootnote();
 #if __has_include(<koblaze.h>)
     // A layout destructor can reach a second cancellation check while the first unwinds.

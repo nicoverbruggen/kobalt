@@ -469,6 +469,10 @@ QString EngineDocument::estimateKey(const QJsonObject &settings, int slicePages)
     key["registered_fonts"] = layoutFontDigest();
     key["parser_format"] = parserFormat();
     key["rendering_policy"] = QString::fromLatin1(KOBALT_RENDERING_POLICY);
+    if (inpageFootnotes_)
+        key["footnote_pagination"] = 2;
+    if (!key.value("keep_footnotes_together").toBool() || !inpageFootnotes_)
+        key.remove("keep_footnotes_together");
     key["policy"] = QString::fromUtf8(documentCachePolicy());
     // Every turn asks for the key with the same settings. Hash them only
     // when they change.

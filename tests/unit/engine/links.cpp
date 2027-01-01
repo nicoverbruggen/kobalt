@@ -483,6 +483,63 @@ void inpageFootnotes()
     }
 }
 
+void footnoteGaps()
+{
+    using namespace kobalt;
+    // The citation lands just past the middle. The note fits with it on a
+    // fresh page, but moving both leaves almost half the first page empty.
+    const auto files = test::epub(
+            { { "c.xhtml",
+                R"(<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><style>p{margin:0;text-indent:1em}p:first-child{text-indent:0}sup{font-size:0.7em}</style></head>
+<body><p>The tide had gone out while we slept. From the attic window I could see the boats resting on their keels, their masts leaning at odd angles against the pale sky.</p>
+<p>Down on the quay a man was folding a sail. He stopped to watch us cross the square, then went back to his work.</p>
+<p>At noon the bell rang twice.<a epub:type="noteref" href="#n"><sup>1</sup></a></p>
+<p>Clara put down her cup. “We have just enough time,” she said, and reached for the little bag she had left by the door.</p>
+<p>We took the steps two at a time. At the foot of the stairs the air was cool and smelled of salt and wet rope.</p>
+<p>By the time we reached the pier, the last of the passengers had gone aboard. The ferryman held out a hand for our tickets.</p>
+<aside id="n" epub:type="footnote"><p>1. Two strokes announced the last ferry. A single stroke meant the crossing had been cancelled for the day. The bell hung above the ticket office until the winter the roof fell in. After that, the ferryman kept it on the boat. On misty days the sound carried all the way to the houses above the cliffs, where the families of the crew waited for news. In the years before the bridge was built, this was the only way to reach the mainland in winter. The timetable never changed.</p></aside></body></html>)" } },
+            { "The crossing" });
+    QTemporaryDir cache;
+    require(cache.isValid(), "Cannot create footnote cache");
+    QJsonObject settings{ { "inpage_footnotes", true },
+                          { "font_pixels", 26 },
+                          { "koblaze_first_spine_item", -1 } };
+    bool written = false;
+    for (bool keepWhole : { false, true, false }) {
+        EngineDocument book(test::readerFonts());
+        book.setDocumentCache(cache.path(), QByteArray(64, 'c'), "gaps", 1024 * 1024);
+        QString error;
+        require(book.openResources(test::memoryResources(files), test::resourceSizes(files),
+                                   { 520, 730 }, settings, &error),
+                qPrintable(error));
+        require(book.openedFromCache() == written, "Footnote layout discarded the parsed book");
+        const auto check = [&](bool split) {
+            auto *pages = ReaderFootnoteProbe::view(book).getPageList();
+            require(pages->length() >= 2 && pages->get(0)->footnotes.length() == int(split)
+                            && pages->get(1)->footnotes.length() == 1,
+                    "Footnote layout did not follow the Nitpick");
+            if (split) {
+                const auto &first = pages->get(0)->footnotes[0];
+                require(first.start + first.height == pages->get(1)->footnotes[0].start,
+                        "A split footnote lost or repeated text");
+            }
+        };
+        check(!keepWhole);
+        const auto original = book.image(0);
+        const auto position = book.position();
+        for (bool on : { !keepWhole, keepWhole }) {
+            require(book.applyAppearance(appearance::Patch({ { "keep_footnotes_together", on } })),
+                    "Cannot switch the footnote layout");
+            check(!on);
+            require(book.position() == position && (book.image(0) == original) == (on == keepWhole),
+                    "Changing footnote layout lost the reading anchor or reused stale pixels");
+        }
+        require(book.saveDocumentCache(), "Cannot save footnote layout");
+        written = true;
+        settings["keep_footnotes_together"] = !keepWhole;
+    }
+}
+
 void linkDecoration()
 {
     for (const bool dark : { false, true }) {
@@ -1376,6 +1433,7 @@ int main(int argc, char **argv)
     gutenbergNoteBlocks();
     inpageStyling();
     inpageFootnotes();
+    footnoteGaps();
     chapterPageNotes();
     interruptPageNoteCheck();
     noteMatching();

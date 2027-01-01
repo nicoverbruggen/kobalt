@@ -255,6 +255,10 @@ void ScreenshotTests::nitpicksMenuSwipe()
     QVERIFY(capture(fixture, variant + "-settings-system-developer"));
     QVERIFY(revealNitpick(fixture, "settingsMenuGesture"));
     capturePages(fixture, variant + "-settings-nitpicks-sections", "settingsOptions");
+    QVERIFY(revealNitpick(fixture, "settingsKeepFootnotesTogether"));
+    QVERIFY(fixture.press("settingsKeepFootnotesTogether"));
+    QVERIFY(capture(fixture, variant + "-settings-keep-footnotes-together"));
+    QVERIFY(fixture.press("settingsKeepFootnotesTogether"));
     QVERIFY(revealNitpick(fixture, "settingsMenuReadingTime"));
     QVERIFY(capture(fixture, variant + "-settings-menu-reading-time"));
     QVERIFY(fixture.press("settingsMenuReadingTime"));

@@ -154,6 +154,7 @@
 #include <QThread>
 #include <atomic>
 #include <memory>
+#include <optional>
 
 using namespace kobalt;
 
@@ -1131,17 +1132,20 @@ struct Fixture
                 });
     }
 
-    QPoint linkPoint(const QString &path, const QString &label)
+    QPoint linkPoint(const QString &path, const QString &label,
+                     std::optional<LinkKind> kind = std::nullopt)
     {
         auto *page = static_cast<ReadingPage *>(widget("readingPage"));
         if (!page)
             return { -1, -1 };
         const int top = page->topHeight();
-        return coordinateQuery(path, QPoint(-1, -1), [label, top](EngineDocument &coordinates) {
-            for (const auto &link : coordinates.pageLinks())
-                if (coordinates.linkDetails(link.source).label == label
+        return coordinateQuery(path, QPoint(-1, -1), [label, kind, top](EngineDocument &model) {
+            for (const auto &link : model.pageLinks()) {
+                const auto details = model.linkDetails(link.source);
+                if (details.label == label && (!kind || details.kind == *kind)
                     && !link.rectangles.isEmpty())
                     return link.rectangles.first().center() + QPoint(0, top);
+            }
             return QPoint(-1, -1);
         });
     }
@@ -1457,6 +1461,8 @@ QString textSizeCaption(Fixture &fixture, const char *row = "settingsThemingText
 
 bool revealNitpick(Fixture &fixture, const char *name);
 
+void findFootnoteReference(Fixture &fixture, const QString &path, const char *phrase,
+                           const char *label);
 void inpageFootnotesTour(Fixture &fixture, const QString &name, bool screenshots);
 
 void verticalJustificationTour(Fixture &fixture, const QString &name, bool screenshots);

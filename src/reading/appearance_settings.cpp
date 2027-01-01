@@ -39,6 +39,7 @@ QJsonObject bookDefaults(const QJsonObject &preferences, int marginLimit)
     defaults.remove("font_face");
     applyFontDefault(defaults, preferences);
     defaults["smart_justification"] = features::smartJustification(preferences);
+    defaults["keep_footnotes_together"] = preferences.value("keep_footnotes_together").toBool();
     defaults["vertical_justification"] =
             verticalSpacingMode(preferences.value("vertical_justification"));
     defaults["vertical_spacing_scope"] =
@@ -124,6 +125,7 @@ void applyBookDefaults(QJsonObject &saved, const QJsonObject &defaults)
     saved.remove("book_beautifier");
     // Settings choices replace stale book values.
     saved["smart_justification"] = defaults.value("smart_justification").toBool();
+    saved["keep_footnotes_together"] = defaults.value("keep_footnotes_together").toBool();
     saved["columns"] = 1;
     saved["vertical_justification"] = verticalSpacingMode(defaults.value("vertical_justification"));
     saved["vertical_spacing_scope"] =

@@ -133,6 +133,7 @@ QJsonObject cleanPreferences(QJsonObject preferences)
                              "minimal_annotation_mode",
                              immediatelySaveHighlightKey,
                              "smart_justification",
+                             "keep_footnotes_together",
                              fineTypographyKey,
                              moreFootnotesKey,
                              "show_header",

@@ -1488,6 +1488,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     darkMode_ = saved.value("dark_mode").toBool(false);
     imageInversion_.clear();
     inpageFootnotes_ = saved.value("inpage_footnotes").toBool(false);
+    keepFootnotesTogether_ = saved.value("keep_footnotes_together").toBool();
     hideNonlinearFragments_ = saved.value("hide_nonlinear_fragments").toBool(false);
     const auto normalization = appearance::normalizationSettings(saved);
     normalizeTextColors_ = normalization.value("normalize_text_colors").toBool();
@@ -1984,6 +1985,8 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     const auto hyphenation = settings.value("hyphenation").toString(hyphenation_);
     const bool dark = settings.value("dark_mode").toBool(darkMode_);
     const bool inpageFootnotes = settings.value("inpage_footnotes").toBool(inpageFootnotes_);
+    const bool keepFootnotesTogether =
+            settings.value("keep_footnotes_together").toBool(keepFootnotesTogether_);
     const bool hideNonlinear =
             settings.value("hide_nonlinear_fragments").toBool(hideNonlinearFragments_);
     const bool normalizeTextColors =
@@ -2085,6 +2088,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             || normalizeLightWeights != normalizeLightWeights_
             || normalizeBlankPages != normalizeBlankPages_
             || normalizeBodyFontSize != normalizeBodyFontSize_
+            || (inpageFootnotes && keepFootnotesTogether != keepFootnotesTogether_)
             || inpageFootnotes != inpageFootnotes_ || beautifierInitials != beautifierInitials_
             || beautifierSpacing != beautifierSpacing_ || beautifierIndent != beautifierIndent_
             || fallbackFaces != fallbackFaces_ || normalizePageMargins != normalizePageMargins_
@@ -2104,6 +2108,7 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             && (hideNonlinear != hideNonlinearFragments_
                 || chapterStartsSpread != chapterStartsSpread_);
     chapterStartsSpread_ = chapterStartsSpread;
+    keepFootnotesTogether_ = keepFootnotesTogether;
     const bool resized = size != size_ || columns != columns_ || columnSpacing != columnSpacing_;
     twoColumnsLandscape_ = landscapeColumns;
     columnSpacingPercent_ = gapPercent;
@@ -2185,6 +2190,8 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
     hideNonlinearFragments_ = hideNonlinear;
     normalizeTextColors_ = normalizeTextColors;
     inpageFootnotes_ = inpageFootnotes;
+    document->setDocFlag(DOC_FLAG_KEEP_FOOTNOTES_TOGETHER,
+                         inpageFootnotes_ && keepFootnotesTogether_);
     normalizePageMargins_ = normalizePageMargins;
     normalizeWrapperMargins_ = normalizeWrapperMargins;
     reduceChapterSpacing_ = reduceChapterSpacing;
@@ -3903,6 +3910,7 @@ QJsonObject EngineDocument::settingsState() const
               { "dark_mode", darkMode_ },
               { "hide_nonlinear_fragments", hideNonlinearFragments_ },
               { "inpage_footnotes", inpageFootnotes_ },
+              { "keep_footnotes_together", keepFootnotesTogether_ },
               { "normalize_page_margins", normalizePageMargins_ },
               { "normalize_wrapper_margins", normalizeWrapperMargins_ },
               { "normalize_text_colors", normalizeTextColors_ },

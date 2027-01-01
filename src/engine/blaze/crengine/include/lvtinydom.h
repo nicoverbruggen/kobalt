@@ -79,6 +79,8 @@ extern const int gDOMVersionCurrent;
 // Kobalt's font weight policy. Without either flag, use the authored weight.
 #define DOC_FLAG_REGULAR_FALLBACK_WEIGHT 32
 #define DOC_FLAG_REGULAR_LIGHT_WEIGHTS   64
+// Blaze: keep fitting notes whole even when moving the reference leaves a large gap.
+#define DOC_FLAG_KEEP_FOOTNOTES_TOGETHER 128
 /// default docFlag set
 #define DOC_FLAG_DEFAULTS (DOC_FLAG_ENABLE_INTERNAL_STYLES|DOC_FLAG_ENABLE_FOOTNOTES|DOC_FLAG_ENABLE_DOC_FONTS)
 

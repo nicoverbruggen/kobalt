@@ -14,6 +14,7 @@ enum class PreferenceCheck : std::size_t {
     IgnoreInactiveReadingTime,
     NeverAskToFinish,
     FineTypography,
+    KeepFootnotesTogether,
     Count
 };
 
@@ -63,6 +64,10 @@ inline constexpr std::array<PreferenceCheckSpec, preferenceCheckCount> preferenc
           PreferenceCheckRestore::ResetToDefault, "settingsFineTypography",
           strings::key("settings.fine_typography"),
           strings::key("settings.fine_typography_description"), ui::ControlIcon::Typography },
+        { PreferenceCheck::KeepFootnotesTogether, "keep_footnotes_together", false,
+          PreferenceCheckRestore::ResetToDefault, "settingsKeepFootnotesTogether",
+          strings::key("settings.keep_footnotes_together"),
+          strings::key("settings.keep_footnotes_together_description"), ui::ControlIcon::Link },
 } };
 
 constexpr bool preferenceCheckSpecsOrdered()

@@ -91,7 +91,7 @@ register_desktop_tests(integration
     annotationSelection annotationNotes annotationNoteSurvivesExit annotationNoteDiscardQuestion bookmarkPinEditorSurvivesSleep quickAnnotations coordinateProbeSerialization
     annotationGripMenus annotationPageEndMenu annotationCrossPageDrag selectionCrossPageDrag
     annotationCrossPageOverlap annotationOverlap touchCursor touchCursorOutsideReader links
-    inpageFootnotes)
+    inpageFootnotes footnoteReferenceAcrossPages)
 register_desktop_tests(fast
     footnoteHitTargets footnoteHighlightShapes footnoteRevealTarget revealedLinkPress
     linkDiscoveryStrip directLinkFeedback)

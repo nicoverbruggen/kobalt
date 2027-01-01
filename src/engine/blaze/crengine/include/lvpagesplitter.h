@@ -431,6 +431,7 @@ class LVRendPageContext
     bool koblaze_slice_lines = false;
     bool koblaze_keep_start_margin = true;
     bool koblaze_drop_blank_pages = false;
+    bool keep_footnotes_together = false;
     bool koblaze_had_start_margin = false;
     int totalFinalBlocks;
     int renderedFinalBlocks;
@@ -603,6 +604,7 @@ public:
     void koblazeKeepSliceStartMargin( bool keep ) { koblaze_keep_start_margin = keep; }
     /// Blaze: see ldomDocument::setKoblazeDropBlankPages().
     void koblazeDropBlankPages( bool drop ) { koblaze_drop_blank_pages = drop; }
+    void koblazeKeepFootnotesTogether( bool keep ) { keep_footnotes_together = keep; }
     bool koblazeHadSliceStartMargin() const { return koblaze_had_start_margin; }
     /// Blaze: asked for a margin line before it is added. True when the
     /// line is added. A margin that comes after the slice's first block

@@ -626,6 +626,24 @@ Smart enables `BLOCK_RENDERING_BALANCE_JUSTIFIED_PROSE`. The rendering hash incl
 
 **Upstream:** not upstream. By inspection, `LVFormatter::processParagraph` selects each line in turn.
 
+### Keep footnotes with their references
+
+Blaze reserves space for the note before placing the lines that cite it. If the lines and note fit together on a fresh page, the splitter can move them there as a group. The group already includes lines protected by the paragraph's widow and orphan rules.
+
+Adapted from [juev’s `0011-keep-fitting-footnotes.patch` in Perigee](https://github.com/juev/perigee/blob/7b117606ea4640c2454355bada5a6424aba886a1/engine/src/main/cpp/patches/0011-keep-fitting-footnotes.patch) ([PR #276](https://github.com/juev/perigee/pull/276)). Blaze uses the page's writing direction and keeps the existing body line groups. For notes spanning pages it tries to keep at least two lines on each side of a break. A page containing only notes needs no separator. The layout hash and page estimate change only with page notes enabled.
+
+Unlike Perigee, Blaze can split a note that fits on a page alone if it cannot fit beside the protected lines that cite it. Notes of up to four lines stay together if they fit on a page. For longer notes, starting the note beside the reference avoids a turn to a page of just the note.
+
+By default, Blaze allows longer notes to split if moving the protected lines would leave more than 33% of the page empty. Enabling Keep footnotes together removes this exception. Only visible lines count towards the line limits. The height of a fragment includes the space between its paragraphs. When a group cites several notes, the splitter allows for the full height of each earlier note before deciding whether the next can start.
+
+The page splitter gets this choice from the document, so each layout uses its own value. The choice changes the render hash only when page notes are on.
+
+Tested with a synthetic EPUB in which the first of three note lines appeared on the citing page and the remaining two appeared below unrelated prose. The [splitter tests](../../../tests/unit/engine/layout_interrupt.cpp) cover exact fits, protected lines, repeated links, vertical writing and oversized notes.
+
+**Code:** [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp), [lvdocview.cpp](crengine/src/lvdocview.cpp) and [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
+
+**Upstream:** at `a459d926`, the splitter places the main lines first, checks whether the first note line fits and can split the note after any line. Verified by source inspection.
+
 ### Thai line breaks without a dictionary
 
 **Summary:** emergency wrapping of Thai text keeps leading vowels and attached marks with their consonant.
@@ -1472,11 +1490,11 @@ We checked that `GetFallbackFont` returns the main font object itself when the m
 
 ### The last page loses a deferred footnote
 
-When the first line of a footnote does not fit, the splitter defers the note to the next page. The last flush can start that page after the book has run out of text. Blaze now emits the page if it contains footnotes.
+Upstream can start a page of deferred notes after the last flush. Blaze now places the note when processing its citation, so the last flush includes the note even if it needs a page of its own.
 
 Reproduced in Blaze with an EPUB whose last line links to an earlier note and in the [layout interrupt test](../../../tests/unit/engine/layout_interrupt.cpp). The reference remained visible, but the note did not appear below the text.
 
-**Code:** `PageSplitState2::splitToPages` in [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp).
+**Code:** `PageSplitState2::addFootnoteToPage` and `splitToPages` in [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp).
 
 **Upstream:** found the same final flush by reading `a459d926`. [spfenwick’s fix](https://github.com/spfenwick/crengine/commit/06559e63d7) also handles notes carried between partially rendered fragments. Blaze only needs the end-of-book fix.
 

@@ -804,28 +804,9 @@ void ScreenshotTests::corpusFootnotes()
            Sample{ "small quantity of the second order", "[1]", "explanation" },
            Sample{ "is what we set out to find", "[3]", "equations" },
            Sample{ "slope of the original curve", "[4]", "cross-reference" } }) {
-        QVERIFY(fixture.press("readingPage"));
-        QVERIFY(fixture.press("readingMenuSearchOpen"));
-        auto *query = qobject_cast<QLineEdit *>(fixture.widget("searchQuery"));
-        QVERIFY(query);
-        query->setText(QString::fromLatin1(sample.query));
-        QVERIFY(fixture.press("searchSubmit"));
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.visible("searchResult0"), 30000);
-        QVERIFY(fixture.pressSearchResult());
-        QTRY_VERIFY(!fixture.state().value("busy").toBool());
-        // Clear the temporary search highlight before capturing the passage.
-        const int page = fixture.state().value("page").toInt();
-        QVERIFY(fixture.turnPage(1));
-        QTRY_COMPARE(fixture.state().value("page").toInt(), page + 1);
-        QTRY_VERIFY(!fixture.state().value("busy").toBool());
-        QVERIFY(fixture.turnPage(-1));
-        QTRY_COMPARE(fixture.state().value("page").toInt(), page);
-        QTRY_VERIFY(!fixture.state().value("busy").toBool());
-        if (fixture.linkPoint(path, sample.label).x() < 0) {
-            QVERIFY(fixture.turnPage(-1));
-            QTRY_VERIFY(!fixture.state().value("busy").toBool());
-        }
-        QVERIFY2(fixture.linkPoint(path, sample.label).x() >= 0, sample.scene);
+        findFootnoteReference(fixture, path, sample.query, sample.label);
+        if (QTest::currentTestFailed())
+            return;
         QVERIFY(capture(fixture,
                         screenshotVariant(preset, dark) + "-footnotes-corpus-" + sample.scene));
         if (QString::fromLatin1(sample.scene) == "citation"

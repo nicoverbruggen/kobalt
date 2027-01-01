@@ -1232,6 +1232,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     // normalization rule leaves it out.
     engine_->getDocument()->setKoblazeDropBlankPages(normalizeBlankPages_);
 #endif
+    document->setDocFlag(DOC_FLAG_KEEP_FOOTNOTES_TOGETHER,
+                         inpageFootnotes_ && keepFootnotesTogether_);
     applyBodyFont();
     applyStyleSheet();
     if (shapingOverride_ < 0) {

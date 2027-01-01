@@ -6001,6 +6001,7 @@ bool ldomDocument::partialRender( ldomNode * node ) {
     LVRendPageList newpages;
     LVRendPageContext context( &newpages, _page_height, _def_font->getSize() );
     context.koblazeDropBlankPages( _koblazeDropBlankPages );
+    context.koblazeKeepFootnotesTogether( getDocFlag(DOC_FLAG_KEEP_FOOTNOTES_TOGETHER) );
     renderBlockElement( context, node, 0, base_y, _page_width, _partial_rerendering_usable_left_overflow, _partial_rerendering_usable_right_overflow);
     _renderedBlockCache.restoreSize(); // Restore original cache size
     context.Finalize(); // build the new pages
@@ -6240,6 +6241,7 @@ bool ldomDocument::render( LVRendPageList * pages, LVDocViewCallback * callback,
         CRLog::info("Final block count: %d", numFinalBlocks);
         context.setCallback(callback, numFinalBlocks);
         context.koblazeDropBlankPages( _koblazeDropBlankPages );
+        context.koblazeKeepFootnotesTogether( getDocFlag(DOC_FLAG_KEEP_FOOTNOTES_TOGETHER) );
         //updateStyles();
         CRLog::trace("rendering...");
         _koblazeSpineItemChars = 0;
@@ -19900,6 +19902,9 @@ lUInt32 tinyNodeCollection::calcStyleHash(bool already_rendered, lUInt32 force_n
     res = res * 31 + _interlineScaleFactor;
 
     res = (res * 31 + globalHash) * 31 + docFlags;
+    // Blaze: repaginate old split notes, leaving layouts without page notes intact.
+    if ( docFlags & DOC_FLAG_ENABLE_FOOTNOTES )
+        res = res * 31 + 2;
 //    CRLog::info("Calculated style hash = %08x", res);
     CRLog::debug("calcStyleHash done");
     // printf("end %x %x\n", res, _nodeDisplayStyleHash);

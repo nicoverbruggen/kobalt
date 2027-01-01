@@ -323,6 +323,7 @@ private slots:
     void settingsWriterPrivacy();
     void inpageFootnotes_data();
     void inpageFootnotes();
+    void footnoteReferenceAcrossPages();
     void verticalJustification();
     void settingsRestoreBook();
     void settingsPausedPresetCaption();

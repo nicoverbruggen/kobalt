@@ -191,6 +191,15 @@ void LVRendPageContext::newFlow( bool nonlinear )
 }
 
 
+// Blaze: a line that shows something on its page: a line with height that
+// is not a margin or padding line, or one with RN_LINE_VISIBLE_SPACE.
+static inline bool koblazeShowsContent( const LVRendLineInfo * line )
+{
+    if ( line->getEnd() <= line->getStart() )
+        return false;
+    return !(line->flags & RN_LINE_WHITESPACE) || (line->flags & RN_LINE_VISIBLE_SPACE);
+}
+
 void LVRendPageContext::AddLine( int starty, int endy, int flags )
 {
     #ifdef DEBUG_PAGESPLIT
@@ -208,8 +217,10 @@ void LVRendPageContext::AddLine( int starty, int endy, int flags )
     lines.add( line );
     current_flow_empty = false;
     if ( curr_note != NULL ) {
-        //CRLog::trace("adding line to note (%d)", line->start);
-        curr_note->addLine( line );
+        // Blaze: count content lines only. Their coordinates still include
+        // the space between paragraphs when a fragment spans both.
+        if ( koblazeShowsContent(line) )
+            curr_note->addLine( line );
     }
     else {
         // Once we add a non-footnote line we can't append to the last footnote anymore
@@ -823,14 +834,6 @@ public:
 
 #ifndef USE_LEGACY_PAGESPLITTER
 
-// Blaze: a line that shows something on its page: a line with height that
-// is not a margin or padding line, or one with RN_LINE_VISIBLE_SPACE.
-static inline bool koblazeShowsContent( const LVRendLineInfo * line )
-{
-    if ( line->getEnd() <= line->getStart() )
-        return false;
-    return !(line->flags & RN_LINE_WHITESPACE) || (line->flags & RN_LINE_VISIBLE_SPACE);
-}
 struct PageSplitState2 {
 public:
     LVRendPageList * page_list;
@@ -849,6 +852,7 @@ public:
     int first_skipped_bottom;
     bool left_out_page; // Blaze: the last flushCurrentPage() left out a page
     bool drop_blank_pages; // Blaze: see ldomDocument::setKoblazeDropBlankPages()
+    bool keep_footnotes_together = false;
     int cur_page_nb_lines_rtl;
     int cur_page_nb_footnotes_lines;
     int cur_page_nb_footnotes_lines_rtl;
@@ -866,7 +870,6 @@ public:
 
     LVArray<LVPageFootNoteInfo> cur_page_footnotes;
     LVArray<LVFootNote *> cur_page_seen_footnotes; // footnotes already on this page, to avoid duplicates
-    LVArray<LVFootNote *> delayed_footnotes; // footnotes to be displayed on a next page
 
     PageSplitState2(LVRendPageList * pl, LVPtrVector<LVRendLineInfo> & ls, int pageHeight, int docFontSize,
                     bool mixedWritingModes=false, int strideVertical=0, int strideHorizontal=0)
@@ -928,20 +931,14 @@ public:
     }
 
     inline int getAvailableHeightForFootnotes() {
-        // If no footnote height yet, account for the margin that would be used with the first line
-        return page_height - (cur_page_bottom - cur_page_top)
-                      - (cur_page_footnotes_h > 0 ? cur_page_footnotes_h : footnote_margin);
+        // Blaze: a page of notes alone needs no separator. Keep the margin
+        // reserved in getCurPageMaxBottom() in case body text follows.
+        return getCurPageMaxBottom() - cur_page_bottom
+                - (cur_page_footnotes_h ? 0 : footnote_margin)
+                + (cur_page_nb_lines ? 0 : footnote_margin);
     }
 
-    inline void pushDelayedFootnotes() {
-        if ( !delayed_footnotes.empty() ) {
-            for ( int i=0; i<delayed_footnotes.length(); i++ )
-                addFootnoteToPage( delayed_footnotes[i] );
-            delayed_footnotes.reset();
-        }
-    }
-
-    void flushCurrentPage(bool push_delayed=true) {
+    void flushCurrentPage() {
         left_out_page = false;
         // Blaze: a page with only margin and padding lines would show blank.
         // It happens when a margin or a bottom padding does not fit at the
@@ -999,9 +996,6 @@ public:
             // Make the new page start when the previous page ended
             resetCurPageData(cur_page_bottom);
         }
-        if ( push_delayed ) { // Add any delayed footnotes to the new page
-            pushDelayedFootnotes();
-        }
     }
 
     void addLinesToPage(int start, int end) {
@@ -1013,9 +1007,7 @@ public:
         // already been added to the page.)
         int lines_max_bottom = cur_page_bottom;
         bool has_footnotes = false;
-        bool push_delayed_footnotes = false; // done only in one specific case below
         int start_if_new_page = -1;
-        int orig_start = start; // to not ignore footnotes on lines discarded at start
         // Blaze: in a mixed-writing-mode document, set the page-split stride from
         // the writing mode of the lines being added (each addLinesToPage call
         // carries lines of a single mode, since the layout forces page breaks at
@@ -1039,21 +1031,21 @@ public:
                 has_footnotes = true;
             }
         }
-        // Handle a rare edge case
-        if ( cur_page_nb_lines == 0 && start_if_new_page >= 0 && (cur_page_nb_footnotes_lines>0 || !delayed_footnotes.empty()) ) {
-            // Empty page, but with footnotes or delayed footnotes not yet added.
-            // These footnotes are associated to the previous page's flow.
-            // If the lines we are about to add are from a different flow, we don't want
-            // these footnotes to be with them (or they could get hidden and skipped).
-            // If that's the case, add any delayed footnotes to this empty page, before
-            // creating a new page for these lines from another flow.
-            LVRendLineInfo * line = lines[start_if_new_page];
-            if ( line->flow != prev_page_flow ) {
-                pushDelayedFootnotes();
-                flushCurrentPage(false);
-                // and call us again
-                addLinesToPage(start, end);
-                return;
+        // Continued notes belong to the flow and writing mode of their
+        // reference. A full note-only page has no room for a separator.
+        if ( !cur_page_nb_lines && cur_page_nb_footnotes_lines && start_if_new_page >= 0
+                && (lines[start_if_new_page]->flow != prev_page_flow
+                    || cur_page_footnotes_h >= page_height
+                    || (mixed && page_list->length() && page_list->last()->writing_mode != lines[start_if_new_page]->writing_mode)) )
+            flushCurrentPage();
+        LVFootNoteList notes;
+        if ( has_footnotes && start_if_new_page >= 0 ) {
+            collectNotes(start, end, notes);
+            // Let ordinary body overflow record any paragraph protection gap.
+            if ( lines_max_bottom <= getCurPageMaxBottom() &&
+                    moveForNotes(notes, lines[start_if_new_page]->getStart(), lines_max_bottom) ) {
+                flushCurrentPage();
+                cur_page_top = cur_page_bottom = lines[start_if_new_page]->getStart();
             }
         }
         #ifdef DEBUG_PAGESPLIT
@@ -1076,14 +1068,9 @@ public:
                                       lines[j]->getEnd() <= getCurPageMaxBottom();
                 }
                 int previous_count = page_list->length();
-                flushCurrentPage(false);
+                flushCurrentPage();
                 if (protected_boundary && text_would_fit && page_list->length() > previous_count)
                     page_list->last()->flags |= RN_PAGE_PARAGRAPH_PROTECTION_GAP;
-                // We don't push delayed footnotes (as this would reduce
-                // the available height and these lines may then not fit),
-                // so make sure that if there is any, we'll push them below
-                // before adding our lines' own footnotes
-                push_delayed_footnotes = true;
             }
         }
         if ( cur_page_nb_lines == 0 && start_if_new_page != start ) {
@@ -1093,11 +1080,6 @@ public:
                 // Only discardable lines: ignore them, make the new page start after them
                 cur_page_top = lines[end]->getEnd();
                 cur_page_bottom = cur_page_top;
-                if ( push_delayed_footnotes ) {
-                    // We made a new page just above, but didn't add any line:
-                    // add any delayted footnotes (as we would do below)
-                    pushDelayedFootnotes();
-                }
                 return;
             }
             start = start_if_new_page;
@@ -1133,10 +1115,9 @@ public:
                         (line->flags & RN_LINE_JUSTIFIABLE_TEXT) &&
                         line->getEnd() <= getCurPageMaxBottom();
                     int previous_count = page_list->length();
-                    flushCurrentPage(false);
+                    flushCurrentPage();
                     if ( protection_gap && page_list->length() > previous_count )
                         page_list->last()->flags |= RN_PAGE_PARAGRAPH_PROTECTION_GAP;
-                    push_delayed_footnotes = true;
                 }
             }
             if ( cur_page_flow < 0 ) {
@@ -1182,8 +1163,7 @@ public:
                 // It feels better (and per-specs) to avoid any image truncation by
                 // pushing the image to a new page if it fits, and live with the blank.
                 if ( (line->getHeight() <= page_height) ) {
-                    flushCurrentPage(false);
-                    push_delayed_footnotes = true; // as done above
+                    flushCurrentPage();
                     cur_page_flow = line->flow;
                     if ( line->flags & RN_SPLIT_DISCARD_AT_START ) {
                         // If this line we're slicing should be discarded
@@ -1210,10 +1190,7 @@ public:
                     while ( line_bottom > getCurPageMaxBottom() ) {
                         cur_page_bottom = getCurPageMaxBottom();
                         accountLine( line->flags & RN_LINE_IS_RTL, koblazeShowsContent(line) );
-                        // Don't push any delayed footnote, so get the most
-                        // of space for these lines
-                        flushCurrentPage(false);
-                        push_delayed_footnotes = true; // as done above
+                        flushCurrentPage();
                         if ( line->flags & RN_SPLIT_DISCARD_AT_START ) {
                             // If this line we're slicing should be discarded
                             // at start, forget it now
@@ -1232,152 +1209,128 @@ public:
                 }
             }
         }
-        // Handle footnotes (if any) after we have handled all the non-splittable main lines
-        if ( push_delayed_footnotes && !delayed_footnotes.empty() ) {
-            // Above, we flushed one or more new pages without pushing
-            // delayed footnotes, so push them now.
-            // But only if the first line of them fits. Otherwise, keep
-            // them delayed (our own footnotes will then be delayed too).
-            if ( delayed_footnotes[0]->getLine(0)->getHeight() <= getAvailableHeightForFootnotes() ) {
-                pushDelayedFootnotes();
+        for ( int i=0; i<notes.length(); ++i )
+            addFootnoteToPage(notes[i]);
+    }
+
+    // Blaze: adapted from juev/perigee, 0011-keep-fitting-footnotes.patch (PR #276).
+    // Resolve aliases and nested references once, in reading order, without
+    // changing the links on the lines. A cycle cannot add a note twice.
+    void collectNotes(int start, int end, LVFootNoteList &notes) {
+        auto collect = [&](LVRendLineInfo *line, int pos) {
+            if ( auto links = line->getLinks() ) {
+                for ( int i=0; i<links->length(); ++i ) {
+                    auto note = links->get(i);
+                    if ( auto actual = note->getActualFootnote() )
+                        note = actual;
+                    if ( !note->empty() && notes.indexOf(note) < 0 )
+                        notes.insert(pos++, note);
+                }
             }
-        }
-        if ( has_footnotes ) {
-            addLinesFootnotesToPage(orig_start, end);
+            return pos;
+        };
+        for ( int i=start; i<=end; ++i )
+            if ( !(lines[i]->flags & RN_SPLIT_FOOT_NOTE) )
+                collect(lines[i], notes.length());
+        for ( int i=0; i<notes.length(); ++i ) {
+            auto note = notes.get(i);
+            int pos = i + 1;
+            for ( int j=0; j<note->length(); ++j )
+                pos = collect(note->getLine(j), pos);
         }
     }
 
-    void addFootnoteToPage(LVFootNote * note) {
-        if ( note->empty() )
+    // Keep a note whole if it can share a fresh page with the citation.
+    // Otherwise reserve two lines, leaving at least two for the next page.
+    // A very short note stays whole even when it needs a page of its own.
+    int firstFragmentHeight(LVFootNote *note, int fresh) const {
+        const int count = note->length();
+        const int top = note->getLine(0)->getStart();
+        const int height = note->getLine(count-1)->getEnd() - top;
+        if ( height <= fresh || (count <= 4 && height <= page_height) || count == 1 )
+            return height;
+        const int pair = note->getLine(1)->getEnd() - top;
+        return pair <= page_height ? pair : note->getLine(0)->getHeight();
+    }
+
+    // Only move the citing group at a legal break. Include notes already on
+    // this page in the fresh-page calculation, since they would be repeated.
+    bool moveForNotes(const LVFootNoteList &notes, int top, int bottom) {
+        if ( (!cur_page_nb_lines && !cur_page_nb_footnotes_lines) || top < cur_page_bottom )
+            return false;
+        int available = getCurPageMaxBottom() - bottom - (cur_page_footnotes_h ? 0 : footnote_margin);
+        int fresh = page_height - (bottom - top) - footnote_margin;
+        // Blaze: measure the gap a move would leave before the whole protected
+        // group. Short notes still move and long notes still need two lines.
+        const bool allow_split = !keep_footnotes_together &&
+                (getCurPageMaxBottom() - cur_page_bottom) * 100LL > page_height * 33LL;
+        for ( int i=0; i<notes.length(); ++i ) {
+            auto note = notes.get(i);
+            int need = firstFragmentHeight(note, allow_split ? 0 : fresh);
+            if ( need > fresh )
+                break;
+            // A later note starts only after this one has finished.
+            const int height = note->getLine(note->length()-1)->getEnd() - note->getLine(0)->getStart();
+            fresh -= height;
+            if ( cur_page_seen_footnotes.indexOf(note) < 0 ) {
+                if ( need > available )
+                    return true;
+                available -= height;
+            }
+        }
+        return false;
+    }
+
+    void addNoteFragment(LVFootNote *note, int top, int height) {
+        cur_page_seen_footnotes.add(note);
+        if ( height <= 0 )
             return;
-        // Avoid duplicated footnotes in the same page
+        cur_page_footnotes.add(LVPageFootNoteInfo(top, height));
+        if ( !cur_page_footnotes_h )
+            cur_page_footnotes_h = footnote_margin;
+        cur_page_footnotes_h += height;
+    }
+
+    void addFootnoteToPage(LVFootNote *note) {
         if ( cur_page_seen_footnotes.indexOf(note) >= 0 )
             return;
-        cur_page_seen_footnotes.add(note);
-        // Also check the actual footnote if this one is just a proxy
-        LVFootNote * actual_footnote = note->getActualFootnote();
-        if ( actual_footnote ) {
-            if ( cur_page_seen_footnotes.indexOf(actual_footnote) >= 0 )
-                return;
-            cur_page_seen_footnotes.add(actual_footnote);
-        }
-
-        int note_nb_lines = note->length();
-        int note_top = -1;
-        int note_bottom = -1;
-        for ( int i=0; i < note_nb_lines; i++ ) {
-            // Note: we don't ensure SPLIT_AVOID/ALWAYS inside footnotes
-            LVRendLineInfo * line = note->getLine(i);
-            if ( note_top < 0 )
-                note_top = line->getStart();
-            int new_note_bottom = line->getEnd();
-            if ( new_note_bottom - note_top > getAvailableHeightForFootnotes() ) {
-                // This new line makes the footnote not fit
-                if ( note_bottom >= 0 ) {
-                    // Some previous lines fitted: add them to current page
-                    int note_height = note_bottom - note_top;
-                    cur_page_footnotes.add( LVPageFootNoteInfo( note_top, note_height ) );
-                    if (cur_page_footnotes_h == 0)
-                        cur_page_footnotes_h = footnote_margin;
-                    cur_page_footnotes_h += note_height;
-                    // We'll add a new footnote with remaining lines to the new page
-                    note_top = line->getStart();
-                }
-                flushCurrentPage(false); // avoid re-adding delayed footnotes, which we might be doing
-                // We're not yet done adding this footnote (so it will continue
-                // on the new page): consider it already present in this new page
-                // (even if one won't see the starting text and footnote number,
-                // it's better than seeing again the same duplicated footnote text)
-                cur_page_seen_footnotes.add(note);
-                if ( actual_footnote )
-                    cur_page_seen_footnotes.add(actual_footnote);
-            }
-            // This footnote line fits
-            note_bottom = new_note_bottom;
-            accountFootnoteLine(line->flags & RN_LINE_IS_RTL);
-        }
-        // Add this footnote (or the remaining part of it) to current page
-        int note_height = note_bottom - note_top;
-        if ( note_height > 0 ) {
-            cur_page_footnotes.add( LVPageFootNoteInfo( note_top, note_height ) );
-            if (cur_page_footnotes_h == 0)
-                cur_page_footnotes_h = footnote_margin;
-            cur_page_footnotes_h += note_height;
-        }
-        // Note: we don't handle individual footnote lines larger than page height (which
-        // must be rare), but it looks like we'll just make with this line a page larger
-        // than screen height, that will then be truncated when rendered. Next page will
-        // continue with the remaining footnotes or content lines - which looks fine.
-    }
-
-    void addLinesFootnotesToPage(int start, int end) {
-        for ( int i=start; i <= end; i++ ) {
-            LVRendLineInfo * line = lines[i];
-            if ( !line->getLinks() )
+        const int count = note->length();
+        const int need = firstFragmentHeight(note, getAvailableHeightForFootnotes());
+        if ( need > getAvailableHeightForFootnotes() )
+            flushCurrentPage();
+        int first = 0;
+        while ( first < count ) {
+            int top = note->getLine(first)->getStart();
+            const int available = getAvailableHeightForFootnotes();
+            int end = first;
+            while ( end < count && note->getLine(end)->getEnd() - top <= available )
+                ++end;
+            if ( end == first && (cur_page_nb_lines || cur_page_nb_footnotes_lines) ) {
+                flushCurrentPage();
                 continue;
-            // disable footnotes for footnotes
-            if (line->flags & RN_SPLIT_FOOT_NOTE)
-                continue;
-
-            LVFootNoteList * notes = line->getLinks();
-            for ( int j=0; j<notes->length(); j++ ) {
-                LVFootNote* note = notes->get(j);
-                if ( note->empty() )
-                    continue;
-                if ( cur_page_seen_footnotes.indexOf(note) >= 0 )
-                    continue; // Already shown on this page
-                LVFootNote * actual_footnote = note->getActualFootnote();
-                if ( actual_footnote && cur_page_seen_footnotes.indexOf(actual_footnote) >= 0 )
-                    continue;
-                // Collect all nested footnotes and add them to the current line's list
-                // of footnotes links (avoiding duplicates) so we can just process them
-                // as if they were regular notes on that line.
-                // Needs to happen before we decide if the notes are added to this page
-                // or delayed so delayed footnotes does not have to check for nested
-                // footnotes and duplicates again.
-                int nb_nested_notes = 0;
-                for ( int nl=0; nl<note->length(); nl++ ) {
-                    LVRendLineInfo * nested_line = note->getLine(nl);
-                    if ( ! nested_line->getLinks() || nested_line->getLinks()->length() == 0 ) {
-                        continue;
-                    }
-                    for ( int nn=0; nn<nested_line->getLinks()->length(); nn++ ) {
-                        LVFootNote * nested_note = nested_line->getLinks()->get(nn);
-                        if ( notes->indexOf(nested_note) >= 0 )
-                            continue; // Already referenced among the current lines notes
-                        LVFootNote * actual_footnote = nested_note->getActualFootnote();
-                        if ( actual_footnote && notes->indexOf(actual_footnote) >= 0 )
-                            continue;
-                        if ( nested_note->length() ) {
-                            // Add all new nested footnotes depth-first in order of
-                            // appearance to the links on the original line
-                            notes->insert(j+1+(nb_nested_notes++), nested_note);
-                        }
-                    }
-                }
-                if ( !delayed_footnotes.empty() ) {
-                    // Already some delayed footnotes
-                    if ( delayed_footnotes.indexOf(note) < 0 )
-                        delayed_footnotes.add( note );
-                    continue;
-                }
-                if ( cur_page_nb_footnotes_lines == 0 ) {
-                    // See if a first footnote line + its top margin fit on the page.
-                    // If they don't, delay all footnotes but don't flush the page,
-                    // as some main content line could still fit on this page.
-                    if ( note->getLine(0)->getHeight() > getAvailableHeightForFootnotes() ) {
-                        if ( delayed_footnotes.indexOf(note) < 0 )
-                            delayed_footnotes.add( note );
-                        continue;
-                    }
-                    // Note: this could be made even more generic, delaying 2++ lines
-                    // of a footnote and 2++ footnotes in case of tall footnotes lines
-                    // (images? tables? which must be rare)
-                }
-                // We can proceed adding this footnote to the page (and flushing pages,
-                // continuing a footnote or adding others on new pages)
-                addFootnoteToPage( note );
             }
+            // Avoid leaving a single last line if the two lines fit together.
+            if ( end == count-1 && end-first >= 3 && note->getLine(end)->getEnd() -
+                    note->getLine(end-1)->getStart() <= page_height )
+                --end;
+            if ( end == first ) {
+                // A single oversized line (e.g. an image) has no natural
+                // break. Carry its remaining pixels onto subsequent pages.
+                auto line = note->getLine(first);
+                while ( page_height > 0 && line->getEnd() - top > page_height ) {
+                    accountFootnoteLine(line->flags & RN_LINE_IS_RTL);
+                    addNoteFragment(note, top, page_height);
+                    flushCurrentPage();
+                    top += page_height;
+                }
+                ++end;
+            }
+            for ( int i=first; i<end; ++i )
+                accountFootnoteLine(note->getLine(i)->flags & RN_LINE_IS_RTL);
+            addNoteFragment(note, top, note->getLine(end-1)->getEnd() - top);
+            first = end;
+            if ( first < count )
+                flushCurrentPage();
         }
     }
 
@@ -1465,10 +1418,6 @@ public:
                 }
             }
         }
-        // Blaze: the last flush can move delayed footnotes onto a new page.
-        // No more text will arrive to flush that page.
-        if ( !cur_page_footnotes.empty() )
-            flushCurrentPage(false);
 
         // Blaze: a document of only margin and padding keeps its first page.
         if ( page_list->length() == 0 && first_skipped_top >= 0 ) {
@@ -1505,6 +1454,7 @@ void LVRendPageContext::split()
                       vert_split_page_h > 0 ? vert_split_page_h : split_page_h,
                       page_h);
     s.drop_blank_pages = koblaze_drop_blank_pages;
+    s.keep_footnotes_together = keep_footnotes_together;
     s.splitToPages();
     if ( vert_split_page_h > 0 )
         balanceColumns( vert_split_page_h );

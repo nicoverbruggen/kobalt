@@ -195,6 +195,7 @@ inline QMap<QString, QString> makeScreenshotTitles()
         { "settings-sleep-and-wake", "Sleep and Power in System settings" },
         { "settings-system-developer", "Developer in System settings" },
         { "settings-nitpicks-sections", "Nitpicks sections" },
+        { "settings-keep-footnotes-together", "Keep footnotes together in Nitpicks" },
         { "settings-menu-reading-time", "Reading time in status bar" },
         { "settings-menu-reading-time-choices", "Reading time choices" },
         { "settings-power-entry", "Power Savings in System settings" },

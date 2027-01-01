@@ -3,6 +3,8 @@
 #include "library_store.h"
 #include "transfer_endpoint.h"
 #include "transfer_page.h"
+#include "transfer_zip.h"
+#include "publication/fiction_book.h"
 #include "transfer_hostname.h"
 #include "publication/whole_book_memory.h"
 #include "support/main_thread.h"
@@ -292,6 +294,40 @@ QImage indexedCover(const QString &path)
     return reader.read();
 }
 
+// The same UTF-8, control and whitespace rules as standalone document import,
+// checked before sending any bytes, without buffering a complete book.
+struct TransferText
+{
+    bool active = false, plain = false, first = true, content = false;
+    QByteArray tail;
+
+    bool accept(const QByteArray &block, bool last)
+    {
+        QByteArray bytes = tail + block;
+        tail.clear();
+        if (first && bytes.startsWith("\xef\xbb\xbf"))
+            bytes.remove(0, 3);
+        first = false;
+        if (!last && !bytes.isEmpty()) {
+            int start = int(bytes.size()) - 1;
+            while (start > 0 && (uchar(bytes.at(start)) & 0xc0) == 0x80)
+                --start;
+            if (bytes.size() - start > 4)
+                return false;
+            tail = bytes.mid(start);
+            bytes.truncate(start);
+        }
+        for (const char c : bytes)
+            if (uchar(c) < 32 && c != '\n' && c != '\r' && c != '\t' && !(plain && c == '\f'))
+                return false;
+        // A BOM inside a block is content, even on a block boundary.
+        bytes.prepend(' ');
+        const auto decoded = QString::fromUtf8(bytes);
+        content = content || !decoded.trimmed().isEmpty();
+        return decoded.toUtf8() == bytes && (!last || content);
+    }
+};
+
 using Headers = QMap<QByteArray, QByteArray>;
 
 struct Session
@@ -332,6 +368,16 @@ struct Session
         root.clear();
         items.clear();
     }
+
+    QString rootLabel() const
+    {
+        return root == directory ? QStringLiteral("Kobalt") : QStringLiteral("Books");
+    }
+
+    std::unique_ptr<transfer::ZipPlan> pendingZip;
+    QTimer ticketExpiry;
+    QByteArray ticket, archiveResult;
+    bool archiveBusy = false;
 
     TransferCatalog catalog;
     std::function<void(const TransferStatus &)> notify;
@@ -473,6 +519,11 @@ private:
     bool answered = false;
     QFile download;
     bool sendQueued = false;
+    bool collecting = false, finalSent = false;
+    QByteArray selection;
+    std::unique_ptr<transfer::ZipPlan> archive;
+    int member = 0, central = 0;
+    TransferText text;
 
     bool allowed() const
     {
@@ -591,11 +642,13 @@ private:
         using Item = Session::Item;
         QVector<const Item *> matches;
         int books = 0;
+        bool hasFolders = false;
         for (const auto &item : items) {
             if (!item.folder)
                 ++books;
             if (all ? item.folder : item.path.section('/', 0, -2) != path)
                 continue;
+            hasFolders |= item.folder;
             if (term.isEmpty() || item.name.contains(term, Qt::CaseInsensitive)
                 || item.title.contains(term, Qt::CaseInsensitive)
                 || item.author.contains(term, Qt::CaseInsensitive))
@@ -644,14 +697,191 @@ private:
         data["total"] = total;
         data["page"] = page;
         data["pages"] = pages;
-        data["root"] = session.root == session.directory ? QStringLiteral("Kobalt")
-                                                         : QStringLiteral("Books");
+        data["root"] = session.rootLabel();
+        data["hasFolders"] = hasFolders;
         reply("200 OK", QJsonDocument(data).toJson(QJsonDocument::Compact));
+    }
+
+    // Native browser downloads cannot set Authorization. A paired POST chooses
+    // the files, then a short-lived, single-use URL streams only that selection.
+    void prepareArchive()
+    {
+        if (!allowed() || !session.complete)
+            return reply("409 Conflict", "Refresh the folder and try again.");
+        if (session.archiveBusy || session.pendingZip)
+            return reply("409 Conflict", "Another ZIP download is in progress.");
+        const auto folders = QJsonDocument::fromJson(selection).array();
+        QSet<QString> paths;
+        QString parent;
+        for (const auto &value : folders) {
+            const auto path = value.toString();
+            const auto directory = path.section('/', 0, -2);
+            if (!value.isString() || paths.contains(path)
+                || (!path.isEmpty() && !session.items.value(path).folder)
+                || (path.isEmpty() && folders.size() != 1)
+                || (!paths.isEmpty() && parent != directory))
+                return reply("400 Bad Request", "Choose folders from the same directory.");
+            paths.insert(path);
+            parent = directory;
+        }
+        if (paths.isEmpty())
+            return reply("400 Bad Request", "Select at least one folder.");
+        auto plan = std::make_unique<transfer::ZipPlan>();
+        plan->root = session.root;
+        const bool root = paths.contains(QString());
+        plan->label = !root && paths.size() == 1 ? paths.constBegin()->section('/', -1)
+                                                 : session.rootLabel();
+        if (root)
+            plan->prefix = plan->label + '/';
+        else if (!parent.isEmpty())
+            plan->strip = int(parent.size()) + 1;
+        // Never keep iterators into the live index: an upload may invalidate it.
+        const auto &items = session.items;
+        for (const auto &item : items) {
+            if (session.cancelled.load())
+                return socket->abort();
+            if (item.folder)
+                continue;
+            const auto slash = item.path.indexOf('/', plan->strip);
+            if (!root && (slash < 0 || !paths.contains(item.path.left(slash))))
+                continue;
+            if (!plan->append({ item.path, item.size, item.modified }))
+                return reply("400 Bad Request", "A book path is too long to archive.");
+        }
+        if (plan->entries.isEmpty())
+            return reply("404 Not Found", "No books in these folders.");
+        QFile random("/dev/urandom");
+        if (!random.open(QIODevice::ReadOnly | QIODevice::Unbuffered))
+            return reply("503 Service Unavailable", "Cannot start the download.");
+        const auto ticket = random.read(16).toHex();
+        if (ticket.size() != 32)
+            return reply("503 Service Unavailable", "Cannot start the download.");
+        session.ticket = ticket;
+        session.archiveResult = "pending";
+        session.pendingZip = std::move(plan);
+        session.ticketExpiry.start(30000);
+        session.idle.start();
+        reply("200 OK", ticket);
+    }
+
+    void startArchive(const QByteArray &request)
+    {
+        if (!session.pendingZip || request != "GET /folder.zip?" + session.ticket + " HTTP/1.1"
+            || !allowed())
+            return reply("403 Forbidden", "Start a new download from the paired browser.");
+        session.ticketExpiry.stop();
+        archive = std::move(session.pendingZip);
+        session.archiveBusy = true;
+        answered = true;
+        socket->write("HTTP/1.1 200 OK\r\nCache-Control: no-store\r\n"
+                      "Referrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n"
+                      "Connection: close\r\nContent-Type: application/zip\r\n"
+                      "Content-Disposition: attachment; filename*=UTF-8''"
+                      + QUrl::toPercentEncoding(archive->label) + ".zip\r\nContent-Length: "
+                      + QByteArray::number(archive->length()) + "\r\n\r\n");
+        deadline.start(30000);
+        scheduleSend();
+    }
+
+    bool openMember(const transfer::ZipEntry &entry)
+    {
+        const auto path = archive->root + '/' + entry.path;
+        const auto name = entry.path.section('/', -1);
+        auto folder = openFolder(path.left(path.size() - name.size() - 1), session.requiredMount);
+        TransferCatalog::Entry book;
+        if (!describe(folder.get(), path, name, book) || book.size != entry.size
+            || book.modified != entry.modified || !openRegularFile(folder.get(), name, download)
+            || download.size() != book.size)
+            return false;
+        const auto *provider = BookProviders::builtIn().resolve({ name });
+        if (!provider)
+            return false;
+        text = {};
+        if (provider->id == "txt" || provider->id == "markdown") {
+            text.active = true;
+            text.plain = provider->id == "txt";
+            return book.size <= documentByteBudget();
+        }
+        if (provider->id == "fb2")
+            return validateFictionBook(download, name, &session.cancelled) && download.seek(0);
+        return provider->isLocalEpub()
+                && inspectTransferBook(download, name, &session.cancelled)
+                == BookPreview::Result::Ok
+                && download.seek(0);
+    }
+
+    void failMember(const QString &path)
+    {
+        session.archiveResult = "Could not read " + path.toUtf8() + ". ZIP download stopped.";
+        socket->abort();
+    }
+
+    // One record or one payload block per event-loop turn. An unavailable
+    // member fails the entire transfer: never finish a silently shortened ZIP.
+    void sendArchive()
+    {
+        QByteArray bytes;
+        if (member < archive->entries.size()) {
+            auto &entry = archive->entries[member];
+            const bool opening = !download.isOpen();
+            if (opening && !openMember(entry))
+                return failMember(entry.path);
+            if (text.active) {
+                const auto block = download.read(blockSize);
+                if (download.pos() > entry.size)
+                    return failMember(entry.path);
+                const bool last = download.pos() == entry.size;
+                if (block.isEmpty() || !text.accept(block, last))
+                    return failMember(entry.path);
+                if (!last) {
+                    session.idle.start();
+                    deadline.start(30000);
+                    return scheduleSend();
+                }
+                if (!download.seek(0))
+                    return failMember(entry.path);
+            }
+            if (opening || text.active) {
+                text.active = false;
+                remaining = entry.size;
+                bytes = entry.header(archive->name(entry), false);
+            } else if (remaining) {
+                bytes = download.read(qMin<qint64>(remaining, blockSize));
+                remaining -= bytes.size();
+                if (bytes.isEmpty())
+                    return failMember(entry.path);
+                entry.crc = crc32(entry.crc, reinterpret_cast<const Bytef *>(bytes.constData()),
+                                  uInt(bytes.size()));
+            } else {
+                struct stat info;
+                if (::fstat(download.handle(), &info) || info.st_size != entry.size
+                    || info.st_nlink != 1 || qint64(info.st_mtime) != entry.modified / 1000)
+                    return failMember(entry.path);
+                download.close();
+                bytes = entry.descriptor();
+                ++member;
+            }
+        } else if (central < archive->entries.size()) {
+            const auto &entry = archive->entries.at(central++);
+            bytes = entry.header(archive->name(entry), true);
+        } else if (!finalSent) {
+            bytes = archive->end();
+            finalSent = true;
+        } else {
+            session.archiveResult = "sent";
+            socket->disconnectFromHost();
+            return;
+        }
+        if (!allowed() || socket->write(bytes) != bytes.size())
+            return socket->abort();
+        session.idle.start();
+        deadline.start(30000);
+        scheduleSend();
     }
 
     void scheduleSend()
     {
-        if (sendQueued || !download.isOpen() || socket->bytesToWrite() >= blockSize
+        if (sendQueued || (!archive && !download.isOpen()) || socket->bytesToWrite() > 0
             || socket->state() != QAbstractSocket::ConnectedState)
             return;
         sendQueued = true;
@@ -663,6 +893,8 @@ private:
                         return;
                     if (!allowed())
                         return socket->abort();
+                    if (archive)
+                        return sendArchive();
                     if (download.isOpen()) {
                         const auto bytes = download.read(qMin<qint64>(remaining, blockSize));
                         if (bytes.isEmpty() || !allowed() || socket->write(bytes) != bytes.size())
@@ -746,6 +978,13 @@ private:
 
     void release()
     {
+        if (archive) {
+            archive.reset();
+            download.close();
+            session.archiveBusy = false;
+            if (session.archiveResult == "pending")
+                session.archiveResult = "ZIP download interrupted.";
+        }
         if (!file && replay.isEmpty())
             return;
         replay.clear();
@@ -832,12 +1071,17 @@ private:
             }
             return reply("404 Not Found", "Not found.");
         }
+        if (first.startsWith("GET /folder.zip?"))
+            return startArchive(first);
+        const bool prepare = first == "POST /archive HTTP/1.1";
+        const bool progress = first == "POST /archive-status HTTP/1.1";
         const bool pair = first == "POST /pair HTTP/1.1";
         const bool heartbeat = first == "POST /status HTTP/1.1";
         const bool list = first == "POST /books HTTP/1.1";
         const bool save = first == "POST /download HTTP/1.1";
         const bool thumbnail = first == "POST /thumbnail HTTP/1.1";
-        if (!pair && !heartbeat && !list && !save && !thumbnail && first != "POST /upload HTTP/1.1")
+        if (!prepare && !progress && !pair && !heartbeat && !list && !save && !thumbnail
+            && first != "POST /upload HTTP/1.1")
             return reply("404 Not Found", "Not found.");
         const bool paired = headers.value("authorization") == "Bearer " + session.token;
         if (pair && !paired && !session.pair(headers.value("x-kobalt-code"))) {
@@ -851,6 +1095,18 @@ private:
         }
         if (!paired)
             return reply("403 Forbidden", "Open the current link on your reader.");
+        if (progress) {
+            if (session.ticket.isEmpty() || headers.value("x-kobalt-name") != session.ticket)
+                return reply("404 Not Found", "Check the download in your browser.");
+            return reply("200 OK", session.archiveResult);
+        }
+        if (prepare) {
+            remaining = headers.value("content-length").toLongLong();
+            if (remaining <= 0 || remaining > 256 * 1024)
+                return reply("400 Bad Request", "Choose fewer folders.");
+            collecting = true;
+            return;
+        }
         // A browser left open must not extend the ten-minute session.
         if (heartbeat && headers.value("x-kobalt-watch") == "1")
             return watchStatus();
@@ -914,6 +1170,13 @@ private:
     {
         if (block.isEmpty() || block.size() > remaining)
             return reply("400 Bad Request", "Unexpected upload size.");
+        if (collecting) {
+            selection += block;
+            remaining -= block.size();
+            if (!remaining)
+                prepareArchive();
+            return;
+        }
         session.idle.start();
         deadline.start(30000);
         remaining -= block.size();
@@ -981,7 +1244,7 @@ private:
     void read()
     {
         while (!answered && !session.cancelled.load() && socket->bytesAvailable() > 0) {
-            if (file || !replay.isEmpty()) {
+            if (collecting || file || !replay.isEmpty()) {
                 receive(socket->read(blockSize));
                 continue;
             }
@@ -1034,6 +1297,11 @@ bool Session::listen(QTcpServer &listener, const QString &ipv4)
                 client->deleteLater();
             }
         }
+    });
+    ticketExpiry.setSingleShot(true);
+    QObject::connect(&ticketExpiry, &QTimer::timeout, &listener, [this] {
+        pendingZip.reset();
+        archiveResult = "The download link expired. Try again.";
     });
     idle.setSingleShot(true);
     QObject::connect(&idle, &QTimer::timeout, &listener, [this] {

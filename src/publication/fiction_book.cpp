@@ -301,7 +301,7 @@ private:
 };
 
 bool inspect(Input &input, BookPreview &metadata, QSize maxCover, FictionChapters *chapters,
-             QString &coverId)
+             QString &coverId, bool validateOnly)
 {
     QXmlStreamReader xml(&input);
     QStringList path, authors, parts;
@@ -334,7 +334,7 @@ bool inspect(Input &input, BookPreview &metadata, QSize maxCover, FictionChapter
             if (chapters && !chapters->body(xml, path, widths))
                 return false;
         } else if (path.size() >= 3 && path[1] == "description" && path[2] == "title-info") {
-            if (xml.isStartElement()) {
+            if (!validateOnly && xml.isStartElement()) {
                 field.clear();
                 if (path.size() == 4 && tag == "sequence" && metadata.series.isEmpty()) {
                     metadata.series = xml.attributes().value("name").toString().simplified();
@@ -351,9 +351,10 @@ bool inspect(Input &input, BookPreview &metadata, QSize maxCover, FictionChapter
                 metadataSize += xml.text().size();
                 if (metadataSize > 65536)
                     return false;
-                field += xml.text().toString();
+                if (!validateOnly)
+                    field += xml.text().toString();
             }
-            if (xml.isEndElement()) {
+            if (!validateOnly && xml.isEndElement()) {
                 const auto value = field.simplified();
                 field.clear();
                 if (path.size() == 4 && tag == "book-title")
@@ -408,10 +409,12 @@ bool inspect(Input &input, BookPreview &metadata, QSize maxCover, FictionChapter
     return content && !xml.hasError() && input.complete();
 }
 
+enum class ReadMode { Normal, SkipCache, ValidateOnly };
+
 BookPreview read(QIODevice &file, const QString &name, QSize maxCover, const BookRequest &request,
                  BookInspection *inspection, QByteArray *small,
                  std::unique_ptr<native::PublicationEndpoint> *endpoint,
-                 const std::atomic_bool *cancelled = nullptr, bool lookup = true)
+                 const std::atomic_bool *cancelled = nullptr, ReadMode mode = ReadMode::Normal)
 {
     BookPreview metadata;
     const auto basename = request.documentInspected ? QFileInfo(name).fileName() : QString();
@@ -466,7 +469,8 @@ BookPreview read(QIODevice &file, const QString &name, QSize maxCover, const Boo
     if (!simple) {
         input.retain = 0;
         input.small.clear();
-        if (lookup && endpoint && inspection && request.chapterCache && !file.isSequential()
+        if (mode == ReadMode::Normal && endpoint && inspection && request.chapterCache
+            && !file.isSequential()
             && QFileInfo::exists(request.cacheDirectory + "/cr3cache.inx")) {
             if (!input.finishFingerprint())
                 return {};
@@ -480,7 +484,7 @@ BookPreview read(QIODevice &file, const QString &name, QSize maxCover, const Boo
                 if (!file.seek(0))
                     return {};
                 return read(file, name, maxCover, request, inspection, small, endpoint, cancelled,
-                            false);
+                            ReadMode::SkipCache);
             }
             identify();
             if (saved.isEmpty() && request.savedPosition)
@@ -493,8 +497,13 @@ BookPreview read(QIODevice &file, const QString &name, QSize maxCover, const Boo
     if (!simple && endpoint)
         chapters = std::make_unique<FictionChapters>(request);
     QString cover;
-    if (!inspect(input, metadata, maxCover, chapters.get(), cover))
+    const bool validateOnly = mode == ReadMode::ValidateOnly;
+    if (!inspect(input, metadata, maxCover, chapters.get(), cover, validateOnly))
         return {};
+    if (validateOnly) {
+        metadata.result = BookPreview::Result::Ok;
+        return metadata;
+    }
     if (!endpoint && metadata.title.isEmpty())
         metadata.title = documentTitle(name);
     metadata.fingerprint = input.fingerprint();
@@ -523,6 +532,13 @@ BookPreview read(QIODevice &file, const QString &name, QSize maxCover, const Boo
     return metadata;
 }
 } // namespace
+
+bool validateFictionBook(QIODevice &file, const QString &name, const std::atomic_bool *cancelled)
+{
+    return read(file, name, {}, {}, nullptr, nullptr, nullptr, cancelled, ReadMode::ValidateOnly)
+                   .result
+            == BookPreview::Result::Ok;
+}
 
 BookPreview previewFictionBook(QIODevice &file, const QString &name, QSize maxCover,
                                const std::atomic_bool *cancelled)

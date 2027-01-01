@@ -193,6 +193,12 @@ button.simple,#library button{background:none;color:inherit;border:0;padding:0;m
 #range{font-size:12px}.pager{gap:5px}.bar{font-size:13px}.path{margin-bottom:10px}.toolbar{padding-top:10px}
 }
 @media(max-width:410px){#range{flex-basis:100%}.pager{padding-block:6px}.entry small{font-size:12px}}
+.bulk {display: flex; align-items: center; justify-content: space-between; font-size: 14px; gap: 8px; flex-wrap: wrap}
+#library #zip {gap: 6px; font-weight: 500; margin-left: auto}
+#zipStatus + .filters {margin-top: 8px}
+.toolbar .path {margin-bottom: 2px}
+.pick {width: 18px; height: 18px; min-height: 0; accent-color: var(--ink); margin: 0 auto; cursor: pointer}
+#zipStatus {font-size: 14px; overflow-wrap: anywhere}
 </style>
 </head>
 <body>
@@ -230,6 +236,8 @@ button.simple,#library button{background:none;color:inherit;border:0;padding:0;m
 <section id="library" hidden>
 <div class="toolbar">
 <div class="path" id="path"></div>
+<div class="bulk" hidden><button id="selectFolders">Select folders</button><button id="zip"></button></div>
+<p id="zipStatus" role="status"></p>
 <div class="filters"><label class="find"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15L22 22"/></svg><input id="filter" maxlength="256" type="search" placeholder="Search this folder" aria-label="Search by filename, title or author"></label>
 <select id="scope" aria-label="Browse"><option value="folder">This folder</option><option value="all">All books</option></select></div>
 <div class="bar"><span id="summary"></span><label><input id="art" type="checkbox"> Show covers</label></div></div>
@@ -387,6 +395,7 @@ function missed() {
 }
 function endSession() {
   ended = true;
+  clearTimeout(zipTimer);
   online = false;
   token = '';
   clearTimeout(timer);
@@ -696,6 +705,68 @@ function add(el, tag, text, cls = '') {
   el.append(x);
   return x;
 }
+const bookCount = count => fmt(count) + (count === 1 ? ' book' : ' books');
+const selected = new Map(), zipButton = byId('zip'), selectButton = byId('selectFolders');
+const zipStatus = byId('zipStatus');
+let selecting = false, base = null, downloading = false, zipTimer;
+function updateBulk() {
+  selectButton.textContent = selecting ? 'Cancel' : 'Select folders';
+  zipButton.disabled = !online || downloading || (selecting && !selected.size);
+  zipButton.innerHTML = down;
+  const count = [...selected.values()].reduce((a, b) => a + b, 0);
+  zipButton.append(selecting ? 'Download ZIP (' + bookCount(count) + ')'
+                             : 'Download folder (.zip)');
+}
+selectButton.onclick = () => {
+  selecting = !selecting;
+  selected.clear();
+  render(scrollY);
+};
+function finishZip(message) {
+  downloading = false;
+  zipStatus.textContent = message;
+  updateBulk();
+}
+async function checkZip(key) {
+  if (ended) return;
+  if (online) {
+    try {
+      const response = await getBook('archive-status', key);
+      const result = await response.text();
+      if (result !== 'pending') return finishZip(result === 'sent' ? '' : result);
+    } catch {
+      // The heartbeat handles temporary interruptions.
+    }
+  }
+  if (!ended) zipTimer = setTimeout(() => checkZip(key), 1500);
+}
+zipButton.onclick = async () => {
+  if (!online || downloading) return;
+  downloading = true;
+  updateBulk();
+  zipStatus.textContent = 'Preparing ZIP…';
+  try {
+    const response = await fetch('/archive', {
+      method: 'POST', headers: {Authorization: 'Bearer ' + token},
+      body: JSON.stringify(selecting ? [...selected.keys()] : [view.path])
+    });
+    const key = await response.text();
+    if (ended) return;
+    if (!response.ok) return finishZip(key);
+    if (!/^[0-9a-f]{32}$/.test(key)) throw Error();
+    // Hand the stream to the browser's download manager. Never build a Blob.
+    const link = document.createElement('a');
+    link.href = '/folder.zip?' + key;
+    link.download = '';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    zipStatus.textContent = 'Downloading ZIP…';
+    zipTimer = setTimeout(() => checkZip(key), 1500);
+  } catch {
+    finishZip('Could not start the ZIP download. Try again.');
+  }
+};
 function row(b, root) {
   const line = add(byId('items'), 'div', '', 'entry' + (b.folder ? ' folder' : ''));
   const title = add(line, b.folder ? 'button' : 'div', '', 'book');
@@ -717,10 +788,25 @@ function row(b, root) {
     add(info, 'small', parts.filter(Boolean).join(' · '));
   }
   add(line, 'span', new Date(b.modified).toLocaleDateString(), 'date');
-  add(line, 'span', b.folder ? fmt(b.count) + ' books' : size(b.size), 'size');
+  add(line, 'span', b.folder ? bookCount(b.count) : size(b.size), 'size');
   const button = add(line, b.folder ? 'span' : 'button', '', 'action');
   if (b.folder) {
-    button.innerHTML = icon('M9 6l6 6-6 6');
+    if (selecting) {
+      const check = add(button, 'input', '', 'pick');
+      check.type = 'checkbox';
+      check.checked = selected.has(b.path);
+      check.setAttribute('aria-label', 'Select ' + b.name);
+      check.onchange = () => {
+        if (check.checked) selected.set(b.path, b.count);
+        else selected.delete(b.path);
+        updateBulk();
+      };
+      button.onclick = event => {
+        event.stopPropagation();
+        if (event.target !== check) check.click();
+      };
+      line.onclick = () => check.click();
+    } else button.innerHTML = icon('M9 6l6 6-6 6');
     return;
   }
   button.innerHTML = down;
@@ -759,6 +845,7 @@ async function render(y = view.y) {
   observer = null;
   covers.length = 0;
   const n = ++ticket;
+  zipButton.parentElement.hidden = true;
   byId('sendTab').setAttribute('aria-pressed', view.send);
   byId('saveTab').setAttribute('aria-pressed', !view.send);
   byId('library').hidden = view.send;
@@ -800,6 +887,14 @@ async function render(y = view.y) {
       );
     }
     if (view.scope !== 'all') view.path = data.path;
+    if (base !== data.path || view.scope === 'all') {
+      base = data.path;
+      selected.clear();
+      selecting = false;
+    }
+    zipButton.parentElement.hidden = view.scope === 'all';
+    selectButton.hidden = !selecting && !data.hasFolders;
+    updateBulk();
     view.page = data.page;
     history.replaceState(view, '');
     byId('path').replaceChildren();
@@ -813,7 +908,7 @@ async function render(y = view.y) {
     });
     byId('summary').textContent = view.q
       ? fmt(data.total) + ' matches'
-      : fmt(data.books) + ' books in ' + data.root;
+      : bookCount(data.books) + ' in ' + data.root;
     document.querySelectorAll('[data-sort]').forEach((b) => {
       let k = b.dataset.sort;
       b.textContent =

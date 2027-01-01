@@ -1,4 +1,6 @@
 #include "library/transfer_server.h"
+#include "library/transfer_zip.h"
+#include "publication/zip_resource.h"
 #include "library/transfer_endpoint.h"
 #include "library/transfer_hostname.h"
 #include "library/book_metadata.h"
@@ -215,6 +217,15 @@ QStringList files(const QString &folder)
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    transfer::ZipPlan wide;
+    require(wide.append({ "wide.epub", 0xffffffffLL, 0 }) && wide.append({ "small.txt", 1, 0 })
+                    && wide.entries.first().descriptor().size() == 24
+                    && wide.entries.last().extraSize(true) == 12
+                    && wide.end().startsWith("PK\006\006") && wide.end().size() == 98,
+            "ZIP64 sizes, offsets and end records without allocating giant files");
+    transfer::ZipPlan many;
+    many.entries.resize(65535);
+    require(many.end().startsWith("PK\006\006"), "ZIP64 record count boundary");
     transferAddresses();
     transferHostname();
     require(argc == 2, "Expected a test EPUB");
@@ -579,7 +590,14 @@ int main(int argc, char **argv)
         return state.stopped && interrupted.state() == QAbstractSocket::UnconnectedState;
     });
     require(!interrupted.readAll().contains("ended"), "Network loss is not an intentional end");
-    require(QDir(folder).mkdir("Kobalt"), "Create public upload folder");
+    require(QDir(folder).mkdir("Empty"), "Create empty folder");
+    require(QDir(folder).mkpath("Alpha/inside") && QDir(folder).mkdir("Beta")
+                    && QDir(folder).mkdir("Slow"),
+            "Create archive fixtures");
+    write("Alpha/inside/Read.txt", "Inside");
+    write("Beta/Read.txt", "Sibling");
+    for (int i = 0; i < 48; ++i)
+        write(QString("Slow/%1.txt").arg(i), earlier);
     for (int i = 0; i < 3000; ++i)
         write(QString("shelf/%1.txt").arg(i), "Book");
     state = {};
@@ -609,6 +627,101 @@ int main(int argc, char **argv)
                             == 100
                     && indexedCount == lookups.load(),
             "Changing pages must reuse the snapshot");
+    require(pageOf(R"({"page":2})")["hasFolders"].toBool() && !firstPage["hasFolders"].toBool()
+                    && page.contains("Download folder (.zip)") && page.contains("Select folders"),
+            "Folder actions reflect the directory, independent of the page");
+    const auto prepare = [&](const QByteArray &paths, int status = 200) {
+        return large.send(large.headers("archive", large.auth()) + "Content-Length: "
+                                  + QByteArray::number(paths.size()) + "\r\n\r\n" + paths,
+                          status);
+    };
+    const auto fetch = [&](const QByteArray &ticket) {
+        return "GET /folder.zip?" + ticket + " HTTP/1.1\r\nHost: " + large.host + "\r\n\r\n";
+    };
+    large.send(large.headers("archive") + "\r\n", 403);
+    large.send(fetch(large.token), 403);
+    prepare(R"(["shelf","shelf"])", 400);
+    prepare(R"(["","shelf"])", 400);
+    prepare(R"(["../shelf"])", 400);
+    prepare(R"(["earlier.txt"])", 400);
+    prepare(R"(["Empty"])", 404);
+    const auto ticket = prepare(R"(["shelf"])");
+    require(ticket.size() == 32 && ticket != large.token, "One-time archive link");
+    const auto archive = large.send(fetch(ticket), 200);
+    require(archive.startsWith("PK\003\004") && archive.contains("shelf/other.txt")
+                    && archive.contains("Nested") && !archive.contains("earlier.txt")
+                    && archive.count("PK\001\002") == 3001
+                    && archive.right(22).startsWith("PK\005\006"),
+            "Stream all selected books across pages");
+    large.send(fetch(ticket), 403);
+    const auto statusOf = [&](const QByteArray &key) {
+        return large.send(large.headers("archive-status", large.auth()) + "X-Kobalt-Name: " + key
+                                  + "\r\n\r\n",
+                          200);
+    };
+    require(statusOf(ticket) == "sent", "Finish the native download");
+    prepare(R"(["shelf","Alpha/inside"])", 400);
+    const auto selected = prepare(R"(["Alpha","Beta"])");
+    prepare(R"(["shelf"])", 409);
+    const auto pairZip = large.send(fetch(selected), 200);
+    require(pairZip.contains("Alpha/inside/Read.txt") && pairZip.contains("Beta/Read.txt")
+                    && pairZip.count("PK\001\002") == 2,
+            "Sibling selection preserves nested paths");
+    QBuffer zipBuffer;
+    zipBuffer.setData(pairZip);
+    kobalt::ZipResource member;
+    require(zipBuffer.open(QIODevice::ReadOnly)
+                    && member.open(zipBuffer, "Alpha/inside/Read.txt", 1024)
+                    && member.next() == "Inside" && member.finished() && member.valid(),
+            "Verify STORE payload and CRC");
+    const auto rootZip = large.send(fetch(prepare(R"([""])")), 200);
+    require(rootZip.contains("Books/shelf/other.txt") && rootZip.contains("Books/earlier.txt")
+                    && !rootZip.contains("Books/.hidden.txt")
+                    && !rootZip.contains("Books/shortcut.txt")
+                    && !rootZip.contains("Books/incomplete.part.txt")
+                    && rootZip.right(22).startsWith("PK\005\006"),
+            "Root archive must include all eligible books and no hidden or partial files");
+    require(lookups.load() == indexedCount + 3001 + 2 + firstPage["books"].toInt(),
+            "Only recheck selected books without another catalogue scan");
+    const auto failed = prepare(R"(["Beta"])");
+    write("Beta/Read.txt", "Changed since listing");
+    require(!large.send(fetch(failed), 200).contains("PK\005\006")
+                    && statusOf(failed).contains("Beta/Read.txt"),
+            "Report a changed file instead of completing a partial archive");
+    QTcpSocket blocked;
+    blocked.setReadBufferSize(1);
+    const auto slow = prepare(R"(["Slow"])");
+    large.open(blocked, fetch(slow));
+    require(blocked.waitForReadyRead(3000), "Stream starts before reading entire library");
+    prepare(R"(["Alpha"])", 409);
+    large.send(large.headers("status", large.auth()) + "\r\n", 200);
+    // The first upload creates Books/Kobalt and invalidates the live snapshot.
+    large.send(large.upload("new.txt", 3) + "New", 201);
+    write("Beta/Invalid.txt", QByteArray(65535, 'a') + QByteArray::fromHex("edfefe"));
+    blocked.setReadBufferSize(0);
+    QByteArray duringUpload;
+    while (blocked.state() == QAbstractSocket::ConnectedState) {
+        blocked.waitForReadyRead(5000);
+        duringUpload += blocked.readAll();
+        require(blocked.error() != QAbstractSocket::SocketTimeoutError, "Archive stalled");
+    }
+    require(duringUpload.count("PK\001\002") == 48
+                    && duringUpload.right(22).startsWith("PK\005\006") && statusOf(slow) == "sent",
+            "A new upload must not invalidate an active archive");
+    require(pageOf(R"({"path":"Kobalt"})")["total"] == 1, "Refresh after snapshot invalidation");
+    const auto invalid = prepare(R"(["Beta"])");
+    require(!large.send(fetch(invalid), 200).contains("Beta/Invalid.txt")
+                    && statusOf(invalid).contains("Beta/Invalid.txt"),
+            "Do not expose a malformed document before validation finishes");
+    blocked.setReadBufferSize(1);
+    const auto cancelledZip = prepare(R"(["Slow"])");
+    large.open(blocked, fetch(cancelledZip));
+    require(blocked.waitForReadyRead(3000), "Start cancellable archive");
+    blocked.abort();
+    until([&] { return statusOf(cancelledZip) != "pending"; });
+    const auto interruptedZip = prepare(R"(["Slow"])");
+    large.open(blocked, fetch(interruptedZip));
+    require(blocked.waitForReadyRead(3000), "Release the slot on client disconnect");
     QTcpSocket idleTab;
     watch(large, idleTab);
     server.stop(TransferServer::StopReason::EndedByUser);

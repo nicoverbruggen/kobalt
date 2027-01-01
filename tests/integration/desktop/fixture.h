@@ -210,7 +210,7 @@ test::BookFiles columnPairsBook(int before);
 
 bool createBook(const QString &directory, const QString &filename = "text.epub");
 
-// Gallery rows named "-large" capture the light theme with 150% interface
+// Gallery rows named "-large" capture the light theme with 125% interface
 // text, as Large Print or a system font size sets it.
 // Copies an EPUB as a different book with the same pages. An exact copy would start
 // with the saved record of the original.
@@ -1167,7 +1167,7 @@ QString screenshotDevice(int preset);
 
 // The gallery variants: every viewport, with the themes that
 // test::screenshotThemes declares for it. A gallery capture uses every
-// variant. A test run uses one row per profile, both themes and 150% text,
+// variant. A test run uses one row per profile, both themes and 125% text,
 // because the behaviour does not depend on the remaining combinations;
 // KOBALT_TEST_ALL_VARIANTS=1 runs them all.
 void screenshotVariants();

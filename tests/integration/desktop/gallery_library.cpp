@@ -519,7 +519,7 @@ void ScreenshotTests::library()
                 view->findChild<QWidget *>("libraryScanProgress"));
         QVERIFY(progress);
         // On the narrowest preset, the caption takes the squares' place.
-        // At 150% the six-inch still fits both.
+        // At 125% the six-inch still fits both.
         QTRY_VERIFY(progress->isRunning());
         QCOMPARE(progress->isVisible(), preset != 3);
         // Capture the same revealed animation frame on every run.

@@ -242,7 +242,7 @@ void DesktopTests::galleryIntegrity()
                             { "screen", "reading" },
                             { "capture_page", page } };
     };
-    // A second light page needs a second dark page. 150% text may add
+    // A second light page needs a second dark page. 125% text may add
     // pages, but they are numbered without a gap too.
     auto paged = images;
     paged.append(entry("six-inch", "light", 2));
@@ -255,7 +255,7 @@ void DesktopTests::galleryIntegrity()
     paged.append(entry("six-inch", "dark", 2));
     paged.append(entry("six-inch", "large", 2));
     QVERIFY(test::screenshotCoverage(paged, { "reading" }).isEmpty());
-    // Phone mode has no 150% text variant.
+    // Phone mode has no 125% text variant.
     paged.append(entry("phone", "large", 1));
     QCOMPARE(test::screenshotCoverage(paged, { "reading" }),
              QStringList{

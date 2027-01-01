@@ -210,8 +210,9 @@ try {
     assert.equal(await page.locator('#theme').getAttribute('aria-pressed'), 'false');
     assert.equal(await card.locator('.capture').evaluate(element => element === document.activeElement), true);
     assert.equal(await page.locator('figure').count(), scenes.size);
-    // 150% text is a light variant; the theme waits until it is off again.
+    // 125% text is a light variant; the theme waits until it is off again.
     const regular = await card.locator('img').getAttribute('src');
+    assert.equal(await page.locator('#text-size').textContent(), '125% text');
     await page.locator('#text-size').click();
     assert.equal(await page.locator('#text-size').getAttribute('aria-pressed'), 'true');
     assert.equal(await page.locator('#theme').isDisabled(), true);
@@ -220,7 +221,7 @@ try {
     assert.ok(largeCapture);
     const largeSource = await card.locator('img').getAttribute('src');
     assert.equal(createHash('sha256').update(Buffer.from(largeSource.split(',')[1], 'base64')).digest('hex'), largeCapture.sha256);
-    assert.match(await card.locator('.tag').textContent(), /150%/);
+    assert.match(await card.locator('.tag').textContent(), /125%/);
     await page.locator('#text-size').click();
     assert.equal(await page.locator('#theme').isDisabled(), false);
     assert.equal(await card.locator('img').getAttribute('src'), regular);

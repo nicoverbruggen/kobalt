@@ -260,6 +260,7 @@ void ScreenshotTests::activityHiddenEntry()
     QVERIFY(fixture.press("navigationStats"));
     QTRY_VERIFY(fixture.visible("chapterGraph"));
     QVERIFY(!fixture.visible("graphActivity") && !fixture.visible("graphActivityCell"));
+    QTRY_VERIFY_WITH_TIMEOUT(!labelText(fixture, "graphBookWords").isEmpty(), 10000);
     QVERIFY(capture(fixture, screenshotVariant(preset, dark) + "-stats-activity-hidden-entry"));
 }
 

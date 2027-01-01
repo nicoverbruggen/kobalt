@@ -874,6 +874,9 @@ void checkPinnedBookmarks(int preset, bool dark)
     QVERIFY(fixture.visible("navigationLinkStay"));
     QVERIFY(fixture.widget("chapterGraph")->geometry().bottom()
             < fixture.widget("bottomNavigation")->y());
+    // After reopening the book, the pins can be ready before the word count.
+    if (!captureDirectory.isEmpty())
+        QTRY_VERIFY_WITH_TIMEOUT(!labelText(fixture, "graphBookWords").isEmpty(), 10000);
     QVERIFY(capture(fixture, name + "-pinned-bookmark-stats-default"));
     if (preset == 1)
         QVERIFY(fixture.visible("pinnedBookmark1"));

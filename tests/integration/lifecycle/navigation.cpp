@@ -428,7 +428,10 @@ void ReaderLifecycleTests::lightReplacesDefaultMenu()
     };
     QSignalSpy opened(&host, &ReaderFixture::opened);
     host.open(fixture(), nativeSize);
-    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    if (opened.isEmpty())
+        QVERIFY(opened.wait(30000));
+    QCOMPARE(opened.count(), 1);
+    QVERIFY(host.window());
     Canvas canvas(host.window(), nativeSize);
     canvas.resize(900, 900);
     canvas.show();
@@ -524,6 +527,7 @@ void ReaderLifecycleTests::lightReplacesDefaultMenu()
             QVERIFY(toolbar->isVisible());
         }
     }
+    QCOMPARE(opened.count(), 1);
     QCOMPARE(host.session()->state().value("position"), position);
     QCOMPARE(page->image.cacheKey(), image);
     QCOMPARE(storage::readJson(paths.preferences()).value("default_menu_view").toString(),

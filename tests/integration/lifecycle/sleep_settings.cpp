@@ -33,7 +33,7 @@ void ReaderLifecycleTests::timeRemainingFormatShared()
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.progress = std::make_shared<test::HostProgress>();
     host.progress->current = {
-        QUrl::fromLocalFile(QFileInfo(coverBook).absoluteFilePath()).toString(), "OEBPS/c1.xhtml",
+        QUrl::fromLocalFile(QFileInfo(coverBook()).absoluteFilePath()).toString(), "OEBPS/c1.xhtml",
         100, 1, true
     };
     host.positions = nickel::positionCodec();
@@ -46,7 +46,7 @@ void ReaderLifecycleTests::timeRemainingFormatShared()
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
-    host.open(coverBook);
+    host.open(coverBook());
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
     host.window()->show();
     QTRY_VERIFY(host.window()->readyForPresentation());
@@ -401,7 +401,7 @@ void ReaderLifecycleTests::activityCoverReplacement()
 {
     QTemporaryDir root;
     const auto path = root.filePath("book.epub");
-    QVERIFY(QFile::copy(coverBook, path));
+    QVERIFY(QFile::copy(coverBook(), path));
     library::CoverThumbnails thumbnails(root.filePath("cache"));
     QImage image;
     bool done = false, missing = false;
@@ -463,7 +463,7 @@ void ReaderLifecycleTests::sleepCustomEditorShowsTheCover()
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
     const QSize size(1072, 1448);
-    host.open(coverBook, size);
+    host.open(coverBook(), size);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
     Canvas canvas(host.window(), size);
     canvas.resize(900, 900);
@@ -817,14 +817,16 @@ void ReaderLifecycleTests::sleepCoverDecodingIsBoundedAndHonorsSourceCancellatio
     ReaderFixture host(testPaths(), testFonts, testPlaceholder);
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
-    host.open(coverBook, nativeSize);
+    host.open(coverBook(), nativeSize);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
     QImage cover;
     int completed = 0;
-    host.session()->coverImage({ 60, 90 }, [&](QImage image) {
-        cover = std::move(image);
-        ++completed;
-    });
+    host.session()->coverImage({ 60, 90 },
+                               [&](QImage image, QFileInfo) {
+                                   cover = std::move(image);
+                                   ++completed;
+                               },
+                               {});
     QTRY_COMPARE(completed, 1);
     QCOMPARE(cover.size(), QSize(60, 30));
     QVERIFY(qGreen(cover.pixel(5, 5)) > qBlue(cover.pixel(5, 5)));
@@ -876,16 +878,20 @@ void ReaderLifecycleTests::sleepCoverDecodingIsBoundedAndHonorsSourceCancellatio
     QTRY_VERIFY(nativeDone);
     QVERIFY(!cover.isNull());
     QVERIFY(provenance.filePath().isEmpty());
-    host.session()->coverImage({ 4096, 4096 }, [&](QImage image) {
-        cover = std::move(image);
-        ++completed;
-    });
+    host.session()->coverImage({ 4096, 4096 },
+                               [&](QImage image, QFileInfo) {
+                                   cover = std::move(image);
+                                   ++completed;
+                               },
+                               {});
     QTRY_COMPARE(completed, 2);
     QVERIFY(cover.isNull());
-    host.session()->coverImage({ 2048, 2048 }, [&](QImage image) {
-        cover = std::move(image);
-        ++completed;
-    });
+    host.session()->coverImage({ 2048, 2048 },
+                               [&](QImage image, QFileInfo) {
+                                   cover = std::move(image);
+                                   ++completed;
+                               },
+                               {});
     host.session()->cancelSource();
     QTRY_COMPARE(completed, 3);
     QVERIFY(cover.isNull());

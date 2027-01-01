@@ -61,7 +61,7 @@ void ReaderLifecycleTests::usbStorageLifetime()
     const auto paths = testPaths();
     const QString first = profile + "/first.epub", second = profile + "/second.epub";
     QVERIFY(QFile::copy(textBook, first));
-    QVERIFY(QFile::copy(coverBook, second));
+    QVERIFY(QFile::copy(coverBook(), second));
     const auto restore = qScopeGuard([] {
         storage::reopenProfile();
         storage::blockSleepSnapshotWork(false);

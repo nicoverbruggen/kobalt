@@ -15,6 +15,7 @@
 #include "storage/profile_database.h"
 #include "support/diagnostics.h"
 #include <atomic>
+#include <optional>
 #include <QSqlQuery>
 #include "publication/native_resources.h"
 #include "publication/local_resources.h"
@@ -1848,27 +1849,26 @@ int main(int argc, char **argv)
             require(book->session()->turn(1), "Turn while activity is blocked");
             waitUntil([&] { return !book->session()->busy(); });
             const auto newest = book->checkpointState().value("position");
-            int completed = 0;
-            bool saved = false;
+            std::optional<bool> first, second;
             if (closing) {
                 book->stopReading(true);
                 book->checkpointForClose([&](bool ok) {
-                    ++completed;
-                    saved = ok;
+                    require(!first.has_value(), "First close request completed twice");
+                    first = ok;
                     if (closeDestroys) {
                         book->discardPendingSaves();
                         book.reset();
                     }
                 });
                 book->checkpointForClose([&](bool ok) {
-                    ++completed;
-                    saved = ok;
+                    require(!second.has_value(), "Second close request completed twice");
+                    second = ok;
                 });
             } else {
                 require(!book->queueCheckpoint().isEmpty(), "Queue checkpoint behind activity");
             }
             tick(30);
-            require(completed == 0 && book->savesPending(),
+            require(!first.has_value() && !second.has_value() && book->savesPending(),
                     "Continuation ran before activity completed");
             released = true;
             if (QString(outcome) == "cancel")
@@ -1876,17 +1876,22 @@ int main(int argc, char **argv)
             if (QString(outcome) == "destroy") {
                 book->discardPendingSaves();
                 book.reset();
+                storage::drainWriterThread();
                 tick();
-                require(completed == 0, "Destroyed owner received an activity continuation");
+                require(!first.has_value() && !second.has_value(),
+                        "Destroyed owner received an activity continuation");
             } else if (closeDestroys) {
                 waitUntil([&] { return !book; });
                 tick();
-                require(completed == 1 && saved,
+                require(first == true && !second.has_value(),
                         "Close continued callbacks after owner destruction");
             } else {
-                waitUntil([&] { return !book->savesPending() && (!closing || completed == 2); });
+                waitUntil([&] {
+                    return !book->savesPending()
+                            && (!closing || (first.has_value() && second.has_value()));
+                });
                 if (closing)
-                    require(completed == 2 && saved == !failure,
+                    require(first == !failure && second == !failure,
                             "Waiting close lost its completion or save outcome");
                 if (!closing || !failure)
                     require(storage::readBookState(paths, identity).object.value("position")

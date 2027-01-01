@@ -304,7 +304,7 @@ inline const QSize nativeSize(1264, 1680);
 inline EngineFontInputs testFonts;
 inline QString testPlaceholder;
 inline QString profile;
-inline QString coverBook, textBook;
+inline QString textBook;
 inline std::atomic_bool delayShutdownEncoding{ false }, releaseShutdownEncoding{ false },
         shutdownEncodingReturned{ false };
 
@@ -313,7 +313,8 @@ inline std::atomic_bool delayShutdownEncoding{ false }, releaseShutdownEncoding{
 // keeps a failed test from holding the worker for good.
 QString shutdownPosition(const Engine &model, QString *error);
 
-bool prepareSleepBooks(const QString &directory);
+bool prepareTextBook(const QString &directory);
+QString coverBook();
 
 QDateTime testLocalTime(int milliseconds);
 

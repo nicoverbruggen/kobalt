@@ -13,13 +13,15 @@ QString shutdownPosition(const Engine &model, QString *error)
     return nickel::positionCodec().encode(model, error);
 }
 
-bool prepareSleepBooks(const QString &directory)
+bool prepareTextBook(const QString &directory)
+{
+    textBook = directory + "/text.epub";
+    return test::writeBook(directory, "text.epub", test::engineBook());
+}
+
+static bool writeCoverBook(const QString &directory)
 {
     auto files = test::engineBook();
-    textBook = directory + "/text.epub";
-    coverBook = directory + "/deferred-cover.epub";
-    if (!test::writeBook(directory, "text.epub", files))
-        return false;
     QImage image(128, 64, QImage::Format_ARGB32);
     for (int y = 0; y < 64; ++y)
         for (int x = 0; x < 128; ++x)
@@ -49,6 +51,21 @@ bool prepareSleepBooks(const QString &directory)
             "</manifest>",
             "<item id=\"colors\" href=\"colors.png\" media-type=\"image/png\"/></manifest>");
     return test::writeBook(directory, "deferred-cover.epub", files);
+}
+
+// Each test process owns one temporary book directory. Most never need artwork.
+QString coverBook()
+{
+    static QString path;
+    if (path.isEmpty()) {
+        const auto directory = QFileInfo(textBook).absolutePath();
+        if (!writeCoverBook(directory)) {
+            QTest::qFail("Cannot create deferred-cover.epub", __FILE__, __LINE__);
+            return {};
+        }
+        path = directory + "/deferred-cover.epub";
+    }
+    return path;
 }
 
 QDateTime testLocalTime(int milliseconds)

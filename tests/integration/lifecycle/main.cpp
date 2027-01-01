@@ -45,7 +45,7 @@ int main(int argc, char **argv)
     readingPpi.store(300);
     app.setFont(ui::interfaceFont());
     QTemporaryDir books(QDir::tempPath() + "/kobalt-sleep-books-XXXXXX");
-    if (!books.isValid() || !prepareSleepBooks(books.path()))
+    if (!books.isValid() || !prepareTextBook(books.path()))
         return 2;
     ReaderLifecycleTests tests;
     QTimer::singleShot(0, &app, [&] {

@@ -870,14 +870,6 @@ void ReaderSession::compareNativePosition(const QString &location,
     navigator.compareNativePosition(location, std::move(finished));
 }
 
-void ReaderSession::coverImage(QSize maximumSize, std::function<void(QImage)> finished,
-                               QString preferredPath)
-{
-    coverImage(
-            maximumSize, [finished](QImage image, QFileInfo) { finished(std::move(image)); },
-            preferredPath);
-}
-
 void ReaderSession::coverImage(QSize maximumSize, std::function<void(QImage, QFileInfo)> finished,
                                QString preferredPath, bool preferEmbedded)
 {

@@ -195,7 +195,7 @@ void ReaderLifecycleTests::sleepPrivateBookCloseSavesAnonymousDesign()
         };
     };
     QSignalSpy opened(&host, &ReaderFixture::opened);
-    host.open(coverBook);
+    host.open(coverBook());
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
     host.window()->show();
     QTRY_VERIFY(host.window()->readyForPresentation());
@@ -207,7 +207,7 @@ void ReaderLifecycleTests::sleepPrivateBookCloseSavesAnonymousDesign()
     QVERIFY(state->saved.percent >= 0 && !state->saved.progress.isEmpty());
     QVERIFY(state->saved.details.title.isEmpty() && state->saved.details.author.isEmpty()
             && state->saved.details.chapter.isEmpty() && state->saved.coverPath.isEmpty());
-    host.open(coverBook);
+    host.open(coverBook());
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 30000);
     QVERIFY(host.book()->hideBookOnSleepScreen());
 }
@@ -223,7 +223,7 @@ void ReaderLifecycleTests::sleepPrivateBookRetainsNeutralFrameWhenHandoffFails()
         };
     };
     QSignalSpy opened(&host, &ReaderFixture::opened);
-    host.open(coverBook);
+    host.open(coverBook());
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
     host.window()->show();
     QTRY_VERIFY(host.window()->readyForPresentation());
@@ -257,7 +257,7 @@ void ReaderLifecycleTests::sleepPocketBookKeepsFirmwareArtwork()
         };
     };
     QSignalSpy opened(&host, &ReaderFixture::opened);
-    host.open(coverBook, nativeSize);
+    host.open(coverBook(), nativeSize);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
     Canvas canvas(host.window(), nativeSize);
     canvas.show();
@@ -282,17 +282,20 @@ void ReaderLifecycleTests::sleepPrivateBookOverridesEveryDesign_data()
 {
     QTest::addColumn<QString>("design");
     QTest::addColumn<bool>("dark");
+    QTest::addColumn<bool>("hasCover");
     for (const auto design : sleep::designs)
         for (bool dark : { false, true })
             QTest::newRow(
                     qPrintable(sleep::value(design) + (dark ? "-dark-coverless" : "-light-cover")))
-                    << sleep::value(design) << dark;
+                    << sleep::value(design) << dark << !dark;
+    QTest::newRow("cover-dark-cover") << sleep::value(sleep::Design::Cover) << true << true;
 }
 
 void ReaderLifecycleTests::sleepPrivateBookOverridesEveryDesign()
 {
     QFETCH(QString, design);
     QFETCH(bool, dark);
+    QFETCH(bool, hasCover);
     const auto paths = testPaths();
     QJsonObject preferences{ { "dark_mode", dark } };
     for (const auto choice : sleep::designs)
@@ -308,10 +311,19 @@ void ReaderLifecycleTests::sleepPrivateBookOverridesEveryDesign()
         };
     };
     QSignalSpy opened(&host, &ReaderFixture::opened);
-    host.open(dark ? textBook : coverBook, dark ? nativeSize : nativeSize.transposed());
+    host.open(hasCover ? coverBook() : textBook, dark ? nativeSize : nativeSize.transposed());
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
     host.window()->show();
     QTRY_VERIFY(host.window()->readyForPresentation());
+    if (hasCover && design == sleep::value(sleep::Design::Cover)) {
+        // Wait for the embedded cover so a missing image cannot pass for privacy.
+        QTRY_VERIFY(!host.window()->powerScreenSnapshot().coverArea.isEmpty());
+        const auto visible = host.window()->powerScreenSnapshot();
+        QCOMPARE(visible.dark, dark);
+        const auto area = visible.coverArea;
+        const auto sample = area.topLeft() + QPoint(area.width() / 4, area.height() / 4);
+        QCOMPARE(visible.image.pixel(sample), qRgb(0, 192, 0));
+    }
     host.book()->setHideBookOnSleepScreen(true);
     const auto backdrop = sleep::privateSnapshot(dark ? nativeSize : nativeSize.transposed(),
                                                  preferences, {}, true);
@@ -515,10 +527,12 @@ void ReaderLifecycleTests::sleepPowerOffWithoutCoverKeepsDesign()
     host.window()->show();
     QTRY_VERIFY(host.window()->readyForPresentation());
     bool coverReady = false;
-    host.session()->coverImage({ 2048, 2048 }, [&](QImage image) {
-        QVERIFY(image.isNull());
-        coverReady = true;
-    });
+    host.session()->coverImage({ 2048, 2048 },
+                               [&](QImage image, QFileInfo) {
+                                   QVERIFY(image.isNull());
+                                   coverReady = true;
+                               },
+                               {});
     QTRY_VERIFY(coverReady);
     const auto awake = host.window()->powerScreenSnapshot();
     QVERIFY(!awake.image.isNull());

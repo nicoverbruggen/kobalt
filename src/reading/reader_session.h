@@ -628,8 +628,6 @@ public:
     QImage coverThumbnail() const { return documentCover; }
 
     // Decodes on the engine worker. A cancelled or replaced source returns no image.
-    void coverImage(QSize maximumSize, std::function<void(QImage)> finished,
-                    QString preferredPath = {});
     void coverImage(QSize maximumSize, std::function<void(QImage, QFileInfo)> finished,
                     QString preferredPath, bool preferEmbedded = false);
 

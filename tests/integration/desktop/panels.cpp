@@ -6,9 +6,14 @@
 
 #include "fixture.h"
 #include "composition.h"
+#include "app/reader_window.h"
 #include "app/reader/dictionaries/dictionary_panel.h"
+#include "app/reader/light/light_panel.h"
+#include "app/reader/light/light_swipe_notice.h"
 #include "app/reader/navigation/bottom_navigation.h"
 #include "app/reader/navigation/zen_stats_panel.h"
+#include "hosts/kobo/common/native_font_scale.h"
+#include "support/hostile_host.h"
 
 using namespace desktop_tests;
 
@@ -151,6 +156,100 @@ void DesktopTests::preparedReaderPanels()
     QTRY_VERIFY(fixture.visible("navigationChapters"));
     QVERIFY(fixture.press("navigationChapters"));
     QVERIFY(fixture.visible("choices") && fixture.visible("chapter1"));
+}
+
+void DesktopTests::preparedLightScale_data()
+{
+    QTest::addColumn<double>("nativeScale");
+    QTest::addColumn<int>("textSize");
+    QTest::newRow("default") << 1.0 << 0;
+    QTest::newRow("large-interface") << 1.0 << 125;
+    QTest::newRow("large-print") << 2.0 << 0;
+}
+
+// Kobo Large Print must not enlarge the prepared light rows or swipe notice a second time.
+void DesktopTests::preparedLightScale()
+{
+    QFETCH(double, nativeScale);
+    QFETCH(int, textSize);
+    const auto sheet = qApp->styleSheet();
+    const auto scale = qApp->property("fontScale");
+    const auto platform = ui::platformTextScale();
+    const auto size = ui::interfaceTextSize();
+    const auto restore = qScopeGuard([&] {
+        qApp->setStyleSheet(sheet);
+        qApp->setProperty("fontScale", scale);
+        ui::setLargeText(platform);
+        ui::setInterfaceTextSize(size);
+    });
+    test::HostileFontScale zoom;
+    qApp->installEventFilter(&zoom);
+    // Force a font change at polish so the desktop scale simulator sees it
+    // even when a label already has the interface font.
+    qApp->setStyleSheet(test::hostileHostSheet() + " QLabel { font-family: serif; }");
+    if (nativeScale > 1)
+        qApp->setProperty("fontScale", nativeScale);
+    ui::setLargeText(nickel::nativeFontScale());
+    ui::setInterfaceTextSize(textSize);
+
+    auto state = std::make_shared<GestureLightState>();
+    state->brightness = state->initialBrightness = 70;
+    state->warmth = 60;
+    GestureLight light(state);
+    QWidget page;
+    page.resize(1072, 1448);
+    auto services = desktop::readerHostServices();
+    services.hardware.light = [state](QWidget *) { return std::make_unique<GestureLight>(state); };
+    std::shared_ptr<reader::PreparedControls> controls;
+    QJsonObject preferences;
+    // Nickel restores Large Print between preparation turns, before Qt delivers
+    // pending polish requests to the hidden reader.
+    const auto prepare = [&](bool onePart) {
+        nickel::NativeFontScaleScope building;
+        return reader::prepareControls(controls, services.display, services.hardware,
+                                       services.integrations, false, &preferences, &page, onePart);
+    };
+    QVERIFY(!prepare(true));
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::PolishRequest);
+    QVERIFY(prepare(false));
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::PolishRequest);
+
+    auto *reader = page.findChild<QWidget *>("preparedReaderControls");
+    QVERIFY(reader);
+    nickel::ignoreNativeFontScale(reader);
+    reader->resize(page.size());
+    page.show();
+    reader->show();
+    auto *panel = dynamic_cast<LightPanel *>(reader->findChild<QWidget *>("lightPanel"));
+    auto *notice =
+            dynamic_cast<ui::LightSwipeNotice *>(reader->findChild<QWidget *>("brightnessNotice"));
+    QVERIFY(panel && notice);
+    panel->bind(light);
+    panel->setEdgeGesturesEnabled(true, true);
+    QVERIFY(panel->open());
+    for (const auto &name : { QStringLiteral("brightness"), QStringLiteral("warmth") }) {
+        auto *title = panel->findChild<QLabel *>(name + "Caption");
+        auto *prefix = panel->findChild<QLabel *>(name + "CurrentPrefix");
+        auto *value = panel->findChild<QLabel *>(name + "Value");
+        QVERIFY(title && prefix && value);
+        QVERIFY(!value->text().isEmpty());
+        QCOMPARE(title->font().pixelSize(), int(ui::metrics::text::secondary));
+        for (auto *label : { title, prefix, value })
+            QVERIFY2(ui::measurePrivateText(label->text(), label->font()) <= label->width(),
+                     qPrintable(label->objectName()));
+    }
+    panel->hide();
+    notice->centerIn(reader->size());
+    notice->show();
+    for (bool warmth : { false, true }) {
+        notice->setLevel(warmth, 70);
+        for (const auto *name : { "lightSwipeValue", "lightSwipeCaption" }) {
+            auto *label = notice->findChild<QLabel *>(name);
+            QVERIFY(label);
+            QCOMPARE(label->font().pixelSize(), label->height());
+            QVERIFY2(ui::measurePrivateText(label->text(), label->font()) <= label->width(), name);
+        }
+    }
 }
 
 void DesktopTests::preparedPanelsOpen_data()

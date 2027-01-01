@@ -386,6 +386,21 @@ void keepPoppedPage()
     check(!host && !reader, "a pop deletes the reused page with a reader left in it");
 }
 
+struct Parents : QObject
+{
+    int changes = 0;
+    bool scaled = false;
+
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::ParentChange) {
+            ++changes;
+            scaled = qApp->property("fontScale").isValid();
+        }
+        return false;
+    }
+};
+
 // Switching books keeps the same stack page through the save and open.
 void switchInPlace()
 {
@@ -416,7 +431,16 @@ void switchInPlace()
                   "reveal the next book without leaving the reader page");
             page.pop();
         } else if (action == "cancel") {
+            Parents watcher;
+            reader->installEventFilter(&watcher);
+            const auto scale = qApp->property("fontScale");
+            qApp->setProperty("fontScale", 1.5);
             auto next = page.parkHeldReader();
+            check(watcher.changes == 1 && !watcher.scaled,
+                  "cancel moves the reader without native font scaling");
+            check(qApp->property("fontScale").toDouble() == 1.5,
+                  "cancel restores Large Print immediately after the move");
+            qApp->setProperty("fontScale", scale);
             check(next && reader && reader->isHidden() && reader->parentWidget() == next->prepare(),
                   "cancel keeps the hidden reader on the next page");
             check(!page.parkHeldReader(), "the hidden reader can only move once");
@@ -500,17 +524,7 @@ void openAndPlace()
     check(!page.place(stranger.get()) && !stranger->parentWidget(),
           "content from outside the page is refused and stays as it was");
 
-    struct Parents : QObject
-    {
-        int changes = 0;
-
-        bool eventFilter(QObject *, QEvent *event) override
-        {
-            changes += event->type() == QEvent::ParentChange;
-            return false;
-        }
-    } parents;
-
+    Parents parents;
     QPointer<QWidget> view = new QWidget(host);
     view->setObjectName("kobaltPage");
     view->installEventFilter(&parents);

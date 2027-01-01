@@ -378,6 +378,8 @@ private slots:
     void liveTextSizeLegacyOption_data();
     void liveTextSizeLegacyOption();
     void preparedReaderPanels();
+    void preparedLightScale_data();
+    void preparedLightScale();
     void preparedPanelsOpen_data();
     void preparedPanelsOpen();
     void preparedPanelsAfterTextSize();

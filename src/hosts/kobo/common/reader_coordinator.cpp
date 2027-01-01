@@ -925,7 +925,7 @@ void ReaderCoordinator::showReader()
             auto *host = switching ? readerPage->heldPage()
                     : keep         ? run.reader->parentWidget()
                                    : next->prepare();
-            if (auto controls = run.reader->park(host)) {
+            if (auto controls = parkReader(run.reader, host)) {
                 if (keep)
                     next = readerPage->retire();
                 preparedPage = std::move(next);

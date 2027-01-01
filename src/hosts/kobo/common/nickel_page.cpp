@@ -1,4 +1,5 @@
 #include "nickel_page.h"
+#include "native_font_scale.h"
 #include "nickel_controller.h"
 #include "native_symbol.h"
 #include "support/diagnostics.h"
@@ -318,6 +319,8 @@ std::unique_ptr<NickelPage> NickelPage::parkHeldReader()
     auto *host = next->prepare();
     if (!host)
         return {};
+    // The reader is already hidden, so its visible-window hold has ended.
+    NativeFontScaleScope parking;
     heldReader->setParent(host);
     heldReader.clear();
     return next;

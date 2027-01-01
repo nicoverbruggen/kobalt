@@ -23,6 +23,7 @@ int main(int argc, char **argv)
     if (QGuiApplication::platformName() != "minimal")
         return 2;
     app.setStyle("Fusion");
+    ui::setStyleRootHook(nullptr);
     if (!qEnvironmentVariableIsEmpty("KOBALT_KOSYNC_TEST_CA")) {
         auto ssl = QSslConfiguration::defaultConfiguration();
         auto authorities = ssl.caCertificates();

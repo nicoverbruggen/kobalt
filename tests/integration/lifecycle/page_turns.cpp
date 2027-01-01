@@ -6,6 +6,7 @@
 #include "reader_access.h"
 #include "suite.h"
 #include "fixture.h"
+#include "support/hostile_host.h"
 #include <QResizeEvent>
 
 using namespace lifecycle;
@@ -322,17 +323,38 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
         QVERIFY(!stats->text().isEmpty() && !strip->accessibleName().isEmpty());
     }
     std::shared_ptr<reader::PreparedControls> parkedControls;
+    QStringList resizedLabels;
     auto fixtureFinished = reader->finished;
     const auto finish = [&, fixtureFinished](std::unique_ptr<ReaderSession> session) {
         ++finishedCalls;
         if (reuse) {
             QVERIFY(session);
-            parkedControls = reader->park(nextPage);
+            // Large Print returns on hide, but must stay out of Qt's
+            // stylesheet pass while it moves the reader to the next page.
+            const auto scale = qApp->property("fontScale");
+            const auto sheet = qApp->styleSheet();
+            const auto restore = qScopeGuard([&] {
+                qApp->setProperty("fontScale", scale);
+                qApp->setStyleSheet(sheet);
+            });
+            test::HostileFontScale zoom;
+            qApp->installEventFilter(&zoom);
+            qApp->setProperty("fontScale", 1.5);
+            nickel::ignoreNativeFontScale(reader);
+            qApp->setStyleSheet(test::hostileHostSheet() + " QLabel { font-family: serif; }");
+            QHash<QLabel *, int> sizes;
+            for (auto *label : reader->findChildren<QLabel *>())
+                sizes.insert(label, label->font().pixelSize());
+            parkedControls = nickel::parkReader(reader, nextPage);
             QVERIFY(parkedControls);
             QTimer::singleShot(0, &mainWindow, [&] {
                 pageHiddenAtFinish = readerPage && readerPage->isHidden();
                 host.releaseParkedReader();
             });
+            QCOMPARE(qApp->property("fontScale").toDouble(), 1.5);
+            for (auto *label : reader->findChildren<QLabel *>())
+                if (sizes.contains(label) && label->font().pixelSize() != sizes.value(label))
+                    resizedLabels.append(label->objectName());
             return;
         }
         // Runs after the close event returns and before the fixture
@@ -345,6 +367,7 @@ void ReaderLifecycleTests::readerAsPageOfAnotherWindow()
     reader->close();
     QTRY_COMPARE_WITH_TIMEOUT(finishedCalls, 1, 10000);
     QTRY_VERIFY(host.idle());
+    QVERIFY2(resizedLabels.isEmpty(), qPrintable(resizedLabels.join(", ")));
     QVERIFY(pageHiddenAtFinish);
     QVERIFY(mainWindow.isVisible());
     if (!reuse) {

@@ -166,7 +166,7 @@ register_desktop_tests(fast
     liveTextSizeSleepBeforeRebuild liveTextSizeCancelled liveTextSizeRows
     liveTextSizeStripsFit liveTextSizeLegacyOption readerWindowFlags)
 register_desktop_tests(integration
-    preparedReaderPanels preparedPanelsOpen preparedPanelsAfterTextSize)
+    preparedReaderPanels preparedLightScale preparedPanelsOpen preparedPanelsAfterTextSize)
 register_desktop_tests(fast abandonedReload reloadGivesWay)
 register_desktop_tests(integration
     deviceEmulation refreshPreview navigation navigationInterrupted swipeChoices pageSwipes menuGesture

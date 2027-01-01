@@ -8,6 +8,7 @@
 #include "battery_tracker.h"
 #include "native_dialog_overlay.h"
 #include "nickel_page.h"
+#include "native_font_scale.h"
 #include "engine/blaze/adapter/engine_document.h"
 #include "reading/reading_progress.h"
 #include "storage/reading_history.h"
@@ -40,6 +41,14 @@ class SourceLease;
 
 namespace nickel {
 class UpdateWindow;
+
+// park() hides the reader before moving it. Keep Nickel's scale out until
+// Qt finishes restyling the controls under the new page.
+inline std::shared_ptr<reader::PreparedControls> parkReader(ReaderWindow *window, QWidget *page)
+{
+    NativeFontScaleScope parking;
+    return window->park(page);
+}
 
 // Nickel can request standby before a reader exists or after its window closes.
 inline std::function<const char *()> readerStandbyCheck(ReaderWindow *reader)

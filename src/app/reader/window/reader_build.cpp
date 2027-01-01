@@ -1227,22 +1227,23 @@ bool prepareControls(std::shared_ptr<PreparedControls> &controls, const ReaderDi
         complete = prepareNextPanel(c, integrations.keyboard, display.panelEvents,
                                     integrations.downloadableDictionaries);
     } while (!complete && !onePart);
-    // Style the new widgets now. On Kobo the caller holds Nickel's font scale off
-    // only until this function returns.
+    if (c.staged && complete) {
+        prepareNotices(c, c.staged);
+        // The panel needs only the capabilities at construction. Each book
+        // supplies a fresh controller for reading levels and handling gestures.
+        if (!c.lightPanel && hardware.light) {
+            auto controller = hardware.light(c.staged);
+            c.lightPanel = new LightPanel(*controller, c.staged);
+            c.lightPanel->detach();
+        }
+    }
+    // Polish every new widget, including the light panel and swipe notice,
+    // before the Kobo caller restores Nickel's Large Print scale.
     for (auto *child : c.root()->findChildren<QWidget *>())
         child->ensurePolished();
     if (c.staged) {
         if (themePreferences)
             ui::prepareReaderText();
-        if (complete)
-            prepareNotices(c, c.staged);
-        // The panel needs only the capabilities at construction. Each book
-        // supplies a fresh controller for reading levels and handling gestures.
-        if (complete && !c.lightPanel && hardware.light) {
-            auto controller = hardware.light(c.staged);
-            c.lightPanel = new LightPanel(*controller, c.staged);
-            c.lightPanel->detach();
-        }
         c.stagedPanels.removeAll(nullptr);
         for (auto *panel : c.root()->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly))
             if (!existing.contains(panel))

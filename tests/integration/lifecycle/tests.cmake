@@ -28,6 +28,7 @@ add_executable(kobalt-reader-lifecycle-tests
     "${lifecycle}/suite.h"
     "${lifecycle}/sync.cpp"
     "${lifecycle}/sync_network.cpp"
+    "${KOBALT_ROOT}/src/hosts/kobo/common/native_font_scale.cpp"
     "${KOBALT_ROOT}/src/hosts/kobo/common/sync_exclusion.cpp"
     "${KOBALT_ROOT}/src/hosts/kobo/common/engine_positions.cpp")
 target_link_libraries(kobalt-reader-lifecycle-tests PRIVATE kobalt-desktop kobalt-core Qt6::Test Qt6::GuiPrivate)

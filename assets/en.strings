@@ -10,7 +10,6 @@
 "bookmarks.unpin" = "Unpin bookmark";
 "bookmarks.actions" = "Bookmark actions";
 "bookmarks.remove_this" = "Remove this bookmark";
-"bookmarks.edit_pin" = "Edit pinned bookmark";
 "bookmarks.pin_name" = "Bookmark name";
 "bookmarks.custom_missing" = "Missing icon: %1";
 "bookmarks.custom_help_action" = "Help";
@@ -220,7 +219,6 @@
 "kosync.cancel_sync" = "Cancel sync";
 "kosync.opening_description" = "Kobalt is syncing your progress. Please wait…";
 "kosync.skipped" = "Sync skipped. Your position is saved locally.";
-"kosync.saved_locally" = "Could not sync. Your position is saved locally.";
 "kosync.syncing" = "Syncing progress…";
 "crosspoint.system" = "CrossPoint Sync";
 "crosspoint.fallback_title" = "Switched to standard KOSync";
@@ -487,7 +485,6 @@
 "about.update_wifi_failed" = "Couldn't connect to Wi-Fi. Connect to a network and check again.";
 "about.update_failed" = "Couldn't check for updates. Please try again.";
 "about.install_update" = "Install %1";
-"about.install_restart" = "Install %1 and restart";
 "about.made_with" = "Made with";
 "about.by_author" = "by Nico Verbruggen";
 /* Arguments: %1, %2 */
@@ -1064,7 +1061,6 @@
 "reader.book_defaults_selected" = "Book defaults selected";
 "reader.return_to_passage" = "Return to passage";
 "reader.follow_link" = "Follow link";
-"reader.dismiss_link" = "Dismiss";
 "reader.stay_here" = "Stay here and forget return position";
 /* Arguments: %1 */
 "reader.return_page" = "Return to page %1";
@@ -1290,7 +1286,6 @@
 "settings.immediately_save_highlight" = "Immediately save highlight";
 "settings.immediately_save_highlight_description" = "Lift your finger to save with the last saved color and style.";
 "settings.section_sleep" = "Sleep and Power";
-"settings.section_power" = "Power Management";
 "settings.wifi_power_saver" = "Smart Wi-Fi power saving";
 "settings.wifi_power_saver_description" = "Turns Wi-Fi off when your device sleeps, unless Bluetooth is on or a sync needs Wi-Fi.";
 "settings.navigation_taps_and_swipes" = "Swipes and taps";
@@ -1306,21 +1301,7 @@
 "settings.reverse_swipe_direction" = "Reverse swipe direction";
 "settings.reverse_swipe_direction_hint" = "Applies when page swipes are enabled. Does not change taps or buttons.";
 "settings.navigation_menu_hint" = "Open the menu from the middle of the page or tap the title.";
-"settings.sleep_stock" = "Kobo's built-in sleep screen";
-"settings.sleep_stock_description" = "Uses Kobo's normal sleep screen.";
-"settings.sleep_cover" = "Kobalt with book cover";
-"settings.sleep_cover_description" = "Shows the book cover and your selected sleep indicator.";
-"settings.sleep_page" = "Kobalt with reading page";
-"settings.sleep_page_description" = "Dims the current page and shows your selected sleep indicator.";
-"settings.sleep_overlay" = "Kobalt with PNG over text";
 "settings.sleep_overlay_description" = "Dims the page and draws your PNG below the sleep indicator. Add transparent PNGs to .adds/kobalt/screensaver or .adds/screensaver.";
-"settings.sleep_tile" = "Sleep indicator";
-"settings.sleep_tile_none" = "None";
-"settings.sleep_tile_none_description" = "Shows the sleep image without a status indicator.";
-"settings.sleep_tile_card" = "Card";
-"settings.sleep_tile_card_description" = "A card in the lower-left corner.";
-"settings.sleep_tile_bookmark" = "Bookmark";
-"settings.sleep_tile_bookmark_description" = "A ribbon that hangs from the top edge and shows the percentage read.";
 "sleep.sleeping" = "Sleeping";
 "sleep.powered_off" = "Powered off";
 "sleep.charging" = "Charging";
@@ -1604,8 +1585,6 @@
 "settings.refresh_manually_description" = "Tap the middle of the page twice: once to open the menu, once to close it.";
 
 /* Kobalt views. Captions are drawn in capitals, so these values use sentence case. */
-/* Arguments: %1 */
-"bookmarks.summary" = "Bookmarks · %1";
 /* Arguments: %1 */
 "acknowledgments.projects" = "%1 projects";
 /* Arguments: %1 */
@@ -2028,8 +2007,6 @@
 "settings.inpage_footnotes" = "Footnotes below the text";
 "settings.inpage_footnotes_description" = "Shows footnotes at the bottom of the page, spilling long notes onto the next page. Tapping a footnote reference still opens the popup as usual.";
 "settings.hide_nonlinear_fragments_description" = "Skip non-linear sections when turning pages. Links, Chapters and page numbers can still open them.";
-"settings.inherit_header_footer" = "Inherit header and footer from the last book";
-"settings.inherit_header_footer_description" = "New books copy the header and footer settings from the last book you opened, without changing books that already have their own settings.";
 
 
 "settings.minimal_annotation_mode" = "Minimal annotation mode";
@@ -2040,20 +2017,13 @@
 "annotations.title" = "Annotate";
 "annotations.tab" = "Annotations";
 "annotations.close" = "Close annotations";
-"annotations.mode_active" = "HIGHLIGHT MODE NOW ACTIVE";
-"annotations.tap_start" = "Tap a word, or hold and drag to select.";
-"annotations.tap_end" = "Tap another word or drag either handle.";
-"annotations.tap_boundary" = "Tap text or drag a handle to adjust.";
 "annotations.overlap" = "Highlights cannot overlap. Adjust the selection and try again.";
-"annotations.ready" = "Drag handles to adjust. Tap selection to choose a mark.";
-"annotations.highlight_word" = "Highlight word";
 "annotations.mark_text" = "Mark text";
 "annotations.apply_changes" = "Apply changes";
 "annotations.adjust_selection" = "Adjust selection";
 "annotations.extend_next_page" = "Extend to next page";
 "annotations.end_on_previous_page" = "End selection at previous page";
 "annotations.page_action_failed" = "Could not move the selection to that page.";
-"annotations.end_here" = "Highlight to here";
 "annotations.export" = "Export all annotations";
 "annotations.more" = "More annotation actions";
 "annotations.export_markdown" = "Export as Markdown…";
@@ -2078,7 +2048,6 @@
 /* Arguments: %1 */
 "annotations.export_saved" = "Annotations exported to %1";
 "annotations.cancel_selection" = "Clear selection";
-"annotations.stop" = "Stop highlighting";
 "annotations.empty" = "No annotations yet";
 "annotations.loading" = "Finding pages…";
 "annotations.load_failed" = "Couldn't load your annotations. Editing is turned off. Reopen this book to try again.";
@@ -2092,8 +2061,6 @@
 "annotations.change_not_saved" = "Couldn't save your last change. Your highlights have been restored to their previous state.";
 "annotations.remove_prompt" = "Delete this highlight?";
 "annotations.remove_noted_prompt" = "Delete this highlight and its note?";
-"annotations.remove_detail" = "The saved passage will be removed from this book.";
-"annotations.dismiss" = "Dismiss";
 "annotations.previous_matches" = "Previous highlights";
 "annotations.next_matches" = "Next highlights";
 "annotations.save_then_edit" = "Save selection and edit highlight";
@@ -2117,8 +2084,6 @@
 "annotations.color_pink" = "Pink";
 "annotations.color_gray" = "Gray";
 "annotations.color" = "Color";
-
-"annotations.color_failed" = "Could not save color. Try again.";
 
 "settings.default_menu_view" = "Default menu style";
 "settings.default_menu_view_description" = "Choose the view shown when you open the reading menu.";
@@ -2572,7 +2537,6 @@
 "text_presets.name_taken" = "Another preset already has this name.";
 /* Arguments: %1 */
 "text_presets.limit" = "Kobalt stores up to %1 presets. Tap and hold on a preset in the list to open the menu to delete it. Afterwards, you can save a new one.";
-"text_presets.could_not_save" = "Could not save the text presets.";
 "text_presets.rename" = "Rename";
 "text_presets.update_from_current" = "Update from current text";
 "text_presets.delete" = "Delete preset";

@@ -370,12 +370,31 @@ int main(int argc, char **argv)
                                    QByteArray("OTTO"), fontBytes.left(100) }) {
             obfuscatedFiles["font.otf"] =
                     obfuscate(bytes, idpf ? idpfKey : adobeKey, idpf ? 1040 : 1024);
-            require(!inspection.inspect(zip(obfuscatedFiles), &reason),
-                    "reject non-font or truncated font bytes");
+            if (bytes.isEmpty())
+                require(!inspection.inspect(zip(obfuscatedFiles), &reason),
+                        "Empty ZIP entry accepted");
+            else
+                require(inspection.inspect(zip(obfuscatedFiles), &reason)
+                                && inspection.skippedFonts().contains("font.otf")
+                                && !inspection.names().contains("font.otf"),
+                        "Invalid optional font was exposed to the renderer");
         }
         obfuscatedFiles["font.otf"] = fontBytes;
-        require(!inspection.inspect(zip(obfuscatedFiles), &reason),
-                "reject a font with the wrong obfuscation key");
+        require(inspection.inspect(zip(obfuscatedFiles), &reason)
+                        && inspection.skippedFonts().contains("font.otf"),
+                "A mismatched optional font blocked the book");
+        for (const auto &use : { "<spine toc='font'/>", "<spine><itemref idref='font'/></spine>",
+                                 "<spine page-map='font'/>" }) {
+            auto files = obfuscatedFiles;
+            files["book.opf"].replace("</package>", QByteArray(use) + "</package>");
+            require(!inspection.inspect(zip(files), &reason), "Skipped required content");
+        }
+        for (const auto &type : { "application/octet-stream", "font/unknown",
+                                  "application/x-font-unknown", "font/ttf' properties='nav" }) {
+            auto files = obfuscatedFiles;
+            files["book.opf"].replace("application/vnd.ms-opentype", type);
+            require(!inspection.inspect(zip(files), &reason), "Skipped navigation or unknown data");
+        }
     }
     obfuscatedFiles["META-INF/encryption.xml"] = adobeMetadata;
     obfuscatedFiles["font.otf"] = adobeFont;

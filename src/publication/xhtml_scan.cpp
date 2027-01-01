@@ -1,5 +1,6 @@
 #include "xhtml_scan.h"
 #include "support/qt_compat.h"
+#include "support/diagnostics.h"
 #include <QHash>
 #include <QSet>
 #include <QStringList>
@@ -380,6 +381,12 @@ void PageEstimateMeasurer::feed(const QByteArray &chunk, bool last)
     item_.characters = characters_;
     item_.words = wordCounter_.words();
     item_.parsed = !parser_->hasError();
+    // Keep the partial estimate. The error text can include private book content.
+    if (!item_.parsed && diagnosticsActive())
+        diagnostic("epub-xhtml-error",
+                   { { "line", double(parser_->lineNumber()) },
+                     { "column", double(parser_->columnNumber()) } },
+                   false);
     done_ = true;
     parser_.reset();
 }

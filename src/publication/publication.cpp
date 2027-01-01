@@ -81,9 +81,13 @@ bool readableFont(QByteArray bytes, const QByteArray &key, int prefixBytes)
 
 bool declaredFontType(const QString &type)
 {
-    return type.startsWith("font/") || type.startsWith("application/x-font-")
-            || type == "application/font-sfnt" || type == "application/vnd.ms-opentype"
-            || type == "application/font-woff" || type == "application/vnd.ms-fontobject";
+    return type == "font/ttf" || type == "font/otf" || type == "font/sfnt" || type == "font/woff"
+            || type == "font/woff2" || type == "font/collection" || type == "application/x-font-ttf"
+            || type == "application/x-font-truetype" || type == "application/x-font-opentype"
+            || type == "application/x-font-otf" || type == "application/x-font-woff"
+            || type == "application/x-font-woff2" || type == "application/font-sfnt"
+            || type == "application/vnd.ms-opentype" || type == "application/font-woff"
+            || type == "application/vnd.ms-fontobject";
 }
 
 // Font obfuscation is an EPUB embedding convention, not content encryption.
@@ -177,6 +181,7 @@ bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes
         else if (depth == 2 && package.name() == QStringLiteral("spine")) {
             spineDepth = depth;
             contentIds.insert(package.attributes().value("toc").toString());
+            contentIds.insert(package.attributes().value("page-map").toString());
         } else if (depth == spineDepth + 1 && spineDepth == 2
                    && package.name() == QStringLiteral("itemref"))
             contentIds.insert(package.attributes().value("idref").toString());
@@ -312,22 +317,23 @@ bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes
                      [](const Font &a, const Font &b) { return a.size < b.size; });
     qint64 remainingFontBytes = Publication::maxBytes;
     for (const auto &font : fonts) {
-        if (font.size > maxEmbeddedFontBytes || font.size > remainingFontBytes) {
-            // Omit only a declared font that is outside the reading order and
-            // navigation. Never expose unverified obfuscated bytes to CREngine.
-            const auto id = declaredFonts.value(font.path);
-            if (id.isEmpty() || contentIds.contains(id) || font.path == packagePath
-                || font.path == "mimetype" || font.path.startsWith("META-INF/"))
+        if (font.size <= maxEmbeddedFontBytes && font.size <= remainingFontBytes) {
+            // Validate the entire ZIP entry before deciding whether the font is optional.
+            auto bytes = read(font.path, maxEmbeddedFontBytes);
+            if (bytes.size() != font.size)
                 return false;
-            skippedFonts.insert(font.path);
-            continue;
+            remainingFontBytes -= font.size;
+            if (readableFont(std::move(bytes), font.idpf ? idpfKey : adobeKey,
+                             font.idpf ? 1040 : 1024))
+                continue;
         }
-        // MIME labels and extensions vary between publishers. Decode a local
-        // copy for the renderer's font parser; leave archive resources unchanged.
-        if (!readableFont(read(font.path, maxEmbeddedFontBytes), font.idpf ? idpfKey : adobeKey,
-                          font.idpf ? 1040 : 1024))
+        // Omit only a declared font that is outside the reading order and
+        // navigation. Never expose unverified obfuscated bytes to CREngine.
+        const auto id = declaredFonts.value(font.path);
+        if (id.isEmpty() || contentIds.contains(id) || font.path == packagePath
+            || font.path == "mimetype" || font.path.startsWith("META-INF/"))
             return false;
-        remainingFontBytes -= font.size;
+        skippedFonts.insert(font.path);
     }
     return true;
 }

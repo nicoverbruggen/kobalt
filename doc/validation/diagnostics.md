@@ -71,6 +71,10 @@ Group events by `startup`. For each foreground opening, subtract the `monotonic_
 
 At startup on Kobo, Kobalt checks the top level of `/mnt/onboard` for `FSCKnnnn.REC`, `FSCKnnnn.nnn` and `FILEnnnn.CHK` files. Each `n` is a digit. Matching ignores case, directories and symbolic links. If any match, `fat-recovery-files` logs one warning with the count, even with detailed diagnostics off. Kobalt does not open or change the files. A file can remain from an earlier repair, so the warning alone cannot date the repair or identify an affected book.
 
+## EPUB recovery
+
+With detailed diagnostics on, the main text scan reports `epub-unlisted-images` when the archive has image files outside the selected package manifest. The event gives the count only. Another rendition can use these files. The page estimate scan reports `epub-xhtml-error` with the line and column when it cannot finish an XML document. A cached result can skip either scan. Neither event blocks reading or includes text or paths from the book.
+
 ## Reading position
 
 - On Kobo, `opening-native-progress` compares Nickel’s bookmark with the native baseline from the last local save. Check `same_position`, `newer`, `unread` and `retry_legacy_cfi` to see why Kobalt set `use_native`.

@@ -7,6 +7,9 @@
 #include "engine/blaze/adapter/xml_entities.h"
 #include "engine/blaze/extensions/embedded_font_cache.h"
 #include "publication/image_policy.h"
+#include "publication/xhtml_scan.h"
+#include "support/diagnostics.h"
+#include <QTemporaryDir>
 #include "lvimg.h"
 #include "lvxml.h"
 #include "lvtinydom.h"
@@ -625,6 +628,40 @@ void checkBoxedMainTextBoundaries()
     };
     require(openingText(hints.first, 4) == "Main" && openingText(hints.second, 3) == "End",
             "Generated layout boxes changed the text at a source boundary");
+}
+
+// Recovery must leave the book readable. Diagnostics must not contain book text or paths.
+void checkRecoveryDiagnostics()
+{
+    QTemporaryDir logs;
+    require(logs.isValid(), "Cannot create diagnostics directory");
+    initializeDiagnostics(logs.path());
+    pauseDiagnostics(false);
+    int unlisted = 0, malformed = 0;
+    setDiagnosticObserver([&](const QJsonObject &event) {
+        if (event.value("event") == "epub-unlisted-images")
+            unlisted += event.value("count").toInt();
+        if (event.value("event") == "epub-xhtml-error")
+            ++malformed;
+    });
+    for (const bool omit : { false, true }) {
+        auto files = test::engineBook(true, 1, 1);
+        if (omit)
+            files["OEBPS/book.opf"].replace(
+                    "<item id=\"colors\" href=\"colors.png\" media-type=\"image/png\"/>", "");
+        EngineDocument model(test::readerFonts());
+        openPublication(model, files);
+        model.mainTextHints();
+        require(!model.image(0).isNull() && (unlisted != 0) == omit,
+                "The package scan missed an unlisted image or flagged a listed image");
+    }
+    for (const auto *body : { "<p::p>Text</p::p>", "<p>Text" })
+        require(!measurePageEstimate(test::publisherHtml(body)).parsed,
+                "The estimator accepted malformed XHTML");
+    require(measurePageEstimate(test::publisherHtml("<p>Text</p>")).parsed && malformed == 2,
+            "The chapter scan did not report both XML errors");
+    setDiagnosticObserver({});
+    pauseDiagnostics(true);
 }
 
 void checkUnresolvedSpineFallbacks()
@@ -1895,6 +1932,7 @@ int main(int argc, char **argv)
     checkSavedMainTextHints();
     checkSavedMainTextBoundaries();
     checkBoxedMainTextBoundaries();
+    checkRecoveryDiagnostics();
     checkUnresolvedSpineFallbacks();
     checkNcxPageListWithNavContents();
     checkNavigation(false);

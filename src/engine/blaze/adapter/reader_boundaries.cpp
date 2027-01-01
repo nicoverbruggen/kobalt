@@ -4,6 +4,8 @@
 #include "support/qt_compat.h"
 #include "stop_point.h"
 #include "publication/publication.h"
+#include "publication/image_policy.h"
+#include <QSet>
 #include <QDir>
 #include <QFileInfo>
 #include <QUrl>
@@ -428,6 +430,17 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
         index.status = ReaderSource::Boundaries::Incomplete;
         return {};
     }
+    // Compare the archive index with the selected package during the existing scan.
+    // Other renditions can have their own resources, so this is informational only.
+    QSet<QString> unlisted;
+    QUrl packageUrl;
+    if (!tocOnly && diagnosticsActive()) {
+        packageUrl.setPath("/" + package);
+        for (auto it = source.sizes.cbegin(); it != source.sizes.cend(); ++it) {
+            if (imageFileName(it.key()) && !it.key().startsWith("META-INF/"))
+                unlisted.insert(it.key());
+        }
+    }
     QXmlStreamReader opf(read(package));
     QVector<Reference> refs;
     bool epub3 = false, guide = false;
@@ -442,6 +455,11 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
         const auto href = attrs.value("href").toString();
         if (name == "package")
             epub3 = attrs.value("version").toString().startsWith("3.");
+        if (name == "item" && !unlisted.isEmpty()) {
+            const QUrl url(href);
+            if (url.isRelative() && url.authority().isEmpty())
+                unlisted.remove(packageUrl.resolved(url).path().mid(1));
+        }
         if (epub3 && name == "item"
             && attrs.value("properties").toString().simplified().split(' ').contains("nav"))
             nav = reference(package, href, 0).path;
@@ -460,6 +478,8 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
         index.status = ReaderSource::Boundaries::Incomplete;
         return {};
     }
+    if (!unlisted.isEmpty())
+        diagnostic("epub-unlisted-images", { { "count", int(unlisted.size()) } }, false);
     if (!nav.isEmpty()) {
         QXmlStreamReader xml(read(nav));
         bool landmarks = false, toc = false;

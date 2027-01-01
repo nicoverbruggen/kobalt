@@ -198,7 +198,7 @@ QString SyncChoiceView::jumpLabel() const
 }
 
 // The pages part is bold. The chapter count after it is grey.
-void SyncChoiceView::paintJumpLabel(QPainter &painter, int center, int top, int width) const
+void SyncChoiceView::paintJumpLabel(QPainter &painter, int center, int width) const
 {
     const auto label = jumpLabel();
     auto pages =
@@ -214,10 +214,10 @@ void SyncChoiceView::paintJumpLabel(QPainter &painter, int center, int top, int 
     const int total = pagesWidth + ui::interfaceTextWidth(rest, normal);
     const int left = qBound(0, center - total / 2, qMax(0, width - total));
     const int height = ui::interfaceLineHeight(bold);
-    drawText(painter, QRect(left, top, pagesWidth, height), pages, bold,
+    drawText(painter, QRect(left, 0, pagesWidth, height), pages, bold,
              palette().color(QPalette::WindowText));
     if (!rest.isEmpty())
-        drawText(painter, QRect(left + pagesWidth, top, total - pagesWidth, height), rest, normal,
+        drawText(painter, QRect(left + pagesWidth, 0, total - pagesWidth, height), rest, normal,
                  ui::noteColor(this));
 }
 
@@ -300,7 +300,7 @@ int SyncChoiceView::pagesGraph(int width, QPainter *painter) const
     arrowHead(*painter, QPointF(xs + (metrics::jumpLine % 2 ? 0.5 : 0), top - gap), 0, 1, head,
               head * 1.1, ink);
     painter->setRenderHint(QPainter::Antialiasing, false);
-    paintJumpLabel(*painter, (xh + xs) / 2, 0, width);
+    paintJumpLabel(*painter, (xh + xs) / 2, width);
     // Neighbouring pages push their numbers apart.
     const auto &hereText = value.hereText, &syncedText = value.syncedText;
     auto hereArea = centeredText(hereText, labelFont(), xh, numbers, width);
@@ -408,7 +408,7 @@ int SyncChoiceView::trackGraph(int width, QPainter *painter) const
     painter->drawEllipse(QPointF(xh, y), metrics::here, metrics::here);
     painter->setRenderHint(QPainter::Antialiasing, false);
     painter->setBrush(Qt::NoBrush);
-    paintJumpLabel(*painter, (xh + xs) / 2, 0, width);
+    paintJumpLabel(*painter, (xh + xs) / 2, width);
     const auto hereText = strings::get("kosync.here"),
                syncedText = strings::get("kosync.synced_label");
     drawText(*painter, centeredText(hereText, labelFont(), xh, labels, width), hereText,

@@ -525,20 +525,17 @@ void BookPages::paintPlainCover(QPainter &painter, const QRect &rect, const Book
 }
 
 void BookPages::paintCover(QPainter &painter, const QRect &box, const Book &book, const QColor &ink,
-                           const QColor &paper, bool fit)
+                           const QColor &paper)
 {
     const auto *image = cover(book);
     if (!image) {
         paintPlainCover(painter, box, book, ink, paper);
         return;
     }
-    QRect target = box;
-    if (fit) {
-        // Fit inside the cell's 2:3 box, standing on its bottom edge.
-        const auto size = image->size().scaled(box.size(), Qt::KeepAspectRatio);
-        target = QRect(box.left() + (box.width() - size.width()) / 2,
+    // Fit inside the cell's 2:3 box, standing on its bottom edge.
+    const auto size = image->size().scaled(box.size(), Qt::KeepAspectRatio);
+    const QRect target(box.left() + (box.width() - size.width()) / 2,
                        box.bottom() + 1 - size.height(), size.width(), size.height());
-    }
     if (target.isEmpty())
         return;
     if (painter.deviceTransform().type() > QTransform::TxTranslate) {
@@ -589,7 +586,7 @@ void BookPages::paintList(QPainter &painter, const QColor &ink, const QRect &dir
             painter.fillRect(area, palette().color(QPalette::Midlight));
         if (area.left() > 0)
             painter.fillRect(area.left(), area.top(), qMax(1, ui::px(2)), area.height(), divider);
-        paintCover(painter, hit.cover, book, ink, paper, true);
+        paintCover(painter, hit.cover, book, ink, paper);
         const int left = hit.cover.right() + 1 + chrome::inset,
                   right = area.right() - metrics::progressWidth;
         const int textWidth = qMax(1, right - left);
@@ -653,7 +650,7 @@ void BookPages::paintGrid(QPainter &painter, const QColor &ink, const QColor &pa
         if (!hit.area.intersects(dirty))
             continue;
         const auto &book = hit.book;
-        paintCover(painter, hit.cover, book, ink, paper, true);
+        paintCover(painter, hit.cover, book, ink, paper);
         // The grid has no text, so the label covers the bottom of the cover.
         if (book.unavailable) {
             const int height = percentHeight() + 2 * metrics::gridBarGap;

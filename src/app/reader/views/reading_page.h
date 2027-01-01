@@ -36,7 +36,7 @@ struct ProgressBarColors
 // to the reading position and `rest` after it, with a fill against the read
 // part on the inner side, toward the text. Each chapter tick cuts a gap
 // through rule and fill. The page and the header and footer map both paint it.
-void paintProgressBar(QPainter &painter, int left, int span, int edge, bool atTop, qreal fraction,
+void paintProgressBar(QPainter &painter, int span, int edge, bool atTop, qreal fraction,
                       const QVector<double> &ticks, const ProgressBarColors &colors);
 
 class ReadingPage : public ReaderRefreshPage, public ReaderRefreshPreview

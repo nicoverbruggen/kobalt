@@ -3,16 +3,14 @@
 #include "mode_banner.h"
 
 namespace kobalt::ui {
-ModeBanner::ModeBanner(const QString &title, const QString &text, QWidget *parent,
-                       Qt::Alignment alignment)
-    : QWidget(parent), centered(alignment.testFlag(Qt::AlignHCenter))
+ModeBanner::ModeBanner(const QString &title, const QString &text, QWidget *parent) : QWidget(parent)
 {
     setAttribute(Qt::WA_OpaquePaintEvent);
     heading = new kobalt::ui::InterfaceLabel(title, this);
     helper = new kobalt::ui::InterfaceLabel(text, this);
     for (auto *label : { heading, helper }) {
         label->setWordWrap(true);
-        label->setAlignment((centered ? Qt::AlignHCenter : Qt::AlignLeft) | Qt::AlignVCenter);
+        label->setAlignment(Qt::AlignCenter);
         label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         label->setFont(chromeFont(px(25)));
         const bool strong = label == heading;
@@ -80,9 +78,8 @@ void ModeBanner::arrange()
     const int inset = px(36), room = qMax(1, width() - 2 * inset);
     if (fitsInline(room)) {
         const int title = titleWidth();
-        const int text = centered ? interfaceTextWidth(helper->text(), helper->font())
-                                  : room - title - px(24);
-        const int left = centered ? (width() - title - px(24) - text) / 2 : inset;
+        const int text = interfaceTextWidth(helper->text(), helper->font());
+        const int left = (width() - title - px(24) - text) / 2;
         heading->setGeometry(left, 0, title, height());
         helper->setGeometry(left + title + px(24), 0, text, height());
     } else {

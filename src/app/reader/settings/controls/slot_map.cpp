@@ -378,7 +378,7 @@ void SlotMap::paintEvent(QPaintEvent *)
         const bool atTop = bar == headerfooter::BarEdge::Top;
         const int edge = atTop ? border + int(metrics::reading::progressRuleEdge)
                                : height() - border - int(metrics::reading::progressRuleEdge);
-        paintProgressBar(painter, 0, width(), edge, atTop, progress,
+        paintProgressBar(painter, width(), edge, atTop, progress,
                          layout.progressTicks ? ticks : QVector<double>{},
                          { ink, ui::themeColors(this).outline, bandPaper });
     }

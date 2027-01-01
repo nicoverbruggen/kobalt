@@ -165,15 +165,15 @@ void ActivityOverview::paintEvent(QPaintEvent *event)
         const int upper = height() - ui::metrics::list::headerHeight
                 - 6 / wideColumns() * chapters::cellHeight;
         if (wideColumns() == 3) {
-            paintVerticalRule(painter, width() / 4, 0, upper);
-            paintVerticalRule(painter, width() / 4 * 2, 0, upper);
+            paintVerticalRule(painter, width() / 4, upper);
+            paintVerticalRule(painter, width() / 4 * 2, upper);
             return;
         }
-        paintVerticalRule(painter, width() / 3, 0, upper);
+        paintVerticalRule(painter, width() / 3, upper);
         painter.fillRect(0, upper / 2, width() / 3, ui::metrics::control::border,
                          ui::dividerColor(this));
     } else {
-        paintVerticalRule(painter, width() / 2, 0, chapters::cellHeight);
+        paintVerticalRule(painter, width() / 2, chapters::cellHeight);
     }
 }
 } // namespace kobalt

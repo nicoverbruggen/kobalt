@@ -282,7 +282,7 @@ void ActivityRecordsPage::paintEvent(QPaintEvent *event)
     QPainter painter(this);
     // The rule ends where the milestones band starts, or above the link
     // when the milestones gave way.
-    paintVerticalRule(painter, width() / 2, 0,
+    paintVerticalRule(painter, width() / 2,
                       milestonesBand->isVisibleTo(this) ? milestonesBand->y() : all->y());
 }
 } // namespace kobalt

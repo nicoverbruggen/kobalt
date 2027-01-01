@@ -166,6 +166,6 @@ void ActivityCalendar::paintEvent(QPaintEvent *event)
     painter.fillRect(0, chrome::actionHeight, wide ? width() * 2 / 3 : width(),
                      ui::metrics::control::border, ui::dividerColor(this));
     if (wide)
-        paintVerticalRule(painter, width() * 2 / 3, 0, height());
+        paintVerticalRule(painter, width() * 2 / 3, height());
 }
 } // namespace kobalt

@@ -359,9 +359,8 @@ SettingsPanel::SettingsPanel(QWidget *parent, const SettingsPanelInputs &inputs)
     settingsError->hide();
     generalRows->addWidget(settingsError);
     if (inputs.library) {
-        libraryHint =
-                new ui::ModeBanner(strings::get("library.title"),
-                                   strings::get("library.settings_hint"), this, Qt::AlignHCenter);
+        libraryHint = new ui::ModeBanner(strings::get("library.title"),
+                                         strings::get("library.settings_hint"), this);
         libraryHint->setObjectName("librarySettingsHint");
         generalRows->addWidget(libraryHint);
     }

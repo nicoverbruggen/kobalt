@@ -43,11 +43,11 @@ QFont serif(qreal pixels, bool italic)
     return ui::brandFont(qMax(1, qRound(pixels)), italic);
 }
 
-QFont jost(qreal pixels, bool bold)
+QFont jost(qreal pixels)
 {
     QFont font(QStringLiteral("NV Jost"));
     font.setPixelSize(qMax(1, qRound(pixels)));
-    font.setBold(bold);
+    font.setBold(false);
     return font;
 }
 
@@ -99,18 +99,16 @@ qreal inkMiddle(const QFont &font, qreal top, const QString &value)
 }
 
 void battery(QPainter &painter, const QFont &font, const QColor &ink, const QColor &paper,
-             QPointF leftCentre, int percent, SleepStatus status, bool iconFirst)
+             QPointF leftCentre, int percent, SleepStatus status)
 {
     const auto label = strings::percentage(percent);
     const qreal body = font.pixelSize() * 0.75;
     const qreal gap = font.pixelSize() * 0.35;
     const int labelWidth = ui::interfaceTextWidth(label, font);
     const int height = lineHeight(font);
-    const qreal labelLeft =
-            iconFirst ? leftCentre.x() + ui::batteryWidth(body) + gap : leftCentre.x();
-    const qreal iconLeft = iconFirst ? leftCentre.x() : leftCentre.x() + labelWidth + gap;
-    const QRect labelArea(qRound(labelLeft), qRound(leftCentre.y() - height / 2.0), labelWidth + 2,
-                          height);
+    const qreal iconLeft = leftCentre.x() + labelWidth + gap;
+    const QRect labelArea(qRound(leftCentre.x()), qRound(leftCentre.y() - height / 2.0),
+                          labelWidth + 2, height);
     painter.setFont(font);
     paintSleepBattery(painter, labelArea, label, iconLeft, body, percent, status, ink, paper);
 }

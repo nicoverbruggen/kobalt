@@ -220,7 +220,7 @@ void ActivityMilestones::paintEvent(QPaintEvent *event)
     if (!wideLayout())
         return;
     QPainter painter(this);
-    paintVerticalRule(painter, width() / 2, 0,
+    paintVerticalRule(painter, width() / 2,
                       height() - (pager->isVisible() ? int(chrome::actionHeight) : 0));
 }
 } // namespace kobalt

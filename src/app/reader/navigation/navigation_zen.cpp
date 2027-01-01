@@ -67,8 +67,7 @@ void paintZenToolbarRules(QPainter &painter, const QWidget &rules, int status, i
     const qreal rule = chrome::zenRule;
     const QRectF group(left - rule, 0, zenWidth + 2 * rule, rules.height());
     painter.setRenderHint(QPainter::Antialiasing);
-    paintCornerMasks(painter, group, chrome::zenCorner, false,
-                     rules.palette().color(QPalette::Window));
+    paintCornerMasks(painter, group, chrome::zenCorner, rules.palette().color(QPalette::Window));
     painter.fillRect(left, status - border, zenWidth, border, ink);
     const int stats = rules.property("zen_stats_top").toInt();
     for (int column = 1; column < zenWidth / cell; ++column)

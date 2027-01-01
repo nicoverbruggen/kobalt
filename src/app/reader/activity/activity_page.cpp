@@ -51,10 +51,9 @@ int ActivityPage::placeCells(const QVector<StatsCell *> &cells, int top, int wid
     return top + (int(cells.size()) + columns - 1) / columns * height;
 }
 
-void ActivityPage::paintVerticalRule(QPainter &painter, int x, int top, int bottom) const
+void ActivityPage::paintVerticalRule(QPainter &painter, int x, int bottom) const
 {
-    painter.fillRect(x, top, ui::metrics::control::border, bottom - top,
-                     palette().color(QPalette::Mid));
+    painter.fillRect(x, 0, ui::metrics::control::border, bottom, palette().color(QPalette::Mid));
 }
 
 // The rules between cells: one under each row and one between columns.

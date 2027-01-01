@@ -330,7 +330,7 @@ void ActivityBookPage::paintEvent(QPaintEvent *event)
     ActivityPage::paintEvent(event);
     QPainter painter(this);
     if (wideLayout()) {
-        paintVerticalRule(painter, listWidth, 0, height());
+        paintVerticalRule(painter, listWidth, height());
     } else {
         const int border = ui::metrics::control::border;
         painter.fillRect(0, timeCell->y() - border, width(), border, ui::dividerColor(this));

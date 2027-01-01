@@ -90,7 +90,7 @@ private:
     int trackGraph(int width, QPainter *painter) const;
     int rows(int width, int top, QPainter *painter) const;
     int layout(int width, QPainter *painter) const;
-    void paintJumpLabel(QPainter &painter, int center, int top, int width) const;
+    void paintJumpLabel(QPainter &painter, int center, int width) const;
 
     SyncJump value;
 };

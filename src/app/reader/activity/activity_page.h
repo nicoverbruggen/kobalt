@@ -30,7 +30,7 @@ protected:
     static void setDuration(StatsCell *cell, qint64 milliseconds, const QString &detail);
     static int placeCells(const QVector<StatsCell *> &cells, int top, int width, int columns,
                           int origin = 0, int height = ui::metrics::chapters::cellHeight);
-    void paintVerticalRule(QPainter &painter, int x, int top, int bottom) const;
+    void paintVerticalRule(QPainter &painter, int x, int bottom) const;
     void paintEvent(QPaintEvent *) override;
 };
 } // namespace kobalt

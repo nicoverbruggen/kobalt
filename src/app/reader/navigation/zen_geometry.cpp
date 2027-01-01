@@ -72,13 +72,11 @@ QRegion roundedMask(const QRect &rect, bool top)
 
 // Paper over the square corners outside a rounded frame, so a pressed or
 // selected cell keeps the rounded shape.
-void paintCornerMasks(QPainter &painter, const QRectF &rect, qreal radius, bool top,
-                      const QColor &paper)
+void paintCornerMasks(QPainter &painter, const QRectF &rect, qreal radius, const QColor &paper)
 {
     QPainterPath rounded;
-    rounded.addRoundedRect(rect.adjusted(0, top ? 0 : -radius, 0, top ? radius : 0), radius,
-                           radius);
-    const qreal y = top ? rect.top() : rect.bottom() - radius;
+    rounded.addRoundedRect(rect.adjusted(0, -radius, 0, 0), radius, radius);
+    const qreal y = rect.bottom() - radius;
     for (const qreal x : { rect.left(), rect.right() - radius }) {
         QPainterPath corner;
         corner.addRect(QRectF(x, y, radius, radius));

@@ -1591,7 +1591,7 @@ QVector<double> ReadingPage::shownTicks() const
     return chrome.progressTicks ? progressTicks : QVector<double>{};
 }
 
-void paintProgressBar(QPainter &painter, int left, int span, int edge, bool atTop, qreal fraction,
+void paintProgressBar(QPainter &painter, int span, int edge, bool atTop, qreal fraction,
                       const QVector<double> &ticks, const ProgressBarColors &colors)
 {
     const int rule = metrics::reading::progressRuleHeight;
@@ -1600,12 +1600,12 @@ void paintProgressBar(QPainter &painter, int left, int span, int edge, bool atTo
     const int filled = qRound(span * fraction);
     const int ruleTop = atTop ? edge - rule : edge;
     const int fillTop = atTop ? edge : edge - fill;
-    painter.fillRect(QRect(left + filled, ruleTop, span - filled, rule), colors.rest);
-    painter.fillRect(QRect(left, ruleTop, filled, rule), colors.ink);
-    painter.fillRect(QRect(left, fillTop, filled, fill), colors.ink);
+    painter.fillRect(QRect(filled, ruleTop, span - filled, rule), colors.rest);
+    painter.fillRect(QRect(0, ruleTop, filled, rule), colors.ink);
+    painter.fillRect(QRect(0, fillTop, filled, fill), colors.ink);
     const int top = qMin(ruleTop, fillTop);
     for (const double tick : ticks) {
-        const int x = left + qRound(span * tick) - gap / 2;
+        const int x = qRound(span * tick) - gap / 2;
         painter.fillRect(QRect(x, top, gap, rule + fill), colors.paper);
     }
 }
@@ -1613,7 +1613,7 @@ void paintProgressBar(QPainter &painter, int left, int span, int edge, bool atTo
 void ReadingPage::paintBar(QPainter &painter, int edge, bool atTop) const
 {
     paintProgressBar(
-            painter, 0, width(), edge, atTop, progressFraction, shownTicks(),
+            painter, width(), edge, atTop, progressFraction, shownTicks(),
             { palette().color(QPalette::WindowText), ui::themeColors(this).outline, pagePaper() });
 }
 

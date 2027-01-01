@@ -137,7 +137,7 @@ private:
     void layout();
     int hitAt(QPoint point) const;
     void paintCover(QPainter &painter, const QRect &box, const Book &book, const QColor &ink,
-                    const QColor &paper, bool fit);
+                    const QColor &paper);
     void paintList(QPainter &painter, const QColor &ink, const QRect &dirty);
     void paintGrid(QPainter &painter, const QColor &ink, const QColor &paper, const QRect &dirty);
     static int percentHeight();

@@ -69,6 +69,40 @@ protected:
 private:
     ui::ControlIcon glyph;
 };
+
+class PagePicker final : public ui::ChoiceModal
+{
+public:
+    PagePicker(QWidget *parent, int page, int count)
+        : ChoiceModal(parent,
+                      { strings::get("search_panel.page_range").arg(count),
+                        strings::get("search_panel.go_to_page"),
+                        {} },
+                      { strings::get("common.cancel"), "searchPageCancel" },
+                      { strings::get("search_panel.go"), "searchPageGo" })
+    {
+        setObjectName("searchPageDialog");
+        number = addPageKeypad("searchPage", QString::number(page));
+        validator = new QIntValidator(1, count, number);
+        number->setValidator(validator);
+        connect(number, &QLineEdit::textChanged, this, [this] { updateGo(); });
+    }
+
+    void setPageCount(int count)
+    {
+        validator->setTop(count);
+        descriptionLabel()->setText(strings::get("search_panel.page_range").arg(count));
+        updateGo();
+        fitCard();
+    }
+
+    QLineEdit *number;
+
+private:
+    QIntValidator *validator;
+
+    void updateGo() { primaryButton()->setEnabled(number->hasAcceptableInput()); }
+};
 } // namespace
 
 SearchPanel::SearchPanel(QWidget *parent, KeyboardFactory makeKeyboard)
@@ -369,20 +403,11 @@ void SearchPanel::choosePage()
     closePopup();
     keyboard->hide();
     ui::clearQueryFocus(query);
-    auto *dialog =
-            new ui::ChoiceModal(this,
-                                { strings::get("search_panel.page_range").arg(resultPageCount),
-                                  strings::get("search_panel.go_to_page"),
-                                  {} },
-                                { strings::get("common.cancel"), "searchPageCancel" },
-                                { strings::get("search_panel.go"), "searchPageGo" });
+    auto *dialog = new PagePicker(this, resultPage + 1, resultPageCount);
     popup = dialog;
-    dialog->setObjectName("searchPageDialog");
     dialog->setGeometry(rect());
-    dialog->setDimmed(true);
     dialog->dismissed = [this] { closePopup(); };
-    auto *number = dialog->addPageKeypad("searchPage", QString::number(resultPage + 1));
-    number->setValidator(new QIntValidator(1, resultPageCount, number));
+    auto *number = dialog->number;
     const auto go = [this, number] {
         if (!number->hasAcceptableInput())
             return;
@@ -393,9 +418,6 @@ void SearchPanel::choosePage()
     connect(dialog->primaryButton(), &QPushButton::clicked, this, go);
     connect(number, &QLineEdit::returnPressed, this, go);
     connect(dialog->secondaryButton(), &QPushButton::clicked, this, [this] { closePopup(); });
-    connect(number, &QLineEdit::textChanged, dialog, [dialog, number] {
-        dialog->primaryButton()->setEnabled(number->hasAcceptableInput());
-    });
     dialog->show();
     dialog->raise();
     number->setFocus();
@@ -853,7 +875,11 @@ void SearchPanel::redraw(bool refreshDetails)
     const int visibleRowHeight = qMin(rowHeight, available);
     pageSize = qMax(1, available / rowHeight);
     const int count = qMax(1, (shownCount + pageSize - 1) / pageSize);
-    resultPageCount = count;
+    if (resultPageCount != count) {
+        resultPageCount = count;
+        if (auto *picker = dynamic_cast<PagePicker *>(popup.data()))
+            picker->setPageCount(count);
+    }
     resultPage = qBound(0, firstResult / pageSize, count - 1);
     const int cellHeight = chrome::actionHeight - chrome::heavyRule;
     back->setGeometry(0, 0, chrome::cellWidth, cellHeight);

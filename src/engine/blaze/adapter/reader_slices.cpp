@@ -1040,33 +1040,10 @@ int EngineDocument::textBefore(const QString &position) const
 
 int EngineDocument::estimatedBookPage(const QString &position) const
 {
-    if (windowFirst_ < 0 || !source_ || !engine_)
-        return -1;
-    auto &map = pageMap();
-    if (!map.complete())
-        return -1;
-    const auto pointer =
-            engine_->getDocument()->createXPointer(Utf8ToUnicode(position.toUtf8().constData()));
-    auto *fragment = pointer.getNode();
-    while (fragment && !fragment->isNodeName("DocFragment"))
-        fragment = fragment->getParentNode();
-    auto *body = fragment ? enginelocation::body(fragment) : nullptr;
-    const int before = textBefore(pointer);
-    if (!body || before < 0)
-        return -1;
-    const int item = spineItemIndex(position);
-    // The characters of the item end with its last text.
-    auto *last = body;
-    while (last && last->isElement() && last->getChildCount() > 0)
-        last = last->getChildNode(last->getChildCount() - 1);
-    int characters = before;
-    if (last && last->isText()) {
-        ldomXPointer end(last, int(last->getText().length()));
-        characters = qMax(before, textBefore(end));
-    }
-    if (item < 0)
-        return -1;
-    return qMax(0, int(map.pagesBefore(item) + map.pagesBefore(item, before, qMax(1, characters))));
+    // Search has already laid out the passage for its excerpt. Use the same
+    // page as Chapters, converting its one-based number to a search hit index.
+    const int number = chapterBookPages({ position }).value(0);
+    return number > 0 ? number - 1 : -1;
 }
 
 void EngineDocument::applySlice()

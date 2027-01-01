@@ -81,6 +81,36 @@ static void chapterScopes()
     require(compare(SearchScope::After) == 0, "Search after the last page must be empty");
 }
 
+static void chapterHitPages()
+{
+    using namespace kobalt;
+    const QByteArray chapter = "<html xmlns='http://www.w3.org/1999/xhtml'><body>"
+                               "<div><p>Here comes Alice.</p>"
+            + QByteArray("<p>The rabbit crossed the garden.</p>").repeated(80)
+            + "<p>There goes Alice.</p></div><div/></body></html>";
+    const auto files = test::epub({ { "chapter.xhtml", chapter } });
+    EngineDocument model(test::readerFonts());
+    QString error;
+    require(model.openResources(test::memoryResources(files), test::resourceSizes(files),
+                                { 600, 800 }, {}, &error),
+            qPrintable(error));
+    model.setChapterSlices(25);
+    require(model.showSpineItems(0, 0) && model.pages() > 1, "Expected a multi-page chapter");
+    while (model.refinePageEstimate()) { }
+
+    QVector<SearchHit> hits;
+    SearchBatch batch;
+    for (int pass = 0; !batch.done; ++pass) {
+        require(pass < 100, "Chapter search did not finish");
+        batch = model.searchText("Alice", batch.cursor, 8, SearchScope::Book, {}, false);
+        hits += batch.hits;
+    }
+    const auto details = model.searchDetails(hits, SearchScope::Book, {});
+    require(details.size() == 2, "Expected matches at both ends of the chapter");
+    require(details.first().page == 0 && details.last().page == model.pages() - 1,
+            "An empty trailing element changed the pages of the search results");
+}
+
 // Combining marks can move across an inline element when search normalizes them.
 static void reorderedMarks()
 {
@@ -278,6 +308,7 @@ int main(int argc, char **argv)
     QGuiApplication app(argc, argv);
     resultPages();
     chapterScopes();
+    chapterHitPages();
     reorderedMarks();
     hardBreaks();
     expandedLetters();

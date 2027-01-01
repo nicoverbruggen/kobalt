@@ -450,9 +450,22 @@ void ReaderLifecycleTests::searchScopesAndPagination()
     panel->resize(panel->width() - 1, panel->height());
     QCOMPARE(counter->text(), fullCounter);
     QCOMPARE(scopeStatus->text(), fullStatus);
+    // Keep the picker open as the next batch makes another page available.
+    jump->click();
+    QPointer<QWidget> dialog = panel->findChild<QWidget *>("searchPageDialog");
+    QVERIFY(dialog && dialog->isVisible());
+    number = dialog->findChild<QLineEdit *>("searchPageNumber");
+    go = dialog->findChild<QPushButton *>("searchPageGo");
+    auto *range = dialog->findChild<QLabel *>("modalDescription");
+    QVERIFY(number && go && range);
+    validator = static_cast<const QIntValidator *>(number->validator());
+    const int nextPage = validator->top() + 1;
+    number->setText(QString::number(nextPage));
+    QVERIFY(!go->isEnabled());
     QTRY_VERIFY_WITH_TIMEOUT(scopeStatus->text() != fullStatus, 3000);
     QVERIFY(progressTime.elapsed() >= 2000);
     QVERIFY(counter->text() != fullCounter);
+    QVERIFY(dialog && dialog->isVisible() && go->isEnabled());
     progress.hits.clear();
     progress.done = true;
     panel->append(progress);
@@ -468,6 +481,12 @@ void ReaderLifecycleTests::searchScopesAndPagination()
     QVERIFY(rowsPerPage > 0);
     const int resultPages = (81 + rowsPerPage - 1) / rowsPerPage;
     QCOMPARE(counter->text(), strings::get("search_panel.result_pages").arg(1).arg(resultPages));
+    QCOMPARE(validator->top(), resultPages);
+    QCOMPARE(range->text(), strings::get("search_panel.page_range").arg(resultPages));
+    QCOMPARE(number->text(), QString::number(nextPage));
+    QVERIFY(go->isEnabled() && click(canvas, go));
+    QCOMPARE(counter->text(),
+             strings::get("search_panel.result_pages").arg(nextPage).arg(resultPages));
     // Every scope uses plain digits, including on devices with different grouping rules.
     const auto previousLocale = QLocale();
 

@@ -97,7 +97,6 @@ public:
     static int noteLead();
     void setCaption(const QString &text);
     void setLeading(const QString &text, int indent = 0);
-    void setLeadingIcon(ControlIcon icon);
     void setAccessory(Accessory value);
 
     const Accessory &accessoryValue() const { return accessory; }
@@ -145,8 +144,7 @@ private:
     QString titleText, detailText, captionText, leadingText, noteText;
     Look labelLooks[6];
     Accessory accessory = None{};
-    ControlIcon leadingIcon{};
-    bool hasLeadingIcon = false, topDivider = false;
+    bool topDivider = false;
     QPointer<QWidget> observedParent;
     int detailLines = 1;
     int noteLines = 0;

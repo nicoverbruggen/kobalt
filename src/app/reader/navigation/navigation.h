@@ -179,8 +179,6 @@ public:
         return size.height() - safeBottom - BottomNavigation::barHeight();
     }
 
-    bool contains(QPoint global) const;
-
 private:
     void buildZenToolbar();
     void resetZenToolbar();

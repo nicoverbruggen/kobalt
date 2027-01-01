@@ -144,11 +144,6 @@ DictionariesPage::~DictionariesPage()
     delete confirmation;
 }
 
-int DictionariesPage::preferredHeight() const
-{
-    return parentWidget() ? parentWidget()->height() : height();
-}
-
 void DictionariesPage::hideEvent(QHideEvent *event)
 {
     dismissConfirmation();
@@ -181,8 +176,7 @@ void DictionariesPage::setCatalog(const QVector<DownloadDictionary> &value)
     redraw();
 }
 
-void DictionariesPage::setStorage(const QHash<QString, qint64> &sizes, qint64 available,
-                                  const QString &)
+void DictionariesPage::setStorage(const QHash<QString, qint64> &sizes, qint64 available)
 {
     if (installedSizes == sizes && freeBytes == available)
         return;

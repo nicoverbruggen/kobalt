@@ -27,23 +27,6 @@ ModeBanner::ModeBanner(const QString &title, const QString &text, QWidget *paren
     }
 }
 
-QLabel *ModeBanner::titleLabel() const
-{
-    return heading;
-}
-
-void ModeBanner::setText(const QString &text)
-{
-    if (helper->text() == text) {
-        return;
-    }
-    helper->setText(text);
-    arrange();
-    if (contentChanged) {
-        contentChanged();
-    }
-}
-
 int ModeBanner::preferredHeight(int width) const
 {
     const int room = qMax(1, width - 2 * px(36));
@@ -73,9 +56,6 @@ bool ModeBanner::eventFilter(QObject *object, QEvent *event)
 {
     if (event->type() == QEvent::FontChange) {
         arrange();
-        if (contentChanged) {
-            contentChanged();
-        }
     }
     return QWidget::eventFilter(object, event);
 }

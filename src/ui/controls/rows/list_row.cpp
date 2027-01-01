@@ -213,17 +213,6 @@ void ListRow::setLeading(const QString &text, int indent)
     arrange();
 }
 
-void ListRow::setLeadingIcon(ControlIcon icon)
-{
-    if (hasLeadingIcon && leadingIcon == icon)
-        return;
-    leadingIcon = icon;
-    hasLeadingIcon = true;
-    setIconConfiguration({ icon, IconRendition::Action });
-    arrange();
-    update();
-}
-
 void ListRow::setAccessory(Accessory value)
 {
     if (accessory == value)
@@ -464,9 +453,7 @@ void ListRow::arrange()
     arranging = true;
     const int end = width() - contentsMargins().right()
             - (action ? int(metrics::chrome::cellWidth) : 0) - metrics::list::inset;
-    const int lead = hasLeadingIcon ? int(metrics::control::iconSize + metrics::chrome::selectorGap)
-            : leadingText.isEmpty() ? 0
-                                    : int(metrics::list::leadingWidth);
+    const int lead = leadingText.isEmpty() ? 0 : int(metrics::list::leadingWidth);
     const auto *trailingCaption = accessory.caption();
     const int trail = trailingCaption
             ? qMax(trailingCaption->reservedWidth, trailing->textWidth(trailingCaption->text))
@@ -517,7 +504,7 @@ void ListRow::arrange()
     leading->setText(leadingText);
     leading->setGeometry(contentsMargins().left() + metrics::list::inset, 0, lead,
                          height() - metrics::control::border);
-    leading->setVisible(!hasLeadingIcon && !leadingText.isEmpty());
+    leading->setVisible(!leadingText.isEmpty());
     trailing->setText(trailingCaption ? trailingCaption->text : QString());
     trailing->setGeometry(qMax(start, end - trail), top, qMax(0, qMin(trail, end - start)),
                           lineHeight);
@@ -545,16 +532,6 @@ void ListRow::paintEvent(QPaintEvent *)
     if (!current && isEnabled() && isDown())
         paper = themeColors(this).pressedPaper;
     painter.fillRect(rect(), paper);
-    if (hasLeadingIcon) {
-        const int side = metrics::control::iconSize;
-        const QRect area(contentsMargins().left() + metrics::list::inset, (height() - side) / 2,
-                         side, side);
-        if (isEnabled())
-            icon().paint(&painter, area, Qt::AlignCenter, QIcon::Normal,
-                         current ? QIcon::On : QIcon::Off);
-        else
-            paintTintedIcon(painter, icon(), area, ink, current ? QIcon::On : QIcon::Off);
-    }
     const int end = width() - contentsMargins().right()
             - (action ? int(metrics::chrome::cellWidth) : 0) - metrics::list::inset;
     if (accessory.kind() == Accessory::Kind::Chevron

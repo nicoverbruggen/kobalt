@@ -69,9 +69,6 @@ public:
                     std::function<void()> acknowledged = {});
     // Closes a notice that waits for an acknowledgement without giving one.
     void withdrawNotice();
-    // Offers one action, or leaving things as they are.
-    void showChoice(const QString &title, const QString &message, const QString &action,
-                    std::function<void()> chosen);
     // The system back action: closes the topmost layer. False when only the
     // library itself is left.
     bool dismiss();

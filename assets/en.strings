@@ -1865,7 +1865,6 @@
 
 "opening.remembered" = "This book uses the built-in reader";
 "opening.remembered_brand" = "This book uses %1's reader";
-"recovery.not_now" = "Not now";
 "recovery.title" = "Saved Data Reset";
 "benchmark.finished" = "Benchmark finished";
 "benchmark.failed" = "Benchmark failed";

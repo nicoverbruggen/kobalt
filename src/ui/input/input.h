@@ -18,12 +18,12 @@ inline bool isPointerMouse(const QMouseEvent *event)
 #endif
 }
 
-inline QPointF mousePosition(const QMouseEvent *event, bool global = false)
+inline QPointF mousePosition(const QMouseEvent *event)
 {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    return global ? event->globalPosition() : event->position();
+    return event->position();
 #else
-    return global ? event->screenPos() : event->localPos();
+    return event->localPos();
 #endif
 }
 
@@ -65,15 +65,15 @@ inline QVector<TouchContact> touchContacts(const QTouchEvent *event)
     return contacts;
 }
 
-inline QVector<QPointF> touchPositions(const QTouchEvent *event, bool global = false)
+inline QVector<QPointF> touchPositions(const QTouchEvent *event)
 {
     QVector<QPointF> positions;
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     for (const auto &point : event->points())
-        positions.append(global ? point.globalPosition() : point.position());
+        positions.append(point.position());
 #else
     for (const auto &point : event->touchPoints())
-        positions.append(global ? point.screenPos() : point.pos());
+        positions.append(point.pos());
 #endif
     return positions;
 }

@@ -614,20 +614,19 @@ private:
     void syncAnnotations();
     QString annotationViewportKey() const;
     void finishAnnotationPresentation();
-    void editAnnotation(const QString &id, bool navigate = true);
+    void editAnnotation(const QString &id);
     using SavedLocation = AnnotationController::SavedLocation;
-    void showSavedAnnotationAt(const QString &id, SavedLocation location, bool navigate);
+    void showSavedAnnotationAt(const QString &id, SavedLocation location);
     // The color and style choices of a saved highlight. `colorStep` comes
     // from a noted highlight's Color action and offers Discard instead of the
     // highlight's other actions.
-    void showSavedAppearance(const QString &id, SavedLocation location, bool navigate,
-                             bool colorStep);
+    void showSavedAppearance(const QString &id, SavedLocation location, bool colorStep);
     void openNoteEditor(const QString &id);
     // Tells the Kobo refresh that a finger drags a selection or a handle.
     void setAnnotationDragRefresh(bool dragging);
     // Which presses the open selection menu passes on to the handles.
     void syncPopoverExclusions();
-    void showSavedAnnotation(const QString &id, QRect anchor, bool navigate = false);
+    void showSavedAnnotation(const QString &id, QRect anchor);
     void showAnnotationMatches(QVector<QString> ids, QRect anchor, int page = 0);
     void removeAnnotation(const QString &id);
     // A released hold still looks for its word or for the definition.

@@ -20,14 +20,12 @@ class DictionariesPage final : public QWidget
 public:
     explicit DictionariesPage(QWidget *parent);
     ~DictionariesPage() override;
-    int preferredHeight() const;
     void offerWifiDownload(const QString &id, std::unique_ptr<SyncNetwork> network);
     void setLanguage(const QString &language);
     void setCatalog(const QVector<DownloadDictionary> &entries);
     void setState(const QSet<QString> &installed, bool busy, DictionaryDownloadResult result,
                   const QSet<QString> &removing = {});
-    void setStorage(const QHash<QString, qint64> &sizes, qint64 freeBytes,
-                    const QString &selectedId = {});
+    void setStorage(const QHash<QString, qint64> &sizes, qint64 freeBytes);
     void setTransfer(const DictionaryTransfer &transfer);
     // Marks a requested download as failed when it could not start.
     void showDownloadFailure(const QString &id);

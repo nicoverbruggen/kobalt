@@ -1,11 +1,10 @@
 #include <QBoxLayout>
-#include "ui/controls/labels/interface_label.h"
 #include "highlight_palette.h"
 
 namespace kobalt::ui {
 HighlightPalette::HighlightPalette(const QString &selected, std::function<void(QString)> changed,
                                    QWidget *parent)
-    : QWidget(parent), selectedColor(selected)
+    : QWidget(parent)
 
 {
     setObjectName("annotationPalette");
@@ -33,14 +32,6 @@ HighlightPalette::HighlightPalette(const QString &selected, std::function<void(Q
             changed(QString::fromLatin1(key));
         });
     }
-    error = new kobalt::ui::InterfaceLabel(this);
-    error->setObjectName("annotationPaletteError");
-    error->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    error->setWordWrap(true);
-    error->setFont(chromeFont(px(23)));
-    setTreeLook(error, looks::font(px(23)).typeface(Face::Chrome));
-    layout->addWidget(error);
-    error->hide();
 }
 
 int HighlightPalette::compactHeight()
@@ -48,32 +39,10 @@ int HighlightPalette::compactHeight()
     return px(84);
 }
 
-void HighlightPalette::setError(const QString &message)
-{
-    error->setText(message);
-    error->setVisible(!message.isEmpty());
-    error->ensurePolished();
-    measureError();
-}
-
 void HighlightPalette::setSelectedColor(const QString &selected)
 {
-    selectedColor = selected;
     for (auto *button : findChildren<QAbstractButton *>()) {
         button->setChecked(button->objectName() == "annotationColor_" + selected);
-    }
-}
-
-void HighlightPalette::measureError()
-{
-    int extra = 0;
-    if (error && !error->isHidden()) {
-        const int room = qMax(1, width() - px(56));
-        extra = qMax(error->sizeHint().height(), error->heightForWidth(room)) + px(4);
-    }
-    const int wanted = compactHeight() + extra;
-    if (height() != wanted) {
-        setFixedHeight(wanted);
     }
 }
 
@@ -100,7 +69,10 @@ bool HighlightPalette::eventFilter(QObject *object, QEvent *event)
 void HighlightPalette::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
-    measureError();
+    const int wanted = compactHeight();
+    if (height() != wanted) {
+        setFixedHeight(wanted);
+    }
     if (isVisible()) {
         syncRepairBounds();
     }

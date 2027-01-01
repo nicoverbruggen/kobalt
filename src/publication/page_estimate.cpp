@@ -200,11 +200,6 @@ qint64 PageMap::itemWords(int item) const
             : -1;
 }
 
-bool PageMap::measured(int item) const
-{
-    return item >= 0 && item < items_.size() && items_[item].measured;
-}
-
 bool PageMap::complete() const
 {
     return complete_;

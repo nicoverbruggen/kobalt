@@ -6,23 +6,16 @@
 #include <QLabel>
 #include <QPainter>
 #include <QtMath>
-#include <functional>
 
 namespace kobalt::ui {
-// A persistent mode title and changing instruction, independent of the page layout.
+// A mode title and instruction, independent of the page layout.
 class ModeBanner : public QWidget
 {
 public:
     ModeBanner(const QString &title, const QString &text, QWidget *parent,
                Qt::Alignment alignment = Qt::AlignLeft);
 
-    QLabel *titleLabel() const;
-
-    void setText(const QString &text);
-
     int preferredHeight(int width) const;
-
-    std::function<void()> contentChanged;
 
 protected:
     void paintEvent(QPaintEvent *) override;

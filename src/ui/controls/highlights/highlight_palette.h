@@ -7,7 +7,6 @@
 #include "ui/style/look.h"
 #include "support/strings.h"
 #include <QEvent>
-#include <QLabel>
 #include <functional>
 
 #include "highlight_swatch.h"
@@ -22,18 +21,11 @@ public:
 
     static int compactHeight();
 
-    void setError(const QString &message);
-
     ~HighlightPalette() override { retireRepairBounds(); }
 
     void setSelectedColor(const QString &selected);
 
 private:
-    QString selectedColor;
-    QLabel *error = nullptr;
-
-    void measureError();
-
     void retireRepairBounds();
 
 protected:

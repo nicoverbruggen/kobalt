@@ -589,9 +589,4 @@ void Navigation::updateSessionGeometry()
     // the clock's unused width or moving the status icons.
     session->setGeometry(left, clock->y(), right - left, ui::metrics::panel::statusHeight);
 }
-
-bool Navigation::contains(QPoint global) const
-{
-    return bar->isVisible() && QRect(bar->mapToGlobal(QPoint()), bar->size()).contains(global);
-}
 } // namespace kobalt::reader

@@ -199,7 +199,6 @@ AppearancePanel::AppearancePanel(const AppearanceLayout &layout,
             button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
             button->setProperty("full_label", button->text());
             button->setProperty("compact_label", QString());
-            button->setProperty("rotation_mode", true);
             auto look = ui::looks::segment(button->property("segment_first").toBool());
             look.checkedDisabled.fill = ui::Tone::Pressed;
             ui::setLook(button, look);

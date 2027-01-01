@@ -84,13 +84,13 @@ bool ReadingBook::Persistence::savesPending() const
             || (speedWriter && !speedWriter->idle());
 }
 
-bool ReadingBook::checkpointReadingHistory(bool background)
+bool ReadingBook::checkpointReadingHistory()
 {
     if (!history)
         return true;
     if (activeReading.isValid())
         history->update(readingMilliseconds(), session_->state().value("position").toString());
-    return history->save(background);
+    return history->save();
 }
 
 struct ReadingBook::Persistence::ActivitySave
@@ -219,11 +219,6 @@ void ReadingBook::Persistence::finishActivity(const std::shared_ptr<ActivitySave
 void ReadingBook::rememberAppearance()
 {
     persistence.rememberAppearance();
-}
-
-void ReadingBook::retryAppearanceSave()
-{
-    persistence.retryAppearanceSave();
 }
 
 void ReadingBook::Persistence::rememberAppearance()

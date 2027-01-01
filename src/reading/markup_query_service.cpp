@@ -227,15 +227,6 @@ void ReaderSession::MarkupQueryService::textRange(const QString &start, const QS
             std::move(finished));
 }
 
-void ReaderSession::MarkupQueryService::wordAt(QPoint point,
-                                               std::function<void(WordSelection)> finished)
-{
-    if (session.running)
-        return;
-    screenQuery<WordSelection>([point](Engine &engine) { return engine.wordAt(point); },
-                               std::move(finished), Stale::Skip);
-}
-
 void ReaderSession::MarkupQueryService::imageAt(QPoint point, std::function<void(QImage)> finished,
                                                 const QString &resource)
 {
@@ -420,23 +411,6 @@ void ReaderSession::MarkupQueryService::rangeRects(const QString &start, const Q
         return;
     screenQuery<QVector<QRect>>(
             [start, end](Engine &engine) { return engine.rangeRects(start, end); },
-            std::move(finished), Stale::Skip);
-}
-
-void ReaderSession::MarkupQueryService::rangeRects(QVector<QPair<QString, QString>> ranges,
-                                                   std::function<void(QVector<QRect>)> finished)
-{
-    if (session.running) {
-        return;
-    }
-    screenQuery<QVector<QRect>>(
-            [ranges = std::move(ranges)](Engine &engine) {
-                QVector<QRect> rectangles;
-                for (const auto &range : ranges) {
-                    rectangles += engine.rangeRects(range.first, range.second);
-                }
-                return rectangles;
-            },
             std::move(finished), Stale::Skip);
 }
 

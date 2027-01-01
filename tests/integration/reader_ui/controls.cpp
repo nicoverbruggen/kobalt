@@ -107,10 +107,10 @@ void ReaderUiTests::regularIconWeight()
             source.setIconConfiguration({ glyph, ui::IconRendition::OriginalAsset });
             const auto original = source.icon().pixmap(QSize(side, side), dpr).toImage();
             const auto action = button.icon().pixmap(QSize(side, side), dpr).toImage();
-            ui::ListRow row(nullptr);
-            kobalt::ui::WidgetTheme::setDark(&row, dark);
-            row.setLeadingIcon(glyph);
-            QCOMPARE(row.icon().pixmap(QSize(side, side), dpr).toImage(), action);
+            ui::Button outlined;
+            kobalt::ui::WidgetTheme::setDark(&outlined, dark);
+            ui::iconAction(&outlined, glyph, "Action");
+            QCOMPARE(outlined.icon().pixmap(QSize(side, side), dpr).toImage(), action);
             const auto originalBounds = bounds(original), actionBounds = bounds(action);
             QVERIFY(!originalBounds.isEmpty() && !actionBounds.isEmpty());
             const qreal scale = qreal(qMax(actionBounds.width(), actionBounds.height()))

@@ -405,25 +405,6 @@ void LibraryView::withdrawNotice()
         closeOverlay();
 }
 
-void LibraryView::showChoice(const QString &title, const QString &message, const QString &action,
-                             std::function<void()> chosen)
-{
-    closeOverlay();
-    hideSearchKeyboard();
-    auto *modal = new ui::ChoiceModal(this, { message, title, {} },
-                                      { strings::get("recovery.not_now"), "libraryChoiceCancel" },
-                                      { action, "libraryChoiceConfirm" });
-    connect(modal->secondaryButton(), &QPushButton::clicked, this, &LibraryView::closeOverlay);
-    connect(modal->primaryButton(), &QPushButton::clicked, this,
-            [this, chosen = std::move(chosen)] {
-                // Closing the dialog can release this handler.
-                const auto action = chosen;
-                closeOverlay();
-                action();
-            });
-    showOverlay(modal);
-}
-
 void LibraryView::showOverlay(ui::ModalOverlay *modal)
 {
     overlay = modal;

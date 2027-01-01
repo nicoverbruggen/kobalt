@@ -169,7 +169,6 @@ public:
 
     // The first item without a measurement, or -1. `first` goes first.
     int nextUnmeasured(int first = -1) const;
-    bool measured(int item) const;
     qint64 itemWords(int item) const;
 
     bool allMeasured() const { return measuredCount_ == items_.size(); }

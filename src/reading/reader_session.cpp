@@ -1294,11 +1294,6 @@ void ReaderSession::textRange(const QString &start, const QString &end,
     markupQueries.textRange(start, end, std::move(finished), withContext);
 }
 
-void ReaderSession::wordAt(QPoint point, std::function<void(WordSelection)> finished)
-{
-    markupQueries.wordAt(point, std::move(finished));
-}
-
 void ReaderSession::imageAt(QPoint point, std::function<void(QImage)> finished,
                             const QString &resource)
 {
@@ -1368,12 +1363,6 @@ void ReaderSession::rangeRects(const QString &start, const QString &end,
                                std::function<void(QVector<QRect>)> finished)
 {
     markupQueries.rangeRects(start, end, std::move(finished));
-}
-
-void ReaderSession::rangeRects(QVector<QPair<QString, QString>> ranges,
-                               std::function<void(QVector<QRect>)> finished)
-{
-    markupQueries.rangeRects(std::move(ranges), std::move(finished));
 }
 
 void ReaderSession::rangeRectGroups(QVector<QPair<QString, QString>> ranges,

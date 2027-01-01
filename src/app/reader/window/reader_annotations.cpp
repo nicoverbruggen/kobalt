@@ -1054,7 +1054,7 @@ void Reader::syncAnnotations()
     });
 }
 
-void Reader::editAnnotation(const QString &id, bool navigate)
+void Reader::editAnnotation(const QString &id)
 {
     if (annotation->draft.dirty() && !annotation->draft.range().start.isEmpty()
         && annotation->draft.editingId() != id) {
@@ -1062,16 +1062,15 @@ void Reader::editAnnotation(const QString &id, bool navigate)
                 annotationActionAnchor.isEmpty() ? topControls->geometry() : annotationActionAnchor;
         annotationActionsFor({ { "annotationSwitchSave", ui::ControlIcon::SaveHighlight,
                                  strings::get("annotations.save_then_edit"),
-                                 [this, id, navigate] {
-                                     saveAnnotation([this, id, navigate](const QString &) {
-                                         editAnnotation(id, navigate);
-                                     });
+                                 [this, id] {
+                                     saveAnnotation(
+                                             [this, id](const QString &) { editAnnotation(id); });
                                  } },
                                { "annotationSwitchDiscard", ui::ControlIcon::ClearSelection,
                                  strings::get("annotations.discard_then_edit"),
-                                 [this, id, navigate] {
+                                 [this, id] {
                                      clearAnnotationDraft();
-                                     editAnnotation(id, navigate);
+                                     editAnnotation(id);
                                  } } },
                              anchor);
         annotationOverlays.popover->findChild<QPushButton *>("annotationSwitchSave")
@@ -1089,9 +1088,6 @@ void Reader::editAnnotation(const QString &id, bool navigate)
         annotation->edit(detail);
         annotationShowActionsPending = false;
         annotationOverlays.popover.hideIfBuilt();
-        if (navigate) {
-            session->goTo(detail.start);
-        }
         annotation->syncMarkup();
         annotationFrame.clear();
         syncAnnotations();
@@ -1099,16 +1095,16 @@ void Reader::editAnnotation(const QString &id, bool navigate)
     }
 }
 
-void Reader::showSavedAnnotation(const QString &id, QRect anchor, bool navigate)
+void Reader::showSavedAnnotation(const QString &id, QRect anchor)
 {
     if (!features::enabled(preferences, features::Annotations))
         return;
-    annotation->locateSaved(id, [this, id, anchor, navigate](SavedLocation location) {
+    annotation->locateSaved(id, [this, id, anchor](SavedLocation location) {
         if (location.bounds.isEmpty())
             location.bounds = anchor;
         else
             location.bounds.translate(page->mapTo(this, QPoint(0, page->topHeight())));
-        showSavedAnnotationAt(id, location, navigate);
+        showSavedAnnotationAt(id, location);
     });
 }
 
@@ -1124,7 +1120,7 @@ Reader::AnnotationAction Reader::savedLookupAction(SavedLocation location)
              } };
 }
 
-void Reader::showSavedAnnotationAt(const QString &id, SavedLocation location, bool navigate)
+void Reader::showSavedAnnotationAt(const QString &id, SavedLocation location)
 {
     if (!features::enabled(preferences, features::Annotations))
         return;
@@ -1132,7 +1128,7 @@ void Reader::showSavedAnnotationAt(const QString &id, SavedLocation location, bo
     if (!item)
         return;
     if (!hasHighlightNote(*item)) {
-        showSavedAppearance(id, location, navigate, false);
+        showSavedAppearance(id, location, false);
         return;
     }
     // A highlight with a note shows the note and its actions. Its color and
@@ -1151,14 +1147,12 @@ void Reader::showSavedAnnotationAt(const QString &id, SavedLocation location, bo
                 strings::get((hasColorDisplay() || highlights->syncPolicy.syncColors)
                                      ? "annotations.color"
                                      : "annotations.style"),
-                [this, id, location, navigate] {
-                    showSavedAppearance(id, location, navigate, true);
-                } },
+                [this, id, location] { showSavedAppearance(id, location, true); } },
               { "annotationEdit", ui::ControlIcon::EditHighlight, strings::get("annotations.edit"),
-                [this, id, navigate, anchor] {
+                [this, id, anchor] {
                     annotationOverlays.popover.hideIfBuilt();
                     annotationActionAnchor = anchor;
-                    editAnnotation(id, navigate);
+                    editAnnotation(id);
                 } },
               savedLookupAction(location),
               { "annotationRemove", ui::ControlIcon::RemoveHighlight,
@@ -1170,8 +1164,7 @@ void Reader::showSavedAnnotationAt(const QString &id, SavedLocation location, bo
             anchor, AnnotationMenu::Selection, {}, {}, {}, {}, detail.note);
 }
 
-void Reader::showSavedAppearance(const QString &id, SavedLocation location, bool navigate,
-                                 bool colorStep)
+void Reader::showSavedAppearance(const QString &id, SavedLocation location, bool colorStep)
 {
     const auto anchor = location.bounds;
     if (const auto *item = highlights->find(id))
@@ -1202,19 +1195,18 @@ void Reader::showSavedAppearance(const QString &id, SavedLocation location, bool
     if (colorStep) {
         // Discard leaves the choices unsaved and returns to the note.
         actions.append({ "annotationDiscard", ui::ControlIcon::Undo,
-                         strings::get("annotations.discard"), [this, id, location, navigate] {
-                             showSavedAnnotationAt(id, location, navigate);
-                         } });
+                         strings::get("annotations.discard"),
+                         [this, id, location] { showSavedAnnotationAt(id, location); } });
     } else {
         actions.append({ "annotationAddNote", ui::ControlIcon::Note,
                          strings::get("annotations.add_note"),
                          [this, id] { openNoteEditor(id); } });
         actions.append({ "annotationEdit", ui::ControlIcon::EditHighlight,
-                         strings::get("annotations.edit"), [this, id, navigate, anchor] {
+                         strings::get("annotations.edit"), [this, id, anchor] {
                              annotationOverlays.popover.hideIfBuilt();
                              annotationActionAnchor = anchor;
                              const auto appearance = annotation->appearance();
-                             editAnnotation(id, navigate);
+                             editAnnotation(id);
                              annotation->useForEdit(appearance);
                          } });
         actions.append(savedLookupAction(location));

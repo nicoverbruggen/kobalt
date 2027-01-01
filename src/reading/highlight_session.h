@@ -56,8 +56,6 @@ public:
     int page(int index) const;
     int endPage(int index) const;
 
-    int sourceOrder(int index) const { return resolved() ? order_.value(index * 2, -1) : -1; }
-
     // Empty id creates a distinct passage. Existing IDs replace that passage.
     // Ranges may touch, but cannot overlap another saved passage.
     // Completion returns the accepted passage ID, or an empty ID on failure

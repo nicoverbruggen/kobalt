@@ -60,8 +60,9 @@ void DesktopTests::annotationGripMenus()
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     openPrologueBody(fixture);
     auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
-    const auto first = fixture.wordPoint(), second = fixture.wordPoint(1),
-               fourth = fixture.wordPoint(3);
+    const auto points = fixture.wordPoints(4);
+    QCOMPARE(points.size(), 4);
+    const auto first = points[0], second = points[1], fourth = points[3];
     QVERIFY(first.x() >= 0 && second.x() >= 0 && fourth.x() >= 0);
     const auto position = fixture.state().value("position");
     if (toolbarEntry) {

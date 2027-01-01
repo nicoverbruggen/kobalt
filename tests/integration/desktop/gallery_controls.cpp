@@ -342,7 +342,9 @@ void ScreenshotTests::fineTypography()
     QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(fixture.readingReady());
 
-    const QPoint first = fixture.wordPoint(0), last = fixture.wordPoint(12);
+    const auto points = fixture.wordPoints(13);
+    QCOMPARE(points.size(), 13);
+    const auto first = points[0], last = points[12];
     QVERIFY(first.x() >= 0 && last.x() >= 0);
     QVERIFY(fixture.drag(fixture.widget("readingPage"), first, last, true));
     QTRY_VERIFY(fixture.visible("annotationSave"));

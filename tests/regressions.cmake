@@ -257,7 +257,11 @@ function(kobalt_regressions group)
         if(check STREQUAL "annotation_database")
             set(test_timeout 120)
         endif()
-        if(check STREQUAL "mixed_writing")
+        if(check STREQUAL "chapter_slices")
+            # The turn matrix and layout checks each need their own process budget.
+            kobalt_add_regression(${group}.${name} "${executable}" layout ${test_timeout} "${group};${lane}")
+            kobalt_add_regression(${group}.${name}.turns "${executable}" turns ${test_timeout} "${group};${lane}")
+        elseif(check STREQUAL "mixed_writing")
             # Each page is an independent book. Give it its own process budget
             # and let CTest distribute the expensive tap grids across workers.
             foreach(folder book cases web-platform-tests)

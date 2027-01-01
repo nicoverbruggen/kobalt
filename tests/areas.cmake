@@ -52,7 +52,7 @@ foreach(test IN LISTS registered_tests)
     get_test_property(${test} LABELS labels)
     # Keep host paths, the native loader and cases sensitive to Linux scheduling.
     if(test MATCHES "^(platform|model)[.]"
-        OR area_name MATCHES "^(component[.]ui|engine[.](large-book-storage|chapter-slices)|session[.]reading-book)$"
+        OR area_name MATCHES "^(component[.]ui|engine[.](large-book-storage|chapter-slices([.]turns)?)|session[.]reading-book)$"
         OR area_name MATCHES "^(desktop[.](libraryAbout|diagnostics|settingsQuickTextPreset)|lifecycle[.](kosyncAccountGating|usbStorageLifetime))$")
         set_property(TEST ${test} APPEND PROPERTY LABELS linux-extra)
     endif()

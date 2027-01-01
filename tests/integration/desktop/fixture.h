@@ -1073,15 +1073,17 @@ struct Fixture
         });
     }
 
-    QPoint wordPoint(int ordinal = 0)
+    // Resolve words on the same page in one temporary engine document.
+    QVector<QPoint> wordPoints(int count)
     {
         auto *page = static_cast<ReadingPage *>(widget("readingPage"));
         if (!page)
-            return { -1, -1 };
+            return {};
         const int top = page->topHeight();
         const auto size = page->image.size();
         return coordinateQuery(
-                book, QPoint(-1, -1), [ordinal, top, size](EngineDocument &coordinates) mutable {
+                book, QVector<QPoint>{}, [count, top, size](EngineDocument &coordinates) {
+                    QVector<QPoint> points;
                     QSet<QString> seen;
                     QVector<QRect> sampledWords;
                     for (int y = size.height() / 3; y < size.height() * 2 / 3; y += 12)
@@ -1094,13 +1096,19 @@ struct Fixture
                             const auto word = coordinates.wordAt(sample);
                             if (!word.rectangles.isEmpty() && !seen.contains(word.start)) {
                                 seen.insert(word.start);
-                                if (ordinal-- == 0)
-                                    return word.rectangles.first().center() + QPoint(0, top);
+                                points.append(word.rectangles.first().center() + QPoint(0, top));
+                                if (points.size() == count)
+                                    return points;
                                 sampledWords += word.rectangles;
                             }
                         }
-                    return QPoint(-1, -1);
+                    return points;
                 });
+    }
+
+    QPoint wordPoint(int ordinal = 0)
+    {
+        return wordPoints(ordinal + 1).value(ordinal, QPoint(-1, -1));
     }
 
     QVector<QRect> wordRects(const QStringList &words)

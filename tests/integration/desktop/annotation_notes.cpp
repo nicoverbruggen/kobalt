@@ -536,7 +536,9 @@ void DesktopTests::quickAnnotations()
     QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
 
     // Hold and drag selects several words, and release opens the menu.
-    const QPoint first = fixture.wordPoint(0), fourth = fixture.wordPoint(3);
+    const auto points = fixture.wordPoints(4);
+    QCOMPARE(points.size(), 4);
+    const auto first = points[0], fourth = points[3];
     QVERIFY(first.x() >= 0 && fourth.x() >= 0);
     QVERIFY(fixture.drag(page, first, fourth, true));
     QTRY_VERIFY(fixture.visible("annotationSave"));
@@ -703,8 +705,9 @@ void DesktopTests::annotationImmediatelySaveHighlight()
     auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     auto *annotate = qobject_cast<QAbstractButton *>(fixture.widget("readingMenuAnnotate"));
     QVERIFY(annotate);
-    const auto first = fixture.wordPoint(0), later = fixture.wordPoint(7),
-               last = fixture.wordPoint(10);
+    const auto points = fixture.wordPoints(11);
+    QCOMPARE(points.size(), 11);
+    const auto first = points[0], later = points[7], last = points[10];
     QVERIFY(first.x() >= 0 && later.x() >= 0 && last.x() >= 0);
     const auto highlights = [&] { return fixture.stored("highlights.json", "highlights"); };
 
@@ -836,8 +839,9 @@ void DesktopTests::annotationSelection()
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     openPrologueBody(fixture);
-    const QPoint first = fixture.wordPoint(0), second = fixture.wordPoint(1),
-                 fourth = fixture.wordPoint(3), later = fixture.wordPoint(7);
+    const auto points = fixture.wordPoints(8);
+    QCOMPARE(points.size(), 8);
+    const auto first = points[0], second = points[1], fourth = points[3], later = points[7];
     QVERIFY(first.x() >= 0 && second.x() >= 0 && fourth.x() >= 0 && later.x() >= 0);
     auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     const auto position = fixture.state().value("position");

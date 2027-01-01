@@ -100,16 +100,6 @@ QByteArray prose(int seed, int sentences)
     return text;
 }
 
-QStringList wholeBookPages(EngineDocument &whole)
-{
-    QStringList pages;
-    for (int page = 0; page < whole.pages(); ++page) {
-        require(whole.go(page), "Cannot go to a page of the whole book");
-        pages.append(pageRecord(whole));
-    }
-    return pages;
-}
-
 // One layout reaches a place far in a long spine item. The pages there, and
 // the pages before and after it, are those of the whole book, with and
 // without the work that idle time does ahead. The page counts of the parts
@@ -120,9 +110,14 @@ void farPlaces(const char *what, const QByteArray &css, const QByteArray &body, 
     const QSize viewport(420, 560);
     EngineDocument whole(test::readerFonts());
     open(whole, files, viewport);
-    auto pages = wholeBookPages(whole);
+    // The turns revisit the same pages. After each settings change we need
+    // only the current page and the next one from the new layout.
+    QVector<QString> pages(whole.pages());
     const auto check = [&](EngineDocument &model, int page, const char *step) {
-        const bool same = page >= 0 && page < pages.size() && pageRecord(model) == pages[page];
+        require(whole.go(page), "Cannot go to a page of the whole book");
+        if (pages[page].isEmpty())
+            pages[page] = pageRecord(whole);
+        const bool same = pageRecord(model) == pages[page];
         if (!same)
             std::printf("%s, %s: page %d of %d differs\n", what, step, page + 1, int(pages.size()));
         require(same, "A far place in a slice shows another page than the whole book");
@@ -202,9 +197,9 @@ void farPlaces(const char *what, const QByteArray &css, const QByteArray &body, 
                         && model.applyAppearance(appearance::Patch(change)),
                 "Cannot change the settings far in a spine item");
         const int page = whole.page();
-        pages = wholeBookPages(whole);
+        pages = QVector<QString>(whole.pages());
         check(model, page, "settings");
-        require(whole.go(page) && model.turnInWindow(1), "Cannot read on after the change");
+        require(model.turnInWindow(1), "Cannot read on after the change");
         check(model, page + 1, "forward after settings");
         require(model.turnInWindow(-1), "Cannot turn back after the change");
         check(model, page, "backward after settings");
@@ -277,6 +272,7 @@ void sameTurns(const char *what, const QByteArray &css, const QByteArray &body, 
     }
 }
 
+// Compare turns and jumps across slice boundaries with the whole book.
 void sameTurns()
 {
     const auto paragraphs = [](int seed, int count) {
@@ -772,12 +768,22 @@ void shapingOfFirstLayout()
 }
 } // namespace
 
+// Check layout, search and navigation across slices of long chapters.
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
 #if __has_include(<koblaze.h>)
+    const auto group = app.arguments().value(1);
+    require(argc == 1 || (argc == 2 && (group == "layout" || group == "turns")),
+            "Expected layout, turns or no argument");
+    if (argc == 1 || group == "turns") {
+        startOnEmptyPage();
+        sameTurns();
+        if (group == "turns")
+            return 0;
+    }
+
     farPlaces();
-    startOnEmptyPage();
     steadyNumbers();
     jumpAfterTurnBack();
     shapingOfFirstLayout();
@@ -785,7 +791,6 @@ int main(int argc, char **argv)
     searchBetweenDetails();
     countPreviousChapter();
     findRevealedPages();
-    sameTurns();
     {
         // Both of the first two layout limits fall inside the same long
         // paragraph. Turning without time to prepare must still advance.

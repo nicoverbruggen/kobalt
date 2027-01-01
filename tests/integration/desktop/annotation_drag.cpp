@@ -350,8 +350,9 @@ void DesktopTests::annotationOverlap()
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     openPrologueBody(fixture);
     auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
-    const QPoint first = fixture.wordPoint(0), second = fixture.wordPoint(1),
-                 fourth = fixture.wordPoint(3), beyond = fixture.wordPoint(12);
+    const auto points = fixture.wordPoints(13);
+    QCOMPARE(points.size(), 13);
+    const auto first = points[0], second = points[1], fourth = points[3], beyond = points[12];
     QVERIFY(first.x() >= 0 && second.x() >= 0 && fourth.x() >= 0 && beyond.x() >= 0);
     QVERIFY(fixture.press("readingPage"));
     QVERIFY(fixture.press("readingMenuAnnotate"));

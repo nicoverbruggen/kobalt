@@ -295,6 +295,8 @@ These scopes permit waits only at their lifecycle boundaries. They do not permit
 
 Build `kobalt-chapter-parity-tests` and `kobalt-fast-surfaces-tests` separately with `cmake --build build/desktop-mac --target <target>` from the repository root. Run each executable with `QT_QPA_PLATFORM=minimal:enable_fonts:freetype`. The parity program compares Accurate and Fast using the built-in Type Tester and link fixtures. It checks links, search and cancellation, saved lists, slice lookups, later-slice selection, reflow, reopening and book end. Percentage scrubbing is explicitly skipped in Fast. Focused desktop checks exercise its read-only Navigate indicator, chapter jumps and adjacent page previews. The fast-surfaces program checks estimated page labels and jump landings.
 
+Pass a complete group name such as `"heading margins"` or part of a scripted scenario name such as `"border above"` to `kobalt-chapter-parity-tests`. The Blaze check fails if the filter matches neither. Omit the argument to run all groups and scenarios.
+
 After building `kobalt-desktop-tests`, run `ctest --test-dir build/desktop-mac --output-on-failure -R '^desktop\.(fastSavedLists|fastBookEnd|fastProgressSurfaces|headerFooterChapterMode|settingsRendering)$'`. These checks exercise the reader controls and opt into Fast themselves. `settingsRendering` changes the mode in both directions without a new book-open event and checks position retention. These focused Mac checks do not establish Kobo compatibility, device latency or coverage of other books.
 
 ## Source checks

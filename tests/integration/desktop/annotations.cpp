@@ -135,9 +135,10 @@ void DesktopTests::annotations()
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
     openPrologueBody(fixture);
-    const QPoint word = fixture.wordPoint();
+    const auto points = fixture.wordPoints(2);
+    QCOMPARE(points.size(), 2);
+    const auto word = points[0], end = points[1];
     QVERIFY(word.x() >= 0);
-    const QPoint end = fixture.wordPoint(1);
     QVERIFY(end.x() >= 0 && end != word);
     auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     const auto position = fixture.state().value("position");

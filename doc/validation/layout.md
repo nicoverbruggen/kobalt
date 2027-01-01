@@ -67,6 +67,8 @@ The slice checks compare interrupted and uninterrupted readers at the start of l
 
 `engine.page-estimate` compares saved highlight end pages with whole-book pagination after the chapter leaves the window. A selection ending at the start of the next page belongs to the preceding page.
 
+Use `ctest --preset mac -R '^engine\.chapter-slices'` to run both chapter slice checks. CTest runs the turn matrix (`engine.chapter-slices.turns`) separately from the other layout checks (`engine.chapter-slices`) so each has its own timeout. Running `kobalt-chapter-slices-tests` without arguments runs both.
+
 `engine.chapter-slices` checks that the text beside a floating sidebar stays outside the sidebar when Blaze formats the page for display. Rendering policy 8 refreshes saved layouts with the corrected float geometry.
 
 Chapter slices also compare every page start and image against the whole book when publisher CSS floats a paragraph or hides it. A new slice layout key drops the old observed page numbers while retaining reading positions and the learned estimate weights. A floating drop cap at the top of a page must keep the same spacing and following lines across the slice boundary.

@@ -25,7 +25,9 @@ void DesktopTests::wordSelection()
     openPrologueBody(fixture);
     auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
     auto *toggle = qobject_cast<QAbstractButton *>(fixture.widget("readingMenuAnnotate"));
-    const auto first = fixture.wordPoint(0), later = fixture.wordPoint(3);
+    const auto points = fixture.wordPoints(4);
+    QCOMPARE(points.size(), 4);
+    const auto first = points[0], later = points[3];
     QVERIFY(first.x() >= 0 && later.x() >= 0);
     const auto position = fixture.state().value("position");
     // Release before the word lookup can finish. A page button must cancel

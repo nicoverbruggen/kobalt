@@ -46,7 +46,9 @@ void ScreenshotTests::quickAnnotation()
         QVERIFY(fixture.press("readingPage"));
     QTRY_VERIFY(!fixture.visible("readingMenuControlsTop"));
     auto *page = fixture.widget("readingPage");
-    const QPoint first = fixture.wordPoint(0), fourth = fixture.wordPoint(3);
+    const auto points = fixture.wordPoints(4);
+    QCOMPARE(points.size(), 4);
+    const auto first = points[0], fourth = points[3];
     QVERIFY(first.x() >= 0 && fourth.x() >= 0);
     QVERIFY(fixture.drag(page, first, fourth, true));
     QTRY_VERIFY(fixture.visible("selectionLookup"));

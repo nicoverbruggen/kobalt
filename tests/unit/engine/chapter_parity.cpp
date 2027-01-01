@@ -2414,24 +2414,32 @@ void reversePreparedGroups()
 }
 } // namespace
 
-// An argument runs only the scenarios whose name contains it.
+// Match a complete group name or part of a scripted scenario name.
 // KOBALT_PARITY_BOOK replaces the fixture in the scenarios that use it.
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
 #if __has_include(<koblaze.h>)
     const QString only = argc > 1 ? QString::fromLocal8Bit(argv[1]) : QString();
-    if (only.isEmpty() || only == QLatin1String("main text pages after margins"))
+    bool matched = false;
+    const auto selectGroup = [&](const char *name) {
+        if (!only.isEmpty() && only != QLatin1String(name))
+            return false;
+        std::printf("Chapter parity group: %s\n", name);
+        matched = true;
+        return true;
+    };
+    if (selectGroup("main text pages after margins"))
         mainTextPagesAfterMarginChange();
-    if (only.isEmpty() || only == QLatin1String("crossing indexes"))
+    if (selectGroup("crossing indexes"))
         crossingKeepsChapterIndexes();
-    if (only.isEmpty() || only == QLatin1String("pixel change keeps whole book"))
+    if (selectGroup("pixel change keeps whole book"))
         pixelChangeKeepsPreparedBook();
-    if (only.isEmpty() || only == QLatin1String("heading margins"))
+    if (selectGroup("heading margins"))
         headingMarginsAtSliceStarts();
-    if (only.isEmpty() || only == QLatin1String("reverse groups"))
+    if (selectGroup("reverse groups"))
         reversePreparedGroups();
-    if (only.isEmpty() || only == QLatin1String("non-linear")) {
+    if (selectGroup("non-linear")) {
         nonLinearColumnPairs();
         groupedNonLinearTurns();
         nonLinearTurns(true, 2);
@@ -2439,29 +2447,31 @@ int main(int argc, char **argv)
         nonLinearTurns(false, 2);
         nonLinearGroupedFootnotes();
     }
-    if (only.isEmpty() || only == QLatin1String("vertical ornaments"))
+    if (selectGroup("vertical ornaments"))
         verticalOrnamentTurns();
-    if (only.isEmpty() || only == QLatin1String("column pairs")) {
+    if (selectGroup("column pairs")) {
         twoColumnSwapPairs(false);
         twoColumnSwapPairs(true);
     }
-    if (only.isEmpty() || only == QLatin1String("column preview"))
+    if (selectGroup("column preview"))
         twoColumnBackPreview(loadBook("trevelyan"), 6);
-    if (only.isEmpty() || only == QLatin1String("column labels"))
+    if (selectGroup("column labels"))
         twoColumnLabels();
-    if (only.isEmpty() || only == QLatin1String("unopened search"))
+    if (selectGroup("unopened search"))
         searchUnopenedChapter();
     const auto other = qEnvironmentVariable("KOBALT_PARITY_BOOK");
     int differences = 0;
     for (const auto &scenario : scenarios()) {
         if (!only.isEmpty() && !scenario.name.contains(only))
             continue;
+        matched = true;
         auto book = loadBook(scenario.book == QLatin1String("trevelyan") && !other.isEmpty()
                                      ? other
                                      : scenario.book);
         book.name = scenario.name + " (" + book.name + ")";
         differences += compare(book, scenario.actions);
     }
+    require(matched, qPrintable("No chapter parity checks matched: " + only));
     std::printf("\n%d actions differ\n", differences);
     require(differences == 0, "Chapter mode shows other pages than the whole book");
     std::printf("PASS: chapter mode matches the whole book\n");

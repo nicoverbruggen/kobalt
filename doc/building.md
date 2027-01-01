@@ -98,6 +98,28 @@ The app is `build/desktop-mac/Kobalt.app`. Open it manually for an interactive s
 
 A build from a linked Git worktree is a variant named after the worktree's folder. For example, the worktree `worktrees/library` builds Kobalt (library). A variant has its own bundle identifier and its own profile under `~/Library/Application Support/Kobalt/Kobalt-<variant>/`, so it runs beside the regular app and other variants without sharing settings, reading positions or the library. A variant does not register as an EPUB viewer, so Finder's Open With lists only the regular app. Open books in a variant from its library, with Command-O or by dropping a file onto the window. The configure step prints the app name and bundle identifier. Pass `-DKOBALT_MAC_VARIANT=name` to choose another name, or `-DKOBALT_MAC_VARIANT=` to build the regular app from a worktree. The main checkout builds the regular app.
 
+### Linked worktree setup
+
+From the linked worktree root, with Qt on `CMAKE_PREFIX_PATH`, run the following in the shell you use for Kobo builds. Git lists the main checkout first. This reuses its [native SDK](#native-sdk) unless you already set `KOBUILD_HOME` to a custom installation.
+
+```sh
+main_checkout=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+export KOBUILD_HOME="${KOBUILD_HOME:-$main_checkout/build/reader-sdk}"
+cmake --preset mac
+```
+
+Repeat the export and its `main_checkout` assignment in each new shell. The [Kobo syntax check](#kobo-syntax-check) needs the regular `mac` configuration in this worktree even if you already configured `mac-sanitize`.
+
+For focused sanitizer runs, build the desktop test host alongside any regression executable it launches. For example, `engine.document-cache` uses both targets below.
+
+```sh
+cmake --preset mac-sanitize
+cmake --build --preset mac-sanitize --target kobalt-desktop-tests kobalt-document-cache-tests
+ctest --test-dir build/desktop-mac-sanitize -R '^engine\.document-cache$' --output-on-failure
+```
+
+After changes to fonts, assets or cache policy, repeat the build and test commands in the same build directory so the host and its runtime assets stay in sync.
+
 ### Kobo compatibility checks
 
 Run `cmake --build --preset mac-kobo-checks` from the repository root to check both Kobo SDKs. This optional target builds the Kobo adapter tests with both SDKs and runs them against the firmware Qt libraries. Native tests use `build/kobuild/tests/qt5/` and `build/kobuild/tests/qt6/`. The container path also links the mod library. For test coverage, see [Pewter](validation/kobo.md#pewter-the-fake-nickel). It skips installation ZIP creation and package checks. Ordinary Mac app and test builds do not run it. Workers can use it when their change needs Kobo checks. Require the quick Qt 5 syntax check, the quick native tests and targeted feature tests for local integration. Use the SDK compile, link and adapter tests for nightly, release or final validation of integrated changes on `develop` or `main`. Follow [Release evaluation](release-evaluation.md) for performance comparisons.

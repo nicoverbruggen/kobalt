@@ -86,6 +86,16 @@ public:
 
     bool prime() { return fill(); }
 
+    // Validate the entire source, including the ZIP CRC, without constructing
+    // XML tokens or decoding embedded images on a cache hit.
+    bool finishFingerprint()
+    {
+        while (!done)
+            if (!fill(false))
+                return false;
+        return complete();
+    }
+
     bool windows() const { return legacy; }
 
     QByteArray small;
@@ -107,7 +117,7 @@ private:
     QByteArray pending, tail;
     int offset = 0;
 
-    bool fill()
+    bool fill(bool tokenize = true)
     {
         QByteArray bytes;
         const bool first = count == 0;
@@ -157,7 +167,8 @@ private:
         }
         pending.clear();
         offset = 0;
-        splitTokens(bytes);
+        if (tokenize)
+            splitTokens(bytes);
         return true;
     }
 
@@ -355,7 +366,7 @@ bool inspect(Input &input, BookPreview &metadata, QSize maxCover, FictionChapter
 BookPreview read(QIODevice &file, const QString &name, QSize maxCover, const BookRequest &request,
                  BookInspection *inspection, QByteArray *small,
                  std::unique_ptr<native::PublicationEndpoint> *endpoint,
-                 const std::atomic_bool *cancelled = nullptr)
+                 const std::atomic_bool *cancelled = nullptr, bool lookup = true)
 {
     BookPreview metadata;
     Input input(file, name, request, cancelled);
@@ -385,6 +396,27 @@ BookPreview read(QIODevice &file, const QString &name, QSize maxCover, const Boo
     if (!simple) {
         input.retain = 0;
         input.small.clear();
+        if (lookup && endpoint && inspection && request.chapterCache && !file.isSequential()
+            && QFileInfo::exists(request.cacheDirectory + "/cr3cache.inx")) {
+            if (!input.finishFingerprint())
+                return {};
+            metadata.fingerprint = input.fingerprint();
+            *endpoint = FictionChapters::restore(request, metadata.fingerprint, inspection);
+            if (request.lease && request.lease->revoked()) {
+                endpoint->reset();
+                return {};
+            }
+            if (!*endpoint) {
+                if (!file.seek(0))
+                    return {};
+                return read(file, name, maxCover, request, inspection, small, endpoint, cancelled,
+                            false);
+            }
+            if (saved.isEmpty() && request.savedPosition)
+                request.savedPosition(metadata.fingerprint);
+            metadata.result = BookPreview::Result::Ok;
+            return metadata;
+        }
     }
     std::unique_ptr<FictionChapters> chapters;
     if (!simple && endpoint)

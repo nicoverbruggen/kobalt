@@ -353,8 +353,7 @@ void openCold(OpeningJob &job, OpeningState &state)
     if (job.inspected && !job.inspected->providerCacheKey.isEmpty()) {
         const auto suffix = ":provider:" + job.inspected->providerCacheKey;
         policy += suffix; // Also keys saved page counts.
-        cacheDigest = QCryptographicHash::hash(state.digest + suffix, QCryptographicHash::Sha256)
-                              .toHex(); // Also keys main text boundaries.
+        cacheDigest = providerCacheDigest(state.digest, job.inspected->providerCacheKey);
     }
     engine->setDocumentCache(cached ? job.documentCachePath : QString(), cacheDigest, policy,
                              state.file.size());

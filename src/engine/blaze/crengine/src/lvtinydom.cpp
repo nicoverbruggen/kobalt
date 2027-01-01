@@ -20534,6 +20534,32 @@ public:
         return moveFileToTop(targetName, size, true);
     }
 
+    // Blaze: a converted source and its rendered DOM have independent
+    // lifetimes, but share the book prefix for explicit removal.
+    lString32 chapters( lString32 filename, lString32 temporary, lUInt32 size )
+    {
+        lString32 name = makeFileName(filename, 0, 0);
+        name = name.substr(0, name.length() - lString32(".00000000.0.cr3").length()) + ".fb2.cr3";
+        const lString32 path = _cacheDir + name;
+        int index = findFileIndex(name);
+        if (temporary.empty()) {
+            if (index < 0)
+                return lString32();
+            size = _files[index]->size;
+        } else {
+            if (!size || size > _maxSize || !LVRenameFile(temporary, path))
+                return lString32();
+            if (index >= 0)
+                _files.erase(index, 1);
+            if (!reserve(size)) {
+                LVDeleteFile(path);
+                writeIndex();
+                return lString32();
+            }
+        }
+        return moveFileToTop(name, size) ? path : lString32();
+    }
+
     bool removeObsolete( lString32 filename, lString32 cachePath )
     {
         lString32 suffix(".00000000.0.cr3");
@@ -20545,7 +20571,8 @@ public:
         bool result = true;
         for ( int i=0; i<_files.length(); ) {
             lString32 path = _cacheDir + _files[i]->filename;
-            if ( _files[i]->filename.startsWith(prefix) && path != cachePath ) {
+            if ( _files[i]->filename.startsWith(prefix) && path != cachePath
+                    && !path.endsWith(".fb2.cr3") ) {
                 if ( !LVFileExists(path) || LVDeleteFile(path) ) {
                     _files.erase(i, 1);
                     continue;
@@ -20618,6 +20645,13 @@ bool ldomDocCache::close()
     delete _cacheInstance;
     _cacheInstance = NULL;
     return true;
+}
+
+lString32 ldomDocCache::koblazeChapters( lString32 filename, lString32 temporary, lUInt32 size )
+{
+    if (!_cacheInstance || koblaze_doc_cache_suspended)
+        return lString32();
+    return _cacheInstance->chapters(filename, temporary, size);
 }
 
 bool ldomDocCache::koblazeIndexed( lString32 filename, lUInt32 crc, lUInt32 docFlags )

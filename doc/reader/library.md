@@ -106,7 +106,7 @@ Open `.fb2`, `.fb2.zip` and UTF-8 `.txt` books from Kobalt Library. Extensions a
 
 FictionBook supports UTF-8 and XML that declares Windows-1251. The Library uses the embedded title, authors, series and cover when available. Section titles appear in Contents. The Library uses the filename for plain text and for books without a title.
 
-Kobalt can open large FictionBooks a chapter at a time. It reads through the book when you open it and needs free storage for a temporary copy of the chapters and images. Closing the book releases that space. A very large image, table or deeply nested section can still exceed the reader’s limits.
+Kobalt can open large FictionBooks a chapter at a time. It checks the source each time you open it. Kobalt keeps converted chapters and images in the same disk cache as parsed EPUBs when space permits. If the cache is cleared or the book changes, Kobalt converts it again. Conversion needs free storage even when the result is too large to keep. A very large image, table or deeply nested section can still exceed the reader’s limits.
 
 Plain text uses whole-book layout and must fit in available memory. Kobalt saves reading positions and annotations for both formats in its own profile.
 

@@ -3740,6 +3740,8 @@ public:
     static bool close();
     /// Blaze: check the loaded index without touching the file or changing its access order.
     static bool koblazeIndexed( lString32 filename, lUInt32 crc, lUInt32 docFlags );
+    /// Blaze: look up or publish a complete converted source in the same LRU.
+    static lString32 koblazeChapters( lString32 filename, lString32 temporary, lUInt32 size );
     // Blaze: renameExisting() and removeObsolete() are not in upstream. They keep one
     // cache file per document.
     /// rename an already saved cache file when its checksum changes

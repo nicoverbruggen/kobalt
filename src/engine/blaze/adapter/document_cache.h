@@ -1,4 +1,5 @@
 #pragma once
+#include "publication/document_cache_limits.h"
 #include <QByteArray>
 #include <QCryptographicHash>
 #include <QFile>
@@ -15,15 +16,19 @@ namespace kobalt {
 class DocumentCacheScope
 {
 public:
-    static constexpr lvsize_t maxBytes = 128 * 1024 * 1024;
+    static constexpr lvsize_t maxBytes = documentCacheBytes;
     // Below this much free space on the storage, books open and close
     // without the cache.
     static constexpr unsigned long long minimumFreeBytes = 256ULL * 1024 * 1024;
 
-    explicit DocumentCacheScope(const QString &directory)
+    explicit DocumentCacheScope(const QString &directory, bool publishingChapters = false)
     {
-        if (directory.isEmpty())
+        if (directory.isEmpty() || QFileInfo(directory).isSymLink())
             return;
+        // The serialized engine worker is the only conversion writer. Reclaim
+        // an interrupted conversion even if it left too little space to cache.
+        if (!publishingChapters)
+            QFile::remove(directory + chapterStagingSuffix);
         struct statvfs storage{};
         const auto parent = QFile::encodeName(QFileInfo(directory).absolutePath());
         if (statvfs(parent.constData(), &storage) != 0 || (storage.f_flag & ST_RDONLY)

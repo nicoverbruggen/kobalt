@@ -7,6 +7,8 @@ class FictionChapters
 {
 public:
     explicit FictionChapters(const BookRequest &request);
+    static std::unique_ptr<native::PublicationEndpoint>
+    restore(const BookRequest &request, const QByteArray &fingerprint, BookInspection *inspection);
     ~FictionChapters();
     bool body(const QXmlStreamReader &xml, const QStringList &path);
     bool image(const QString &id, const QString &type, const QByteArray &data, bool last);

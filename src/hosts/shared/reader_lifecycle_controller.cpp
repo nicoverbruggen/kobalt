@@ -317,7 +317,10 @@ void ReaderLifecycleController::begin(BookOpen book)
     lease = std::make_shared<SourceLease>();
     std::shared_ptr<storage::JsonRead> prior;
     if (provider->id == "fb2") {
-        request.cacheDirectory = paths.documentCache();
+        request.cacheDirectory =
+                documentCacheDirectory.isEmpty() ? paths.documentCache() : documentCacheDirectory;
+        const auto brand = services().hardware.brand;
+        request.migrateKoboCache = brand == ReaderBrand::Kobo || brand == ReaderBrand::Tolino;
         prior = std::make_shared<storage::JsonRead>();
         request.savedPosition = [prior, paths = paths, path, id](const QByteArray &fingerprint) {
             *prior = fingerprint.isEmpty() ? storage::readBookState(paths, id)
@@ -414,7 +417,9 @@ void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input
     request.inspected = std::move(input.source);
     request.waitForFirstPaint = true;
     request.dictionariesPath = userDictionaryDirectory;
-    request.documentCachePath = documentCacheDirectory;
+    request.documentCachePath = request.inspected->chapterCacheDirectory.isEmpty()
+            ? documentCacheDirectory
+            : request.inspected->chapterCacheDirectory;
     request.positions = hostPositions;
     const auto observed = std::exchange(hostProgress, ReadingProgress{});
     const auto previous = hostPositions

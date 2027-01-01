@@ -505,9 +505,12 @@ void DesktopTests::readerFindsMovedBook()
     const auto chapter = read(novel.fileName(), 3);
     setMemorySampleProvider({});
     QVERIFY(chapter.contains("/DocFragment"));
+    const auto converted = QDir(paths.documentCache()).entryList({ "*.fb2.cr3" }, QDir::Files);
+    QCOMPARE(converted.size(), 1);
     QVERIFY(QDir(directory.path()).mkdir("moved"));
     QVERIFY(novel.rename(directory.filePath("moved/novel.fb2")));
     QCOMPARE(read(novel.fileName(), 0), chapter);
+    QCOMPARE(QDir(paths.documentCache()).entryList({ "*.fb2.cr3" }, QDir::Files), converted);
 }
 
 void DesktopTests::readerReopensParsedBook()

@@ -6,6 +6,7 @@
 #include "engine/blaze/adapter/engine_document.h"
 #include "engine/blaze/adapter/column_view.h"
 #include "engine/blaze/adapter/document_cache.h"
+#include "engine/chapter_cache.h"
 #include "publication/book_provider.h"
 #include "publication/whole_book_memory.h"
 #include "publication/local_resources.h"
@@ -290,6 +291,25 @@ void standaloneBooks()
                 if (pass == 1 && name == "reading.fb2")
                     legacy = std::make_unique<DocumentCacheProbe>(document, 6);
                 require(document.page() > 0, "Lost standalone position");
+                if (covered) {
+                    // A quick close saved the parsed book before the idle word count.
+                    const auto counts = document.wordCounts();
+                    EngineDocument fresh(test::readerFonts());
+                    require(fresh.openResources(factory(publication.sizes(), {}, {}),
+                                                publication.sizes(), QSize(600, 800), {}, &error),
+                            qPrintable(error));
+                    const auto expected = fresh.wordCounts();
+                    require(!counts.cached && counts.total == expected.total
+                                    && expected.chapters.size() == 2
+                                    && expected.chapters.last().words > 0
+                                    && counts.chapters.size() == expected.chapters.size(),
+                            "Count both FB2 sections after reopening");
+                    for (int i = 0; i < counts.chapters.size(); ++i)
+                        require(counts.chapters[i].words == expected.chapters[i].words
+                                        && counts.chapters[i].firstWord
+                                                == expected.chapters[i].firstWord,
+                                "FB2 chapter counts and offsets after reopening");
+                }
             } else {
                 position = document.pageStart(document.pages() / 2);
                 require(document.goTo(position) && document.page() > 0,
@@ -341,7 +361,16 @@ void fictionWindows()
     for (bool zipped : { false, true }) {
         const QString name = zipped ? "novel.fb2.zip" : "novel.fb2";
         BookRequest request{ directory.filePath(name) };
-        request.cacheDirectory = directory.path();
+        request.cacheDirectory = directory.filePath("cache");
+        int conversions = 0;
+        QString cached;
+        request.chapterCache = [&](const QString &dir, const QByteArray &digest,
+                                   const QString &temporary, qint64 size) {
+            if (!temporary.isEmpty())
+                ++conversions;
+            cached = chapterCacheFile(dir, digest, temporary, size);
+            return cached;
+        };
         auto provider = BookProviders::builtIn().resolve(request);
         auto bytes = zipped ? test::zipFixture::zip({ { "novel.fb2", xml } }, {}, true) : xml;
         QFile file(request.path);
@@ -364,6 +393,8 @@ void fictionWindows()
             auto opened = provider->open(request, &inspection, &error);
             require(opened && inspection.publication.fingerprint() == shelf.fingerprint,
                     "Streamed document identity");
+            require(conversions == 1 && QFileInfo::exists(cached),
+                    "Reuse the persisted FictionBook without another conversion");
             const auto sizes = inspection.publication.sizes();
             auto lease = std::make_shared<SourceLease>();
             auto resources = opened->resources(lease)(sizes, {}, {});
@@ -450,6 +481,61 @@ void fictionWindows()
                                         .isEmpty(),
                     "Show an older bookmark and highlight on the resumed page");
             middle = book.image(book.page());
+        }
+        QFile broken(cached);
+        require(broken.open(QIODevice::ReadWrite) && broken.write("!", 1) == 1,
+                "Damage a converted chapter");
+        broken.close();
+        BookInspection repaired;
+        require(provider->open(request, &repaired, nullptr) && conversions == 2
+                        && provider->open(request, &repaired, nullptr) && conversions == 2,
+                "Replace a damaged cache and reuse the repair");
+        const auto digest = providerCacheDigest(shelf.fingerprint, repaired.providerCacheKey);
+        EngineDocument eviction(test::readerFonts());
+        eviction.setDocumentCache(request.cacheDirectory, digest, provider->id, bytes.size());
+        require(eviction.removeDocumentCache(false) && !QFileInfo::exists(cached),
+                "Evict the conversion with this book");
+        if (!zipped) {
+            require(provider->open(request, &repaired, nullptr) && conversions == 3,
+                    "Rebuild after eviction");
+            bytes.replace("Лес", "Лис");
+            require(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size(),
+                    "Change FictionBook content at the same path");
+            file.close();
+            auto current = provider->open(request, &repaired, nullptr);
+            require(current && conversions == 4
+                            && repaired.publication.fingerprint() != shelf.fingerprint,
+                    "Do not reuse chapters from a different source");
+            auto reader = current->resources(std::make_shared<SourceLease>())(
+                    repaired.publication.sizes(), {}, {});
+            require(eviction.removeDocumentCache(true) && !QFileInfo::exists(cached)
+                            && !reader->readBounded("book.opf", ResourceCache::budgetBytes)
+                                        .isEmpty(),
+                    "Clearing all books preserves access through the active descriptor");
+            const auto empty = QByteArray("<FictionBook><body>")
+                    + QByteArray("<section><p/></section>").repeated(28000)
+                    + "<section><p>Text</p></section></body></FictionBook>";
+            require(file.open(QIODevice::WriteOnly) && file.write(empty) == empty.size(),
+                    "Write empty sections before the first chapter");
+            file.close();
+            require(provider->open(request, &repaired, nullptr)
+                            && provider->open(request, &repaired, nullptr) && conversions == 5,
+                    "Empty sections must not overflow the cached paragraph directory");
+            const auto link = directory.filePath("linked-cache");
+            require(QFile::link(request.cacheDirectory, link), "Link cache directory");
+            eviction.setDocumentCache(link,
+                                      providerCacheDigest(repaired.publication.fingerprint(),
+                                                          repaired.providerCacheKey),
+                                      provider->id, empty.size());
+            require(!eviction.removeDocumentCache(false) && !eviction.removeDocumentCache(true)
+                            && QFileInfo::exists(cached),
+                    "Cache eviction must not follow a linked directory");
+        } else {
+            request.chapterCache = [](const QString &, const QByteArray &, const QString &,
+                                      qint64) { return QString(); };
+            require(provider->open(request, &repaired, nullptr)
+                            && !QFileInfo::exists(request.cacheDirectory + chapterStagingSuffix),
+                    "Failed cache publication still opens and removes the staging file");
         }
     }
     setMemorySampleProvider({});
@@ -611,6 +697,47 @@ void nameTableCacheRestoresAndCopiesEntries()
     names.AddItem(65521, lString32(U"large-id"), nullptr);
     require(names.idByName("large-id") == 65521,
             "Growing the live table must not wrap its capacity at a large name ID");
+}
+
+void sharedChapterBudget()
+{
+    QTemporaryDir directory;
+    const auto path = Utf8ToUnicode(directory.path().toUtf8().constData());
+    QFile interrupted(directory.path() + kobalt::chapterStagingSuffix);
+    require(interrupted.open(QIODevice::WriteOnly), "Stage interrupted conversion");
+    interrupted.close();
+    {
+        kobalt::DocumentCacheScope scope(directory.path());
+        require(scope.enabled() && !interrupted.exists(), "Clean interrupted conversion");
+    }
+    const auto add = [&](const char *name) {
+        QFile source(directory.filePath("temporary"));
+        require(source.open(QIODevice::WriteOnly) && source.resize(400), "Stage chapters");
+        source.close();
+        return ldomDocCache::koblazeChapters(
+                Utf8ToUnicode(name), Utf8ToUnicode(source.fileName().toUtf8().constData()), 400);
+    };
+    lString32 dom;
+    require(directory.isValid() && ldomDocCache::init(path, 900) && !add("fiction").empty()
+                    && ldomDocCache::createNew(U"epub", 1, 0, 400, dom).get(),
+            "Share the index with a parsed EPUB");
+    ldomDocCache::close();
+    require(ldomDocCache::init(path, 900)
+                    && !ldomDocCache::koblazeChapters(U"fiction", lString32(), 0).empty()
+                    && !add("other").empty() && !ldomDocCache::koblazeIndexed(U"epub", 1, 0),
+            "Touching a conversion makes the EPUB least recently used");
+    require(ldomDocCache::createNew(U"fiction", 2, 0, 400, dom).get(),
+            "Write a rendered layout alongside a conversion");
+    require(ldomDocCache::removeObsolete(U"fiction", dom)
+                    && !ldomDocCache::koblazeChapters(U"fiction", lString32(), 0).empty(),
+            "Replacing the parsed layout keeps converted chapters");
+    ldomDocCache::close();
+    require(ldomDocCache::init(path, 900)
+                    && ldomDocCache::koblazeChapters(U"other", lString32(), 0).empty()
+                    && ldomDocCache::koblazeRemove(U"fiction")
+                    && QDir(directory.path()).entryList({ "*.cr3" }, QDir::Files).isEmpty(),
+            "Evict an older conversion, then clear both entries for one book");
+    ldomDocCache::close();
 }
 
 void directoryIndexReplacement()
@@ -1237,6 +1364,7 @@ int main(int argc, char **argv)
     bufferedCacheWriteRetries();
     bufferedReadRetries();
     directoryIndexReplacement();
+    sharedChapterBudget();
     if (const char *cacheError = ldomDocCache::koblazeCacheWriteFailureChecks())
         require(false, cacheError);
     temporaryFontCopies(bytes);

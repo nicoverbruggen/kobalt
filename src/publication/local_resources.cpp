@@ -7,11 +7,18 @@
 #include "zip_resource.h"
 
 #include <QElapsedTimer>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
 #include <QXmlStreamReader>
 
 namespace kobalt {
+QByteArray providerCacheDigest(const QByteArray &digest, const QByteArray &providerKey)
+{
+    return QCryptographicHash::hash(digest + ":provider:" + providerKey, QCryptographicHash::Sha256)
+            .toHex();
+}
+
 namespace {
 class LocalResources
 {

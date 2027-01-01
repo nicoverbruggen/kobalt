@@ -1326,6 +1326,12 @@ Reproduced with a live element in slot 4096. Changing that element from `display
 
 **Upstream:** the same part-count calculation is present in the five passes at `a459d926` by source inspection.
 
+### Converted FictionBooks share the parsed-book budget
+
+Blaze indexes a complete converted source as a separate `.fb2.cr3` entry. The engine worker renames the staged file into the cache and records its actual size. Opening a conversion moves it to the front of the same access list as parsed books. The book prefix lets explicit eviction remove both entries. Replacing an obsolete rendered layout leaves the converted source available.
+
+**Code:** `ldomDocCache::koblazeChapters` and `ldomDocCacheImpl::removeObsolete` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp). The [document cache test](../../../tests/unit/engine/document_cache.cpp) exercises mixed eviction and reuse.
+
 ### An interrupted directory index write loses cached books
 
 **Summary:** Opening `cr3cache.inx` for writing truncates the previous index before the replacement is ready. A short write can also return success.

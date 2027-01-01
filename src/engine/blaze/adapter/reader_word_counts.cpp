@@ -20,7 +20,6 @@
 
 namespace kobalt {
 namespace {
-constexpr auto property = "kobalt.word-count-v3";
 constexpr int maximumCacheBytes = 512 * 1024;
 constexpr int maximumDepth = 512;
 constexpr int chunkCharacters = 4096;
@@ -502,6 +501,10 @@ DocumentWordCounts EngineDocument::wordCounts(std::function<bool()> current)
         }
         return counts;
     };
+    // Older standalone FB2 counts may have used section ends after a cache hit.
+    const bool fictionBook = source_ && source_->resources
+            && source_->resources->format() == ResourceCache::Format::FictionBook;
+    const auto property = fictionBook ? "kobalt.word-count-fb2-v4" : "kobalt.word-count-v3";
     auto properties = document->getProps();
     const auto saved = UnicodeToUtf8(properties->getStringDef(property, ""));
     auto cached = decode(QByteArray(saved.c_str()), chapters);
@@ -513,6 +516,12 @@ DocumentWordCounts EngineDocument::wordCounts(std::function<bool()> current)
         return publish(std::move(cached));
     }
 
+    if (fictionBook) {
+        // A restored TOC stores a bare section path instead of offset zero.
+        for (auto &position : positions)
+            if (position.isElement() && position.isPath())
+                position.setOffset(0);
+    }
     QVector<Prefix> prefixes;
     DocumentWordCounts result;
     result.total = countPrefixes(document, positions, prefixes, current);

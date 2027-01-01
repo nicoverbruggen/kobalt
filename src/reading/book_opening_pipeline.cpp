@@ -7,6 +7,8 @@
 #include "rendering_mode.h"
 #include "engine/engine_activity.h"
 #include "engine/engine_worker.h"
+#include "engine/chapter_cache.h"
+#include "storage/reader_storage.h"
 #include "render/page_content.h"
 #include "settings/typography.h"
 #include "support/diagnostics.h"
@@ -154,7 +156,7 @@ void ReaderSession::inspectFile(const BookProvider &provider, BookRequest reques
 {
     request.lease = lease;
     EngineScheduler::enqueue(
-            [provider, request = std::move(request), lease, done = std::move(done)] {
+            [provider, request = std::move(request), lease, done = std::move(done)]() mutable {
                 EngineJob activity;
                 if (lease->revoked())
                     return;
@@ -162,7 +164,20 @@ void ReaderSession::inspectFile(const BookProvider &provider, BookRequest reques
                 source->leaseGeneration = lease->generation();
                 source->providerCacheKey = provider.cacheKey();
                 source->allowDocumentCache = provider.allowsDiskCache();
+                if (provider.id == "fb2" && source->allowDocumentCache
+                    && !request.cacheDirectory.isEmpty()) {
+                    if (QFileInfo(request.cacheDirectory).isSymLink()
+                        || (request.migrateKoboCache
+                            && !storage::prepareDocumentCache(
+                                    { QFileInfo(request.cacheDirectory).absolutePath() },
+                                    [&lease] { return lease->revoked(); })))
+                        request.cacheDirectory.clear();
+                    else
+                        request.chapterCache = chapterCacheFile;
+                }
                 auto endpoint = provider.open(request, source.get(), nullptr);
+                if (request.chapterCache && !source->providerCacheKey.isEmpty())
+                    source->chapterCacheDirectory = request.cacheDirectory;
                 if (endpoint)
                     source->resources = endpoint->resources(lease);
                 if (!lease->revoked())

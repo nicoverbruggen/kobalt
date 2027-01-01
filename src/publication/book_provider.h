@@ -25,6 +25,9 @@ struct BookRequest
     std::shared_ptr<SourceLease> lease{};
     // Optional worker-side hint for keeping an existing position format.
     std::function<QString(const QByteArray &)> savedPosition{};
+    bool migrateKoboCache = false;
+    std::function<QString(const QString &, const QByteArray &, const QString &, qint64)>
+            chapterCache{};
 };
 
 // Preserve the compound suffix when a host renames a private copy.

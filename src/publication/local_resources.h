@@ -8,6 +8,8 @@
 #include "source_lease.h"
 
 namespace kobalt {
+QByteArray providerCacheDigest(const QByteArray &digest, const QByteArray &providerKey);
+
 // Snapshot from the same open file as the inspected archive. The worker
 // checks it again before reusing the directory for a reading session.
 struct BookInspection
@@ -27,6 +29,7 @@ struct BookInspection
 
 struct InspectedSource : BookInspection
 {
+    QString chapterCacheDirectory;
     ResourceFactory resources;
     quint64 leaseGeneration = 0;
     bool allowDocumentCache = true;

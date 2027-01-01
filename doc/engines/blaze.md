@@ -40,7 +40,7 @@ The [Library](../reader/library.md#fictionbook-and-plain-text) streams FB2 or th
 
 Small FictionBooks and TXT share one validated stream with Blaze. Their source and estimated layout must fit in memory. The text parser treats markup in TXT as literal text. Both parsers use the FB2 stylesheet.
 
-For larger FictionBooks the provider writes sections as XHTML and decodes embedded images into an anonymous temporary file in the profile cache. Long chapters split between blocks, with separate continuations for long plain paragraphs. The resource factory keeps the descriptor open until the last reader releases it. Blaze uses the EPUB spine, Contents and chapter windows. The source fingerprint stays the same and generated layouts have a separate cache key. The reader keeps using the standalone parser for older positions when the book fits its budget.
+For larger FictionBooks the provider writes sections as XHTML and decodes embedded images into a temporary file. The [document cache](../storage/caches.md#blaze-parsed-books) can keep the conversion for later opens. Long chapters split between blocks, with separate continuations for long plain paragraphs. The resource factory keeps the descriptor open until the last reader releases it. Blaze uses the EPUB spine, Contents and chapter windows. The source fingerprint stays the same and generated layouts have a separate cache key. The reader keeps using the standalone parser for older positions when the book fits its budget.
 
 The streaming reader accepts up to 512 MiB of uncompressed input. The generated book can contain up to 4096 spine items and 8192 resources in total. Individual resources must fit the current byte cache, at most 32 MiB.
 

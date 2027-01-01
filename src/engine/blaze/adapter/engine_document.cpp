@@ -9,6 +9,7 @@
 #include "reader_locations.h"
 #include <QDir>
 #include "engine/engine_worker.h"
+#include "engine/chapter_cache.h"
 #include "engine/interface_fonts.h"
 #include "reader_source.h"
 #include "stop_point.h"
@@ -1271,11 +1272,25 @@ bool EngineDocument::saveDocumentCacheStep(int milliseconds)
     return true;
 }
 
+QString chapterCacheFile(const QString &directory, const QByteArray &digest,
+                         const QString &temporary, qint64 size)
+{
+    if (size < 0 || size > DocumentCacheScope::maxBytes || digest.isEmpty())
+        return {};
+    DocumentCacheScope cache(directory, !temporary.isEmpty());
+    if (!cache.enabled())
+        return {};
+    const auto path = ldomDocCache::koblazeChapters(
+            Utf8ToUnicode(lString8(documentCacheName(digest).toUtf8().constData())),
+            Utf8ToUnicode(lString8(temporary.toUtf8().constData())), lUInt32(size));
+    return QString::fromUtf8(UnicodeToUtf8(path).c_str());
+}
+
 bool EngineDocument::removeDocumentCache(bool allBooks)
 {
     const auto directory = cacheDirectory_;
     const auto name = documentCacheName(cacheFingerprint_);
-    if (directory.isEmpty() || (!allBooks && name.isEmpty()))
+    if (directory.isEmpty() || QFileInfo(directory).isSymLink() || (!allBooks && name.isEmpty()))
         return false;
     // A mapped document keeps its cache file open and writes to it. Every
     // document of the book goes first, the parked whole-book build too.

@@ -303,6 +303,7 @@ private slots:
     void progressStackBookmarkOnClose();
     void progressOpeningPreservesUnresolvedBookmark_data();
     void progressOpeningPreservesUnresolvedBookmark();
+    void progressFallbackRestoresNoteContinuation();
     void nativeOpeningStatus_data();
     void nativeOpeningStatus();
     void nativeProgressWaitsForSleep_data();

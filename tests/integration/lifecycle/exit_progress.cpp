@@ -878,6 +878,68 @@ void ReaderLifecycleTests::progressOpeningPreservesUnresolvedBookmark()
     }
 }
 
+// The same character appears both under the citation and in the Notes chapter.
+void ReaderLifecycleTests::progressFallbackRestoresNoteContinuation()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QVERIFY(test::writeBook(directory.path(), "notes.epub", test::linkBook()));
+    const auto path = directory.filePath("notes.epub");
+    const auto identity = QUrl::fromLocalFile(path).toString();
+    const auto paths = testPaths();
+    QVERIFY(storage::writePreferences(paths.preferences(), { { "inpage_footnotes", true } }));
+    renderingMode::setOverride(0);
+    const auto restoreMode = qScopeGuard([] { renderingMode::setOverride(-1); });
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    CloseHost cleanup{ host };
+    host.positions = nickel::positionCodec();
+    host.progress = std::make_shared<test::HostProgress>();
+    host.progress->current = { identity, "OEBPS/first.xhtml", 100, 1, true };
+    QSignalSpy opened(&host, &ReaderFixture::opened), closed(&host, &ReaderFixture::closed);
+    const ReadingProgress synced{ identity, "epubcfi(/6/9998!/4/2)", 200, 1, true };
+    QString position, reference;
+    int page = -1;
+    for (int opening = 1; opening <= 3; ++opening) {
+        // Compare an ordinary local reopen with fallback after a later sync.
+        if (opening == 3) {
+            host.progress = std::make_shared<test::HostProgress>();
+            host.progress->current = synced;
+            host.importHostProgress = true;
+        }
+        host.open(path, nativeSize);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), opening, 30000);
+        Canvas canvas(host.window(), nativeSize);
+        canvas.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+        auto *session = host.session();
+        QTRY_VERIFY(!session->busy());
+        if (opening == 1) {
+            for (int turn = 0; turn < 5 && reference.isEmpty(); ++turn) {
+                QVERIFY(session->turn(1));
+                QTRY_VERIFY(!session->busy());
+                reference = session->state().value("note_reference").toString();
+            }
+            QVERIFY2(!reference.isEmpty(), "Expected a note-only page in References");
+            position = session->state().value("position").toString();
+            QVERIFY(!position.isEmpty());
+            page = session->page();
+        }
+        QCOMPARE(session->nativePositionFallback(), opening == 3);
+        QCOMPARE(session->chapterTitle(), QStringLiteral("References"));
+        QCOMPARE(session->page(), page);
+        QCOMPARE(session->state().value("position").toString(), position);
+        QCOMPARE(session->state().value("note_reference").toString(), reference);
+        host.window()->close();
+        QTRY_COMPARE_WITH_TIMEOUT(closed.count(), opening, 10000);
+        const auto saved =
+                storage::readBookState(paths, identity, paths.bookState(identity)).object;
+        QCOMPARE(saved.value("position").toString(), position);
+        QCOMPARE(saved.value("note_reference").toString(), reference);
+    }
+    QCOMPARE(host.progress->writeAttempts, 0);
+    QVERIFY(host.progress->current == synced);
+}
+
 // Checks that opening marks the book as reading in Nickel once, writes no position and does not retry after a failure.
 void ReaderLifecycleTests::nativeOpeningStatus_data()
 {

@@ -67,7 +67,8 @@ void locate(const OpeningJob &job, OpeningState &state, const QString &location)
                      { "error_code", diagnosticErrorCode(error) },
                      { "chapter", job.positions.chapterStart(location) } });
         if (state.savedMatches && !job.localFallbackPosition.isEmpty()
-            && job.engine->goTo(job.localFallbackPosition))
+            && job.engine->goTo(job.localFallbackPosition,
+                                job.saved.value("note_reference").toString()))
             state.positionSource = "local-fallback";
     }
 }

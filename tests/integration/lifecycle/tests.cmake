@@ -98,6 +98,7 @@ foreach(check teardownRemovesApplicationFilter settingsTeardownReleasesConfirmat
         finishedSyncWithoutPositionKeepsLocalReading
         returnHiddenOnReflowedNote
         progressChoiceForOlderAlert progressChoiceUnavailablePosition progressStackBookmarkOnClose progressOpeningPreservesUnresolvedBookmark
+        progressFallbackRestoresNoteContinuation
         appearanceOpeningDoesNotRepaintToolbar annotationFramesKeepFirstPaintComplete annotationListResolvesPagesOnDemand)
     if(NOT KOBALT_DESKTOP_SENSORS AND check MATCHES "^(settingsOrientationHandoff|exactRotationLock|rotationRoundTripKeepsReadingResponsive|sleepRequestFreezesOrientationBeforeHandoff|closePublishesHeldOrientationBeforeBackgroundPaint)$")
         continue()

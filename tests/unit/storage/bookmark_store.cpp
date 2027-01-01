@@ -437,6 +437,28 @@ int main()
                 "A single or unresolved bookmark changed");
         require(!store.merge(page, atPage), "Merging again changed something");
 
+        // A continued footnote can share its start with the source in Notes.
+        auto source = mark("note", "2026-09-20T10:00:00Z");
+        source.localId = "source";
+        auto citation = mark("note", "2026-09-21T10:00:00Z");
+        citation.localId = "citation";
+        citation.noteReference = "chapter-1";
+        store.setBookmarks({ citation, source });
+        require(store.merge([](const Bookmark &) { return 5; },
+                            [&](int, const QDateTime &created) {
+                                auto merged = citation;
+                                merged.localId.clear();
+                                merged.excerpt.clear();
+                                merged.created = created;
+                                return merged;
+                            }),
+                "Bookmarks at the same note did not merge");
+        const auto &combined = store.bookmarks().first();
+        require(store.bookmarks().size() == 1 && combined.localId == source.localId
+                        && combined.anchor() == citation.anchor()
+                        && combined.created == source.created && combined.excerpt == source.excerpt,
+                "Merging a note lost the original identity, excerpt or citation");
+
         // A bookmark from another reader can have a name without a pin icon.
         auto first = mark("start5", "2026-09-20T10:00:00Z");
         first.name = "Index";

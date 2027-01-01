@@ -77,7 +77,7 @@ public:
     void setBookmarks(QVector<Bookmark> bookmarks);
 
     // Merge unnamed, unpinned bookmarks on the same page at the page start
-    // with the oldest creation date. Keep named, pinned and unresolved positions.
+    // with the oldest bookmark's ID and date. Keep named, pinned and unresolved positions.
     // Returns whether anything changed.
     bool merge(const std::function<int(const Bookmark &)> &page,
                const std::function<Bookmark(int page, const QDateTime &created)> &atPage);

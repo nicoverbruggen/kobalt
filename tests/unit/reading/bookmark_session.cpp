@@ -190,11 +190,24 @@ void twoColumnAnnotationPages()
         const auto mergeRoot = directory.filePath("shared-spread");
         BookmarkStore seed(mergeRoot, identity, fingerprint, reader.title());
         const QString paragraph = "/body/DocFragment[1]/body/p[3]/text().";
-        const auto now = QDateTime::currentDateTimeUtc();
+        const auto now = QDateTime::fromString("2026-09-20T10:00:00Z", Qt::ISODate);
         require(seed.load(), "Cannot load shared-spread fixture");
-        seed.setBookmarks({ { paragraph + "1", "First", "First 2", now },
-                            { paragraph + "7", "First", "A short column", now } });
+        Bookmark later{ paragraph + "1", "First", "First 2", now };
+        Bookmark older{ paragraph + "7", "First", "A short column", now.addSecs(-60) };
+        later.localId = "later";
+        older.localId = "older";
+        seed.setBookmarks({ later, older });
         require(seed.save(), "Cannot save bookmarks from First's final column");
+
+        // Notes belong to highlights. Two passages on the merged page keep their own text.
+        Highlight first{ "one", paragraph + "0", paragraph + "5", "First", "First", now };
+        Highlight second{ "two", paragraph + "6", paragraph + "7", "2", "First", now };
+        first.note = "First line\nSecond line";
+        second.note = "Another note\n\nNew paragraph";
+        HighlightStore notes(mergeRoot, identity, fingerprint, reader.title());
+        require(notes.load(), "Cannot load shared-spread notes");
+        notes.setHighlights({ first, second });
+        require(notes.save(), "Cannot save shared-spread notes");
         BookmarkSession merged(reader, layout, mergeRoot, identity, fingerprint, reader.title());
         waitUntil([&] { return merged.sync() && merged.bookmarks().size() == 1; });
         require(merged.bookPage(0) == 1, "Merged bookmark must remain on the shared spread");
@@ -209,6 +222,17 @@ void twoColumnAnnotationPages()
                 qPrintable(QString("Merged bookmark at %1 starts with %2 and names chapter %3")
                                    .arg(replacement.position, replacement.excerpt,
                                         replacement.chapter)));
+        require(replacement.localId == older.localId && replacement.created == older.created,
+                "The merged bookmark lost its oldest identity");
+        HighlightStore restored(mergeRoot, identity, fingerprint, reader.title());
+        require(restored.load() && restored.highlights().size() == 2,
+                "Merging bookmarks changed the number of notes");
+        for (const auto &note : restored.highlights()) {
+            const auto &original = note.id == first.id ? first : second;
+            require(note.id == original.id && note.start == original.start
+                            && note.end == original.end && note.note == original.note,
+                    "Merging bookmarks changed a note or its passage");
+        }
     }
 
     // Keep the Second chapter's pairs on screen while the whole book is prepared.

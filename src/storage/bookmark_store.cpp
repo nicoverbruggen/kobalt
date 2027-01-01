@@ -527,11 +527,21 @@ bool BookmarkStore::merge(const std::function<int(const Bookmark &)> &page,
             result.append(it.value().first());
             continue;
         }
-        QDateTime oldest = it.value().first().created;
-        for (const auto &bookmark : it.value())
-            if (bookmark.created.isValid() && (!oldest.isValid() || bookmark.created < oldest))
-                oldest = bookmark.created;
-        const auto replacement = atPage(it.key(), oldest);
+        const auto &group = it.value();
+        const Bookmark *oldest = &group.first();
+        for (const auto &bookmark : group)
+            if (bookmark.created.isValid()
+                && (!oldest->created.isValid() || bookmark.created < oldest->created))
+                oldest = &bookmark;
+        auto replacement = atPage(it.key(), oldest->created);
+        replacement.localId = oldest->localId;
+        // A continuation can have no body excerpt. Reuse text only at the same source start.
+        if (replacement.excerpt.isEmpty())
+            for (const auto &bookmark : group)
+                if (bookmark.position == replacement.position && !bookmark.excerpt.isEmpty()) {
+                    replacement.excerpt = bookmark.excerpt;
+                    break;
+                }
         const bool occupied =
                 std::any_of(retained.cbegin(), retained.cend(), [&](const Bookmark &bookmark) {
                     return bookmark.anchor() == replacement.anchor();

@@ -834,30 +834,42 @@ void TextPresetsController::renderGallery()
     struct Round
     {
         QHash<QString, QImage> images;
-        int pending = 0;
+        QHash<QByteArray, QStringList> pending;
     };
 
     auto round = std::make_shared<Round>();
-    round->pending = wanted.size();
+    // Book default, last used and a named preset can share the same sample.
+    // Load or draw it once and give each choice its own entry in the grid.
+    QVector<Preview> distinct;
+    for (const auto &preview : wanted) {
+        auto &ids = round->pending[preview.tile];
+        if (ids.isEmpty())
+            distinct.append(preview);
+        ids.append(preview.id);
+    }
     const QPointer<TextPresetGallery> gallery(textPresetGallery);
     const auto colors = ui::themeColors(&surface);
-    const auto finished = [gallery, round, cancelled, size, colors](const QString &id,
+    const auto finished = [gallery, round, cancelled, size, colors](const QByteArray &key,
                                                                     const QImage &sample) {
         // A failed sample still finishes, so a page of previews is not held
         // back by one of them.
         if (cancelled->load() || !gallery)
             return;
-        if (!sample.isNull())
-            round->images.insert(id, presetTileImage(sample, size, colors));
-        if (--round->pending == 0)
+        const auto ids = round->pending.take(key);
+        if (!sample.isNull()) {
+            const auto image = presetTileImage(sample, size, colors);
+            for (const auto &id : ids)
+                round->images.insert(id, image);
+        }
+        if (round->pending.isEmpty())
             gallery->setPreviews(round->images);
     };
     QVector<Preview> missing;
     QVector<QByteArray> missingKeys;
-    for (const auto &preview : wanted) {
+    for (const auto &preview : distinct) {
         QImage kept;
         if (tiles().find(preview.tile, &kept)) {
-            finished(preview.id, kept);
+            finished(preview.tile, kept);
             continue;
         }
         missing.append(preview);
@@ -873,11 +885,11 @@ void TextPresetsController::renderGallery()
         for (const auto &preview : missing) {
             QImage kept;
             if (tiles().find(preview.tile, &kept)) {
-                finished(preview.id, kept);
+                finished(preview.tile, kept);
             } else {
                 ++started;
-                drawTile(preview, [finished, id = preview.id](const QImage &sample) {
-                    finished(id, sample);
+                drawTile(preview, [finished, key = preview.tile](const QImage &sample) {
+                    finished(key, sample);
                 });
             }
         }

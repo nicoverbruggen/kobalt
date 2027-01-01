@@ -417,6 +417,9 @@ void DesktopTests::settingsTextPresetLandscape()
             QTRY_VERIFY2_WITH_TIMEOUT(hasText(grid->grab(body).toImage()), qPrintable(ids.at(i)),
                                       30000);
         }
+        // Book default, last used, My Kobalt and Kobalt share one cold sample.
+        if (preset == 5 && !dark && start < 4)
+            QCOMPARE(gallery()->property("preview_renders").toInt(), 1);
     }
     QVERIFY(!fixture.widget("textPresetGalleryNext")->isEnabled());
 }

@@ -193,8 +193,8 @@ target_compile_definitions(Kobalt PRIVATE KOBALT_PROFILE_NAME="${KOBALT_PROFILE_
     KOBALT_PREVIEW_BOOK="${KOBALT_ROOT}/tests/fixtures/trevelyans-type-tester.kepub.epub")
 set_target_properties(Kobalt PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
     MACOSX_BUNDLE_INFO_PLIST "${host_dir}/Info.plist.in")
-set(resources "${KOBALT_ROOT}/assets")
-qt_add_resources(kobalt-desktop desktop_artwork PREFIX "/desktop" BASE "${resources}" FILES "${resources}/kobalt-android.svg")
+set(resources "${KOBALT_ROOT}/assets/logos")
+qt_add_resources(kobalt-desktop desktop_artwork PREFIX "/desktop" BASE "${resources}" FILES "${resources}/kobalt-platform-android.svg")
 qt_add_resources(kobalt-desktop notices PREFIX "/kobalt" BASE "${kobalt_notice_base}" FILES ${kobalt_notice_resources})
 if(APPLE)
     set(bundle_assets "${CMAKE_CURRENT_BINARY_DIR}/Kobalt.app/Contents/Resources/assets")
@@ -214,9 +214,9 @@ if(APPLE)
     set(app_icon "${CMAKE_CURRENT_BINARY_DIR}/Kobalt.app/Contents/Resources/Kobalt.icns")
     add_custom_command(OUTPUT "${app_icon}"
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/Kobalt.app/Contents/Resources"
-        COMMAND kobalt-icon "${resources}/kobalt-mac.svg" "${app_iconset}"
+        COMMAND kobalt-icon "${resources}/kobalt-platform-mac.svg" "${app_iconset}"
         COMMAND iconutil -c icns -o "${app_icon}" "${app_iconset}"
-        DEPENDS kobalt-icon "${resources}/kobalt-mac.svg"
+        DEPENDS kobalt-icon "${resources}/kobalt-platform-mac.svg"
         VERBATIM)
     add_custom_target(kobalt-app-icon DEPENDS "${app_icon}")
     add_dependencies(Kobalt kobalt-app-icon)

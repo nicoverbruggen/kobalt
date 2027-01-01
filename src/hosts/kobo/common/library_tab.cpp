@@ -151,7 +151,7 @@ int balancedWidth(const QString &text, const QFont &font, int maximum)
     return low;
 }
 
-// The six-bar mark of assets/kobalt.svg as an outline icon: thin bars on the
+// The six-bar mark of assets/logos/kobalt-symbol.svg as an outline icon: thin bars on the
 // canvas of Nickel's icons, so it lines up with the stock buttons.
 QPixmap markIcon(const QWidget *widget, bool active)
 {

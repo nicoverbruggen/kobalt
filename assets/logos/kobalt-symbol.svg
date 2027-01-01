@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="58.5" height="63" viewBox="0 0 58.5 63" role="img" aria-label="Kobalt">
+  <title>Kobalt</title>
+  <style>@media (prefers-color-scheme: dark) { .kobalt-symbol { color: #f4f2e9 } }</style>
+  <g class="kobalt-symbol" color="#161616" fill="currentColor">
+    <rect y="0" width="58.5" height="6.5"/>
+      <rect y="11.3" width="58.5" height="6.5"/>
+      <rect y="22.6" width="58.5" height="6.5"/>
+      <rect y="33.9" width="58.5" height="6.5"/>
+      <rect y="45.2" width="58.5" height="6.5"/>
+      <rect y="56.5" width="42.3" height="6.5"/>
+  </g>
+</svg>

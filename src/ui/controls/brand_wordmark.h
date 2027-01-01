@@ -1,4 +1,4 @@
-// Instrument Serif wordmark outlines from assets/kobalt.svg.
+// Instrument Serif wordmark outlines from assets/logos/kobalt-wordmark.svg.
 // Keep these outlines in sync when the wordmark changes.
 static QPainterPath brandWordmark()
 {

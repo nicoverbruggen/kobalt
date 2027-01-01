@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 124 124" role="img" aria-labelledby="title desc">
+  <title id="title">Kobalt icon</title>
+  <desc id="desc">The dark six-bar Kobalt mark on a white square.</desc>
+  <rect width="124" height="124" fill="#fff"/>
+
+  <g transform="translate(27.45714286 24.8) scale(1.18095238095)" fill="#161616">
+    <rect y="0" width="58.5" height="6.5"/>
+    <rect y="11.3" width="58.5" height="6.5"/>
+    <rect y="22.6" width="58.5" height="6.5"/>
+    <rect y="33.9" width="58.5" height="6.5"/>
+    <rect y="45.2" width="58.5" height="6.5"/>
+    <rect y="56.5" width="42.3" height="6.5"/>
+  </g>
+</svg>

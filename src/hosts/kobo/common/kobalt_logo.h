@@ -8,7 +8,7 @@ class QPainter;
 
 namespace kobalt {
 namespace libraryTab {
-// Draws the six bars of assets/kobalt.svg in `area`, centered, with bars
+// Draws the six bars of assets/logos/kobalt-symbol.svg in `area`, centered, with bars
 // `stroke` pixels thick, all on whole pixels so every edge is crisp.
 void drawBars(QPainter &painter, const QRect &area, int stroke, const QColor &ink);
 // The space between the mark and the wordmark.

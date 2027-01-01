@@ -76,7 +76,7 @@ public:
         setAccessibleName(tr("Kobalt"));
         setFixedSize(28, 28);
         initializeDesktopArtwork();
-        QFile artwork(":/desktop/kobalt-android.svg");
+        QFile artwork(":/desktop/kobalt-platform-android.svg");
         if (artwork.open(QIODevice::ReadOnly))
             svg = lunasvg::Document::loadFromData(artwork.readAll().toStdString());
     }

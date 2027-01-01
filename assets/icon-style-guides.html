@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logo &amp; icon guide · Kobalt</title>
+<style>
+@font-face{font-family:Instrument;src:url(fonts/InstrumentSerif-Regular.ttf)}
+@font-face{font-family:Plex;src:url(fonts/IBMPlexSans-Regular.ttf)}
+@font-face{font-family:Plex;src:url(fonts/IBMPlexSans-Medium.ttf);font-weight:500 700}
+@font-face{font-family:Mono;src:url(fonts/IBMPlexMono-Medium.ttf)}
+*{box-sizing:border-box}
+:root{--ground:#f5f4ef;--ink:#1c1e19;--muted:#656660;--rule:#d8d8cf;--paper:#fffefa;color-scheme:light}
+@media(prefers-color-scheme:dark){
+ :root{--ground:#151613;--ink:#f4f2e9;--muted:#bcbdb3;--rule:#40413a;--paper:#22231f;color-scheme:dark}
+}
+body{margin:0 auto;padding:0 28px 60px;max-width:1180px;background:var(--ground);color:var(--ink);font:16px/1.5 Plex,system-ui,sans-serif}
+header,nav,figcaption,.title,.controls{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:26px 0;border-bottom:1px solid var(--rule)}
+header img{height:25px}nav{gap:24px;flex-wrap:wrap;font-size:14px}
+a{color:inherit;text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:4px}
+.title{padding:32px 0 0;flex-wrap:wrap}
+h1{font:normal clamp(40px,6vw,64px)/1.08 Instrument,Georgia,serif;letter-spacing:-.025em;margin:0}
+h2{font-size:21px;font-weight:500;letter-spacing:-.02em;margin:0}
+section{padding-top:32px;scroll-margin-top:10px}
+p{margin:4px 0 16px;color:var(--muted);font-size:15px}
+.controls{gap:0;border:1px solid var(--rule);border-radius:8px;overflow:hidden}
+.controls input{position:absolute;width:1px;height:1px;opacity:0}
+.controls label{color:inherit;background:none;border:0;padding:9px 16px;font:500 14px Plex,system-ui;cursor:pointer}
+.controls input:checked + label{background:var(--ink);color:var(--ground)}
+.controls input:focus-visible + label{outline:2px solid #e78454;outline-offset:-3px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+figure{margin:0;border:1px solid var(--rule);background:var(--paper);border-radius:12px;overflow:hidden}
+.samples{display:flex}
+.samples div{height:194px;flex:1;min-width:0;display:grid;place-items:center}
+.light{background:#fffefa;color-scheme:light}
+.dark{background:#181916;color-scheme:dark}
+.samples img{width:var(--size);max-width:83%;max-height:78%;object-fit:contain}
+body:has(#light:checked) .dark,body:has(#dark:checked) .light{display:none}
+figcaption{padding:13px 16px;border-top:1px solid var(--rule)}
+figcaption strong{font-weight:500}
+code{display:block;color:var(--muted);font:12px/1.65 Mono,monospace;overflow-wrap:anywhere}
+figcaption a{display:flex;align-items:center;gap:6px;flex:none;font:13px Mono,monospace;padding:8px 0 8px 4px}
+figcaption a svg{width:16px;height:16px}
+@media(max-width:850px){.grid{grid-template-columns:1fr}body{max-width:660px;padding-inline:16px}.samples div{height:176px}nav{gap:12px}header{padding:18px 0}.title{padding-top:22px}}
+@media(max-width:500px){nav{font-size:12px}header img{height:19px}.samples div{height:146px}figcaption{padding:10px 12px}code{font-size:10px}}
+#asset-warning{margin:18px 0 0;padding:14px 18px;border:1px solid var(--rule);border-left:4px solid #d77b36;border-radius:6px;background:var(--paper);font:16px/1.5 system-ui,sans-serif}
+</style>
+</head>
+<body>
+<aside id="asset-warning" role="alert" hidden>
+  <strong>Some logos or fonts couldn’t load.</strong>
+  Open this guide in a Chromium-based browser such as Google Chrome.
+  Keep the HTML file alongside the <strong>logos/</strong> and <strong>fonts/</strong> folders.
+</aside>
+<script>
+  function showAssetWarning() {
+    document.getElementById('asset-warning').hidden = false;
+  }
+  document.addEventListener('error', event => {
+    if (event.target instanceof HTMLImageElement) showAssetWarning();
+  }, true);
+  document.fonts?.addEventListener('loadingerror', showAssetWarning);
+</script>
+<header>
+  <img src="logos/kobalt-stacked-horizontal-bare.svg" alt="Kobalt">
+  <nav aria-label="Logo groups"><a href="#logos">Logos</a><a href="#parts">Elements</a><a href="#icons">Icons</a></nav>
+</header>
+<main>
+<div class="title">
+  <h1>Logo &amp; icon guide</h1>
+  <div class="controls" role="group" aria-label="Preview background">
+    <input type="radio" name="mode" id="both" checked><label for="both">Both</label>
+    <input type="radio" name="mode" id="light"><label for="light">Light</label>
+    <input type="radio" name="mode" id="dark"><label for="dark">Dark</label>
+  </div>
+</div>
+<section id="logos">
+  <h2>Transparent logos</h2>
+  <p>Use these on a plain background. The six bars and lettering change colour together.</p>
+  <div class="grid">
+    <figure style="--size:178px">
+      <div class="samples">
+        <div class="light"><img src="logos/kobalt-stacked-horizontal-bare.svg" alt="Horizontal on light"></div>
+        <div class="dark"><img src="logos/kobalt-stacked-horizontal-bare.svg" alt="Horizontal on dark"></div>
+      </div>
+      <figcaption>
+        <div><strong>Horizontal</strong><code>kobalt-stacked-horizontal-bare.svg</code></div>
+        <a href="logos/kobalt-stacked-horizontal-bare.svg" download="kobalt-stacked-horizontal-bare.svg" aria-label="Download Horizontal SVG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>
+          </svg>SVG
+        </a>
+      </figcaption>
+    </figure>
+    <figure style="--size:115px">
+      <div class="samples">
+        <div class="light"><img src="logos/kobalt-stacked-vertical-bare.svg" alt="Vertical on light"></div>
+        <div class="dark"><img src="logos/kobalt-stacked-vertical-bare.svg" alt="Vertical on dark"></div>
+      </div>
+      <figcaption>
+        <div><strong>Vertical</strong><code>kobalt-stacked-vertical-bare.svg</code></div>
+        <a href="logos/kobalt-stacked-vertical-bare.svg" download="kobalt-stacked-vertical-bare.svg" aria-label="Download Vertical SVG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>
+          </svg>SVG
+        </a>
+      </figcaption>
+    </figure>
+  </div>
+</section>
+<section id="tiles">
+  <h2>Logos with an app icon</h2>
+  <p>The white tile stays visible in both themes. The bars fill 60% of its height.</p>
+  <div class="grid">
+    <figure style="--size:214px">
+      <div class="samples">
+        <div class="light"><img src="logos/kobalt-stacked-horizontal.svg" alt="Horizontal with tile on light"></div>
+        <div class="dark"><img src="logos/kobalt-stacked-horizontal.svg" alt="Horizontal with tile on dark"></div>
+      </div>
+      <figcaption>
+        <div><strong>Horizontal with tile</strong><code>kobalt-stacked-horizontal.svg</code></div>
+        <a href="logos/kobalt-stacked-horizontal.svg" download="kobalt-stacked-horizontal.svg" aria-label="Download Horizontal with tile SVG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>
+          </svg>SVG
+        </a>
+      </figcaption>
+    </figure>
+    <figure style="--size:115px">
+      <div class="samples">
+        <div class="light"><img src="logos/kobalt-stacked-vertical.svg" alt="Vertical with tile on light"></div>
+        <div class="dark"><img src="logos/kobalt-stacked-vertical.svg" alt="Vertical with tile on dark"></div>
+      </div>
+      <figcaption>
+        <div><strong>Vertical with tile</strong><code>kobalt-stacked-vertical.svg</code></div>
+        <a href="logos/kobalt-stacked-vertical.svg" download="kobalt-stacked-vertical.svg" aria-label="Download Vertical with tile SVG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>
+          </svg>SVG
+        </a>
+      </figcaption>
+    </figure>
+  </div>
+</section>
+<section id="parts">
+  <h2>Individual elements</h2>
+  <p>The symbol and wordmark are separate, transparent SVGs. Neither needs a font installed.</p>
+  <div class="grid">
+    <figure style="--size:70px">
+      <div class="samples">
+        <div class="light"><img src="logos/kobalt-symbol.svg" alt="Symbol on light"></div>
+        <div class="dark"><img src="logos/kobalt-symbol.svg" alt="Symbol on dark"></div>
+      </div>
+      <figcaption>
+        <div><strong>Symbol</strong><code>kobalt-symbol.svg</code></div>
+        <a href="logos/kobalt-symbol.svg" download="kobalt-symbol.svg" aria-label="Download Symbol SVG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>
+          </svg>SVG
+        </a>
+      </figcaption>
+    </figure>
+    <figure style="--size:160px">
+      <div class="samples">
+        <div class="light"><img src="logos/kobalt-wordmark.svg" alt="Wordmark on light"></div>
+        <div class="dark"><img src="logos/kobalt-wordmark.svg" alt="Wordmark on dark"></div>
+      </div>
+      <figcaption>
+        <div><strong>Wordmark</strong><code>kobalt-wordmark.svg</code></div>
+        <a href="logos/kobalt-wordmark.svg" download="kobalt-wordmark.svg" aria-label="Download Wordmark SVG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>
+          </svg>SVG
+        </a>
+      </figcaption>
+    </figure>
+  </div>
+</section>
+<section id="icons">
+  <h2>App icons</h2>
+  <p>Use the square version when the destination applies its own corner mask.</p>
+  <div class="grid">
+    <figure style="--size:92px">
+      <div class="samples">
+        <div class="light"><img src="logos/kobalt-icon-generic.svg" alt="Generic square on light"></div>
+        <div class="dark"><img src="logos/kobalt-icon-generic.svg" alt="Generic square on dark"></div>
+      </div>
+      <figcaption>
+        <div><strong>Generic square</strong><code>kobalt-icon-generic.svg</code></div>
+        <a href="logos/kobalt-icon-generic.svg" download="kobalt-icon-generic.svg" aria-label="Download Generic square SVG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>
+          </svg>SVG
+        </a>
+      </figcaption>
+    </figure>
+    <figure style="--size:92px">
+      <div class="samples">
+        <div class="light"><img src="logos/kobalt-platform-android.svg" alt="Android on light"></div>
+        <div class="dark"><img src="logos/kobalt-platform-android.svg" alt="Android on dark"></div>
+      </div>
+      <figcaption>
+        <div><strong>Android</strong><code>kobalt-platform-android.svg</code></div>
+        <a href="logos/kobalt-platform-android.svg" download="kobalt-platform-android.svg" aria-label="Download Android SVG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>
+          </svg>SVG
+        </a>
+      </figcaption>
+    </figure>
+    <figure style="--size:114px">
+      <div class="samples">
+        <div class="light"><img src="logos/kobalt-platform-mac.svg" alt="Mac on light"></div>
+        <div class="dark"><img src="logos/kobalt-platform-mac.svg" alt="Mac on dark"></div>
+      </div>
+      <figcaption>
+        <div><strong>Mac</strong><code>kobalt-platform-mac.svg</code></div>
+        <a href="logos/kobalt-platform-mac.svg" download="kobalt-platform-mac.svg" aria-label="Download Mac SVG">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>
+          </svg>SVG
+        </a>
+      </figcaption>
+    </figure>
+  </div>
+</section>
+</main>
+</body>
+</html>

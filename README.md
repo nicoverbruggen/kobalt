@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/kobalt.svg" alt="Kobalt" width="320" height="208">
+  <img src="assets/logos/kobalt-stacked-vertical-bare.svg" alt="Kobalt" width="118" height="124">
 </p>
 
 **Kobalt is an EPUB reader with a Qt reading interface. Its rendering engine is [Blaze](doc/engines.md), Kobalt’s fork of CREngine, which is optimized for low-power, single core ARM chips.**

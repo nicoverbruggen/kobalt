@@ -348,15 +348,10 @@ QStringList EngineDocument::chapterSourcePositions(const QVector<ChapterLink> &c
                                                    const std::function<bool()> &current) const
 {
     QStringList positions;
-    QVector<int> entries(spineItemCount_, 0);
-    for (const auto &chapter : chapters) {
+    for (const auto &chapter : chapters)
         positions.append(source_->mapPosition(chapter.position));
-        const int item = spineItemIndex(positions.last());
-        if (item >= 0 && item < entries.size())
-            ++entries[item];
-    }
-    // Entries of a spine item without its text all point to its start. Only
-    // entries that share one need a read of its XHTML to tell them apart.
+    // An unloaded item's placeholder points to the file start. Even its only
+    // TOC entry can target a fragment after text from the previous chapter.
     const auto resolve = [&] {
         auto &boundaries = source_->boundaries;
         if (boundaries.status == ReaderSource::Boundaries::Unchecked
@@ -364,7 +359,8 @@ QStringList EngineDocument::chapterSourcePositions(const QVector<ChapterLink> &c
             boundaries.tocPending = true;
         for (int i = 0; i < chapters.size(); ++i) {
             const int item = spineItemIndex(positions[i]);
-            if ((item >= windowFirst_ && item <= windowLast_) || entries.value(item) < 2)
+            if (item < 0 || item >= spineItemCount_
+                || (item >= windowFirst_ && item <= windowLast_))
                 continue;
             bool deferred = false;
             const auto position = chapterBoundaryPosition(chapters, i, &deferred);

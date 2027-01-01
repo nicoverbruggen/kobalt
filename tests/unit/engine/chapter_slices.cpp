@@ -2278,6 +2278,31 @@ int main(int argc, char **argv)
         }
     }
     {
+        // The last file finishes the previous chapter before its only TOC destination.
+        auto files = styledBook(
+                {}, "<p>First chapter</p>",
+                { { "end.xhtml",
+                    test::publisherHtml("<p>Two more words</p><h2 id='license'>License</h2>"
+                                        "<p>Terms apply</p>") },
+                  { "nav.xhtml",
+                    test::publisherHtml("<nav epub:type='toc'><ol>"
+                                        "<li><a href='text.xhtml'>Text</a></li>"
+                                        "<li><a href='end.xhtml#license'>License</a></li>"
+                                        "</ol></nav>") } },
+                "<itemref idref=\"end.xhtml\"/>");
+        files["book.opf"].replace("href=\"nav.xhtml\"", "href=\"nav.xhtml\" properties=\"nav\"");
+        EngineDocument model(test::readerFonts());
+        open(model, files);
+        model.setChapterSlices(2);
+        QString error;
+        require(model.showSpineItems(0, 0, &error), qPrintable(error));
+        while (model.refinePageEstimate()) { }
+        const auto counts = model.wordCounts();
+        require(counts.total == 8 && counts.chapters.size() == 2 && counts.chapters[0].words == 5
+                        && counts.chapters[1].firstWord == 5 && counts.chapters[1].words == 3,
+                "A lone chapter anchor in an unloaded file counted from the file start");
+    }
+    {
         // Several chapters can share a spine item that has no text to count.
         auto files = styledBook(
                 {}, "<p>" + prose(1, 30) + "</p>",

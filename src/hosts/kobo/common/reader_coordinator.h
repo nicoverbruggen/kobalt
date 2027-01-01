@@ -172,7 +172,7 @@ private:
     void observeBattery(NativeBatteryStatus status, bool fresh);
     void sampleBattery(NativeBatteryStatus status, bool fresh = false);
     void provideBatteryReport(ReaderHostServices &services);
-    ReaderHostServices servicesForReader() const;
+    ReaderHostServices servicesForReader();
     kobalt::NativeAuthorization *authorization;
     QVector<std::function<void()>> cleanupCallbacks;
     QTimer timer;
@@ -259,8 +259,6 @@ private:
     bool profilePrepared = false;
     // The interface fonts are registered; the Home sleep screen reuses them.
     bool interfaceFontsLoaded = false;
-    bool dictionariesPrepared = false;
-    QString dictionariesToPrepare() const;
     std::shared_ptr<kobalt::reader::PreparedControls> preparedControls;
     // A new preparation or storage handoff invalidates the queued part's preferences.
     unsigned controlRequest = 0;

@@ -3,6 +3,8 @@
 #include <memory>
 #include <functional>
 #include <QHash>
+#include <QThread>
+#include <atomic>
 
 namespace kobalt {
 // File-backed indexes and dictzip chunks keep large dictionaries off the heap.
@@ -22,13 +24,39 @@ private:
     std::unique_ptr<Data> data;
 };
 
+// One scan per storage mount. Only the GUI thread sees the published choices.
+class FolderDictionaryScan final : public QThread
+{
+    Q_OBJECT
+public:
+    explicit FolderDictionaryScan(QString directory);
+    ~FolderDictionaryScan() override;
+    void startOnce();
+    void cancel();
+
+signals:
+    void choicesChanged();
+
+private:
+    friend class FolderDictionaries;
+    void run() override;
+    const QString directory;
+    QVector<DictionaryChoice> entries;
+    std::atomic<unsigned> generation{ 0 };
+    unsigned request = 0;
+    bool started = false;
+};
+
 // User-supplied StarDict files, separate from downloaded dictionaries.
 // Preparation writes derived indexes beside the files, on a worker.
-class FolderDictionaries final : public DictionaryService
+class FolderDictionaries final : public QObject, public DictionaryService
 {
 public:
     static void prepare(const QString &directory, const std::function<bool()> &cancelled = {});
     explicit FolderDictionaries(QString directory,
+                                std::unique_ptr<DictionaryService> fallback = {});
+
+    explicit FolderDictionaries(FolderDictionaryScan &scan,
                                 std::unique_ptr<DictionaryService> fallback = {});
 
     QVector<DictionaryChoice> choices() const override;

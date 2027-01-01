@@ -110,6 +110,7 @@ void StockStorageHandoff::begin(State next)
     if (state == State::Available) {
         sessionStorageAvailable.store(false);
         ++stockGeneration;
+        nickel::dictionaryScan().cancel();
         if (next != State::Shutdown) {
             mainthread::AllowBlocking allow("host checkpoint");
             storage::blockPreviewWork(true);
@@ -704,6 +705,7 @@ bool NativeLifecycle::interceptShutdown(QObject *manager, Shutdown mode)
     if (mode != Shutdown::Reboot && !active->storageBlocked() && active->preparePowerScreen)
         active->preparePowerScreen(mode);
     active->poweringOff = true;
+    nickel::dictionaryScan().cancel();
     // USB export has already released the book. Do not touch exported storage.
     if (active->exported) {
         sessionStorageAvailable.store(false);

@@ -16,28 +16,6 @@ class StartScreen;
 }
 
 namespace nickel {
-// A local book can be the first book after startup or USB. The opening
-// worker prepares the same dictionaries as a book opened through Nickel.
-struct LibraryDictionaries
-{
-    QString directory;
-    std::function<void()> prepared;
-
-    void bind(ReaderLifecycleController &controller) const
-    {
-        if (directory.isEmpty())
-            return;
-        controller.setUserDictionaryDirectory(directory);
-        // A cancelled or failed opening must leave the next one eligible.
-        QObject::connect(&controller, &ReaderLifecycleController::opened, &controller,
-                         [&controller, done = prepared]() mutable {
-                             controller.setUserDictionaryDirectory({});
-                             if (done)
-                                 std::exchange(done, {})();
-                         });
-    }
-};
-
 // The Library is a page in Nickel's view stack. Local documents open inside
 // the page. A book from My Books must go through Nickel's own opening action.
 class LibrarySession final : public QWidget
@@ -46,8 +24,7 @@ class LibrarySession final : public QWidget
 public:
     LibrarySession(storage::Paths paths, EngineFontInputs fonts, QString placeholder,
                    std::function<ReaderHostServices()> services, QString root,
-                   library::Scanner::Catalogue catalogue = {},
-                   LibraryDictionaries dictionaries = {});
+                   library::Scanner::Catalogue catalogue = {});
     ~LibrarySession() override;
 
     std::function<bool(const QString &identity)> canOpenLockedBook;

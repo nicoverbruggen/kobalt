@@ -2,7 +2,7 @@
 
 #include "fixture.h"
 #include "dictionaries/stardict.h"
-#include "hosts/kobo/common/library_session.h"
+#include "hosts/shared/reader_lifecycle_controller.h"
 #include "support/dictionary_fixture.h"
 #include "hosts/shared/canvas.h"
 #include "hosts/shared/start_screen.h"
@@ -22,9 +22,11 @@ void DesktopTests::readerReusesEmbeddedControls()
     QVERIFY(writeBook(directory.path(), "next.epub", test::songbook(18)));
     const auto dictionaries = directory.filePath("dictionaries");
     test::dictionary::singleEntry(dictionaries + "/Fixture", "en", "quartz", "<p>Mineral</p>");
-    const auto dictionary = [dictionaries] {
-        return std::make_unique<FolderDictionaries>(dictionaries);
-    };
+    FolderDictionaryScan scan(dictionaries);
+    FolderDictionaries live(scan);
+    int prepared = 0;
+    live.choicesChanged = [&] { ++prepared; };
+    const auto dictionary = [&scan] { return std::make_unique<FolderDictionaries>(scan); };
     shell::WidgetCanvas canvas(nullptr, QGraphicsItem::NoCache);
     canvas.resize(600, 800);
     canvas.setContent(new QWidget);
@@ -35,14 +37,16 @@ void DesktopTests::readerReusesEmbeddedControls()
             [&] {
                 auto host = desktop::readerHostServices();
                 host.integrations.dictionary = dictionary;
+                host.lifecycle.firstPagePainted = [&](std::function<void()> accepted) {
+                    scan.startOnce();
+                    accepted();
+                };
                 host.display.parent = canvas.content;
                 host.lifecycle.suspended = [] { return false; };
                 return host;
             },
             [](Qt::ScreenOrientation) {}, nullptr, {}, {}, nullptr,
             ReaderLifecycleController::Startup::OpeningBook);
-    int prepared = 0;
-    nickel::LibraryDictionaries{ dictionaries, [&] { ++prepared; } }.bind(controller);
     const auto drain = qScopeGuard([&] {
         controller.closeForShutdown();
         if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
@@ -52,7 +56,8 @@ void DesktopTests::readerReusesEmbeddedControls()
             [&] { controller.window()->show(); });
     controller.open(directory.filePath("first.epub"), canvas.pixelSize());
     QTRY_VERIFY_WITH_TIMEOUT(controller.reading(), 10000);
-    QCOMPARE(dictionary()->lookup(controller.path(), "quartz").html, "<p>Mineral</p>");
+    QTRY_COMPARE(prepared, 1);
+    QCOMPARE(live.lookup(controller.path(), "quartz").html, "<p>Mineral</p>");
     QCOMPARE(prepared, 1);
     QPointer<ReaderWindow> reader = controller.window();
     QPointer<QWidget> page = reader->findChild<QWidget *>("readingPage");

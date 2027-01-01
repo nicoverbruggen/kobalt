@@ -1,6 +1,7 @@
 #include "stardict.h"
 #include "support/main_thread.h"
 #include "support/diagnostics.h"
+#include "support/qt_compat.h"
 #include "storage/reader_storage.h"
 #include "support/strings.h"
 #include <QFile>
@@ -231,14 +232,31 @@ struct Body
     }
 };
 
+// Cache only content errors. Failed reads, writes and cancellation must remain retryable.
+bool invalid(bool &malformed, const QFile &source, QString *error, const QString &reason)
+{
+    malformed = source.error() == QFile::NoError;
+    return fail(error, reason);
+}
+
 bool index(const QString &path, int suffix, quint32 bodyLength, quint32 wordCount, QString *error,
-           const std::function<bool()> &cancelled, quint32 expectedCount,
-           const std::function<void(quint32)> &progress)
+           const std::function<bool()> &cancelled, quint32 expectedCount, bool &malformed,
+           const std::function<void(quint32)> &progress, quint64 expectedSize = 0)
 {
     QFile file(path);
     mainthread::BlockingOperation blockingOperation("dictionary-index-write");
     QSaveFile positions(path + ".kobalt");
-    if (!file.open(QIODevice::ReadOnly) || !positions.open(QIODevice::WriteOnly))
+    if (!file.open(QIODevice::ReadOnly))
+        return fail(error, strings::get("dictionaries.cannot_read_dictionary_index"));
+    if (suffix == 8) {
+        const auto size = file.size();
+        if (size <= 0 || file.error() != QFile::NoError)
+            return fail(error, strings::get("dictionaries.cannot_read_dictionary_index"));
+        if (quint64(size) != expectedSize)
+            return invalid(malformed, file, error,
+                           strings::get("dictionaries.stardict_index_size_differs"));
+    }
+    if (!positions.open(QIODevice::WriteOnly))
         return fail(error, strings::get("dictionaries.cannot_read_dictionary_index"));
     QByteArray previous;
     quint32 count = 0;
@@ -249,13 +267,15 @@ bool index(const QString &path, int suffix, quint32 bodyLength, quint32 wordCoun
             progress(count);
         const qint64 position = file.pos();
         if (position > 0xffffffffLL)
-            return fail(error, strings::get("dictionaries.dictionary_index_is_too_large"));
+            return invalid(malformed, file, error,
+                           strings::get("dictionaries.dictionary_index_is_too_large"));
         QByteArray word;
         bool ended = false;
         for (int i = 0; i < 256; ++i) {
             char c;
             if (!file.getChar(&c))
-                break;
+                return invalid(malformed, file, error,
+                               strings::get("dictionaries.invalid_stardict_index"));
             if (!c) {
                 ended = true;
                 break;
@@ -265,12 +285,13 @@ bool index(const QString &path, int suffix, quint32 bodyLength, quint32 wordCoun
         const auto value = file.read(suffix);
         if (!ended || word.isEmpty() || QString::fromUtf8(word).toUtf8() != word
             || value.size() != suffix || (!previous.isEmpty() && compare(previous, word) > 0))
-            return fail(error, strings::get("dictionaries.invalid_stardict_index"));
+            return invalid(malformed, file, error,
+                           strings::get("dictionaries.invalid_stardict_index"));
         if (suffix == 8
                     ? quint64(be32(value.constData())) + be32(value.constData() + 4) > bodyLength
                     : be32(value.constData()) >= wordCount)
-            return fail(error,
-                        strings::get("dictionaries.dictionary_index_points_outside_its_data"));
+            return invalid(malformed, file, error,
+                           strings::get("dictionaries.dictionary_index_points_outside_its_data"));
         char bytes[4];
         qToBigEndian<quint32>(position, reinterpret_cast<uchar *>(bytes));
         if (positions.write(bytes, 4) != 4)
@@ -278,8 +299,11 @@ bool index(const QString &path, int suffix, quint32 bodyLength, quint32 wordCoun
         previous = word;
         ++count;
     }
+    if (file.error() != QFile::NoError)
+        return fail(error, strings::get("dictionaries.cannot_read_dictionary_index"));
     if (count != expectedCount)
-        return fail(error, strings::get("dictionaries.stardict_word_count_differs_from_its_index"));
+        return invalid(malformed, file, error,
+                       strings::get("dictionaries.stardict_word_count_differs_from_its_index"));
     if (!positions.commit())
         return fail(error, strings::get("dictionaries.cannot_save_dictionary_index"));
     return true;
@@ -371,17 +395,20 @@ struct StarDict::Data
 StarDict::StarDict() = default;
 StarDict::~StarDict() = default;
 
-bool StarDict::prepare(const QString &directory, const QString &id, QString *error,
-                       const std::function<bool()> &cancelled,
-                       const std::function<void(qint64, qint64)> &progress)
+static bool prepareFiles(const QString &directory, const QString &id, QString *error,
+                         bool &malformed, const std::function<bool()> &cancelled,
+                         const std::function<void(qint64, qint64)> &progress)
 {
     const auto prefix = QDir(directory).filePath(id);
     QFile ifo(prefix + ".ifo");
     if (!ifo.open(QIODevice::ReadOnly) || ifo.size() > 65536)
         return fail(error, strings::get("dictionaries.missing_stardict_metadata"));
     const auto text = ifo.readAll();
+    if (ifo.error() != QFile::NoError)
+        return fail(error, strings::get("dictionaries.missing_stardict_metadata"));
     if (!text.startsWith("StarDict's dict ifo file\n"))
-        return fail(error, strings::get("dictionaries.invalid_stardict_metadata"));
+        return invalid(malformed, ifo, error,
+                       strings::get("dictionaries.invalid_stardict_metadata"));
     QMap<QByteArray, QByteArray> values;
     for (const auto &line : text.split('\n')) {
         int at = line.indexOf('=');
@@ -393,35 +420,53 @@ bool StarDict::prepare(const QString &directory, const QString &id, QString *err
     const auto version = values.value("version");
     if (!valid || !words || (version != "2.4.2" && version != "3.0.0")
         || values.value("idxoffsetbits", "32") != "32" || values["sametypesequence"] != "h")
-        return fail(error, strings::get("dictionaries.unsupported_stardict_format"));
+        return invalid(malformed, ifo, error,
+                       strings::get("dictionaries.unsupported_stardict_format"));
     const auto indexSize = values["idxfilesize"].toULongLong(&valid);
-    if (!valid || indexSize != quint64(QFile(prefix + ".idx").size()))
-        return fail(error, strings::get("dictionaries.stardict_index_size_differs"));
+    if (!valid)
+        return invalid(malformed, ifo, error,
+                       strings::get("dictionaries.stardict_index_size_differs"));
     Body body;
     const auto path = bodyPath(prefix);
-    if (!body.open(path))
+    if (!body.open(path)) {
+        malformed = body.file.isOpen() && body.file.error() == QFile::NoError;
         return fail(error,
                     path.endsWith(".dz")
                             ? strings::get("dictionaries.invalid_dictzip_data")
                             : strings::get("dictionaries.dictionary_definition_is_damaged"));
+    }
     const quint32 synonyms = values.value("synwordcount", "0").toUInt(&valid);
     const bool hasSynonyms = QFile::exists(prefix + ".syn");
-    if (!valid || (synonyms && !hasSynonyms))
+    if (synonyms && !hasSynonyms)
         return fail(error, strings::get("dictionaries.missing_stardict_inflection_index"));
+    if (!valid)
+        return invalid(malformed, ifo, error,
+                       strings::get("dictionaries.missing_stardict_inflection_index"));
     const qint64 total = qint64(words) + synonyms;
-    if (!index(prefix + ".idx", 8, body.length, words, error, cancelled, words, [&](quint32 count) {
-            if (progress)
-                progress(count, total);
-        }))
+    if (!index(
+                prefix + ".idx", 8, body.length, words, error, cancelled, words, malformed,
+                [&](quint32 count) {
+                    if (progress)
+                        progress(count, total);
+                },
+                indexSize))
         return false;
     if (hasSynonyms
-        && !index(prefix + ".syn", 4, body.length, words, error, cancelled, synonyms,
+        && !index(prefix + ".syn", 4, body.length, words, error, cancelled, synonyms, malformed,
                   [&](quint32 count) {
                       if (progress)
                           progress(qint64(words) + count, total);
                   }))
         return false;
     return true;
+}
+
+bool StarDict::prepare(const QString &directory, const QString &id, QString *error,
+                       const std::function<bool()> &cancelled,
+                       const std::function<void(qint64, qint64)> &progress)
+{
+    bool malformed = false;
+    return prepareFiles(directory, id, error, malformed, cancelled, progress);
 }
 
 bool StarDict::open(const QString &directory, const QString &id, QString *error)
@@ -534,64 +579,116 @@ DictionaryResult StarDict::lookup(const QString &word)
     return result;
 }
 
-void FolderDictionaries::prepare(const QString &directory, const std::function<bool()> &cancelled)
+namespace {
+struct PendingIndex
+{
+    QString file;
+    QByteArray fingerprint;
+};
+
+QByteArray fingerprint(const QString &file)
+{
+    const auto prefix = file.left(file.size() - 4);
+    const auto body = bodyPath(prefix);
+    QByteArray result;
+    if (body.endsWith(".dict"))
+        result = "plain\n";
+    for (const auto &path : { file, prefix + ".idx", body, prefix + ".syn" }) {
+        const QFileInfo source(path);
+        result += QByteArray::number(source.size()) + ':'
+                + QByteArray::number(source.lastModified().toMSecsSinceEpoch()) + '\n';
+    }
+    return result;
+}
+
+bool matches(const QString &path, const QByteArray &expected)
+{
+    QFile record(path);
+    return record.open(QIODevice::ReadOnly) && record.size() == expected.size()
+            && record.readAll() == expected;
+}
+
+void prepareFolder(const QString &directory, const std::function<bool()> &cancelled,
+                   const std::function<void(const QStringList &)> &publish)
 {
     DiagnosticOperation scan("dictionary-scan");
     mainthread::BlockingOperation operation("dictionary-index-write");
     QDirIterator files(directory, { "*.ifo" }, QDir::Files | QDir::NoSymLinks,
                        QDirIterator::Subdirectories);
-    int checked = 0, cached = 0, added = 0;
+    QVector<PendingIndex> pending;
+    QStringList ready;
+    int checked = 0;
     while (files.hasNext() && checked < 2048) {
         ++checked;
         const auto file = files.next();
         if (cancelled && cancelled())
             return;
         const auto marker = file + ".kobalt-ready";
-        const QFileInfo info(file);
-        const auto prefix = info.path() + '/' + info.completeBaseName();
-        const auto body = bodyPath(prefix);
-        QByteArray fingerprint;
-        if (body.endsWith(".dict"))
-            fingerprint = "plain\n";
-        for (const auto &path : { file, prefix + ".idx", body, prefix + ".syn" }) {
-            const QFileInfo source(path);
-            fingerprint += QByteArray::number(source.size()) + ':'
-                    + QByteArray::number(source.lastModified().toMSecsSinceEpoch()) + '\n';
-        }
-        QFile previous(marker);
-        if (previous.open(QIODevice::ReadOnly) && previous.readAll() == fingerprint
-            && QFile::exists(prefix + ".idx.kobalt")
+        const auto prefix = file.left(file.size() - 4);
+        const auto stamp = fingerprint(file);
+        if (matches(marker, stamp) && QFile::exists(prefix + ".idx.kobalt")
             && (!QFile::exists(prefix + ".syn") || QFile::exists(prefix + ".syn.kobalt"))) {
-            ++cached;
+            ready.append(file);
             continue;
         }
-        previous.close();
         QFile::remove(marker);
-        QString error;
-        if (!StarDict::prepare(info.path(), info.completeBaseName(), &error, cancelled))
-            continue;
-        // Without the marker the folder is only prepared again next time.
-        if (storage::writeFileAtomically(marker, fingerprint, "dictionary-ready-write"))
-            ++added;
+        if (!matches(file + ".kobalt-invalid", "1\n" + stamp))
+            pending.append({ file, stamp });
     }
+    // Existing choices need not wait for an unrelated dictionary to be indexed.
+    if (publish && !ready.isEmpty())
+        publish(ready);
+    QStringList added;
+    for (const auto &item : pending) {
+        if (cancelled && cancelled())
+            return;
+        const QFileInfo info(item.file);
+        const auto invalidPath = item.file + ".kobalt-invalid";
+        bool malformed = false;
+        QString error;
+        const bool ok = prepareFiles(info.path(), info.completeBaseName(), &error, malformed,
+                                     cancelled, {});
+        if (cancelled && cancelled())
+            return;
+        if (fingerprint(item.file) != item.fingerprint)
+            continue;
+        if (!ok) {
+            diagnostic("dictionary-index-failed", { { "reason", error }, { "invalid", malformed } },
+                       DiagnosticSeverity::Warning);
+            if (malformed)
+                storage::writeFileAtomically(invalidPath, "1\n" + item.fingerprint,
+                                             "dictionary-invalid-write");
+            continue;
+        }
+        QFile::remove(invalidPath);
+        if (storage::writeFileAtomically(item.file + ".kobalt-ready", item.fingerprint,
+                                         "dictionary-ready-write"))
+            added.append(item.file);
+    }
+    if (publish && !added.isEmpty())
+        publish(added);
     if (diagnosticsActive())
         diagnostic("dictionary-scan-counts",
-                   { { "cached", cached },
-                     { "attempted", checked - cached },
-                     { "added", added },
-                     { "skipped_invalid", 0 } },
+                   { { "cached", int(ready.size()) },
+                     { "attempted", int(pending.size()) },
+                     { "added", int(added.size()) },
+                     { "skipped_invalid", int(checked - ready.size() - pending.size()) } },
                    false);
 }
 
-FolderDictionaries::FolderDictionaries(QString directory,
-                                       std::unique_ptr<DictionaryService> fallback)
-    : directory(std::move(directory)), fallback(std::move(fallback))
+bool choiceLess(const DictionaryChoice &a, const DictionaryChoice &b)
 {
-    QDirIterator files(this->directory, { "*.ifo.kobalt-ready" }, QDir::Files | QDir::NoSymLinks,
-                       QDirIterator::Subdirectories);
-    while (files.hasNext() && entries.size() < 2048) {
-        auto path = files.next();
-        path.chop(int(QStringLiteral(".kobalt-ready").size()));
+    const int order = QString::compare(a.name, b.name, Qt::CaseInsensitive);
+    return order ? order < 0 : a.id < b.id;
+}
+
+QVector<DictionaryChoice> readChoices(const QString &directory, const QStringList &paths,
+                                      const std::function<bool()> &cancelled = {})
+{
+    QVector<DictionaryChoice> entries;
+    for (const auto &path : paths) {
+        if (cancelled && cancelled())
+            return {};
         QFile metadata(path);
         if (!metadata.open(QIODevice::ReadOnly) || metadata.size() > 65536)
             continue;
@@ -602,16 +699,93 @@ FolderDictionaries::FolderDictionaries(QString directory,
             if (line.startsWith("lang="))
                 language = line.mid(5).trimmed();
         }
-        const auto relative = QDir(this->directory).relativeFilePath(path.left(path.size() - 4));
+        const auto relative = QDir(directory).relativeFilePath(path.left(path.size() - 4));
         entries.append({ dictionaryIds::folder + relative,
                          name.isEmpty() ? QFileInfo(path).completeBaseName() : name, language,
                          false });
     }
-    std::sort(entries.begin(), entries.end(),
-              [](const DictionaryChoice &a, const DictionaryChoice &b) {
-                  const int order = QString::compare(a.name, b.name, Qt::CaseInsensitive);
-                  return order ? order < 0 : a.id < b.id;
-              });
+    std::sort(entries.begin(), entries.end(), choiceLess);
+    return entries;
+}
+
+} // namespace
+
+void FolderDictionaries::prepare(const QString &directory, const std::function<bool()> &cancelled)
+{
+    prepareFolder(directory, cancelled, {});
+}
+
+FolderDictionaries::FolderDictionaries(QString directory,
+                                       std::unique_ptr<DictionaryService> fallback)
+    : directory(std::move(directory)), fallback(std::move(fallback))
+{
+    QDirIterator files(this->directory, { "*.ifo.kobalt-ready" }, QDir::Files | QDir::NoSymLinks,
+                       QDirIterator::Subdirectories);
+    QStringList paths;
+    while (files.hasNext() && paths.size() < 2048) {
+        auto path = files.next();
+        path.chop(int(QStringLiteral(".kobalt-ready").size()));
+        paths.append(path);
+    }
+    entries = readChoices(this->directory, paths);
+}
+
+FolderDictionaryScan::FolderDictionaryScan(QString directory) : directory(std::move(directory)) { }
+
+FolderDictionaryScan::~FolderDictionaryScan()
+{
+    cancel();
+    wait();
+}
+
+void FolderDictionaryScan::startOnce()
+{
+    if (started || isRunning())
+        return;
+    started = true;
+    request = generation.load();
+    start(QThread::LowPriority);
+}
+
+void FolderDictionaryScan::cancel()
+{
+    ++generation;
+    started = false;
+    entries.clear();
+}
+
+void FolderDictionaryScan::run()
+{
+    const auto stopped = [this] { return request != generation.load(); };
+    prepareFolder(directory, stopped, [this, stopped, ticket = request](const QStringList &paths) {
+        const auto choices = readChoices(directory, paths, stopped);
+        if (stopped() || choices.isEmpty())
+            return;
+        qt::invoke(
+                this,
+                [this, ticket, choices] {
+                    if (generation.load() != ticket)
+                        return;
+                    const auto previous = entries.size();
+                    entries += choices;
+                    if (previous)
+                        std::inplace_merge(entries.begin(), entries.begin() + previous,
+                                           entries.end(), choiceLess);
+                    emit choicesChanged();
+                },
+                Qt::QueuedConnection);
+    });
+}
+
+FolderDictionaries::FolderDictionaries(FolderDictionaryScan &scan,
+                                       std::unique_ptr<DictionaryService> fallback)
+    : directory(scan.directory), entries(scan.entries), fallback(std::move(fallback))
+{
+    connect(&scan, &FolderDictionaryScan::choicesChanged, this, [this, &scan] {
+        entries = scan.entries;
+        if (choicesChanged)
+            choicesChanged();
+    });
 }
 
 QVector<DictionaryChoice> FolderDictionaries::choices() const

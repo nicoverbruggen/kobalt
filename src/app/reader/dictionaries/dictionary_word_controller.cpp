@@ -34,6 +34,14 @@ DictionaryWordController::~DictionaryWordController()
 void DictionaryWordController::initialize(std::unique_ptr<DictionaryService> service,
                                           bool downloadable)
 {
+    service->choicesChanged = [this] {
+        if (dictionaryIds::has(book.dictionaryChoice(), dictionaryIds::folder)) {
+            QString error;
+            dictionary->select(book.identity(), book.dictionaryChoice(), &error);
+        }
+        if (dictionaryPanel.built())
+            dictionaryPanel->setChoices(dictionary->choices());
+    };
     if (downloadable) {
         auto manager = std::make_unique<DictionaryManager>(book.paths().directory + "/dictionaries",
                                                            std::move(service));

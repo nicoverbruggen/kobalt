@@ -37,6 +37,58 @@ void replace32(QByteArray &bytes, int at, quint32 value)
     qToLittleEndian(value, reinterpret_cast<uchar *>(bytes.data() + at));
 }
 
+void checkFolderRetry(const QString &folder)
+{
+    const auto prefix = folder + "/sample";
+    const auto invalid = prefix + ".ifo.kobalt-invalid";
+    const auto ready = prefix + ".ifo.kobalt-ready";
+    test::dictionary::singleEntry(folder, "sample", "word", "definition");
+    QFile ifo(prefix + ".ifo");
+    require(ifo.open(QIODevice::ReadOnly), "Read dictionary metadata");
+    const auto metadata = ifo.readAll();
+    ifo.close();
+    save(ifo.fileName(), metadata + "synwordcount=1\n");
+    FolderDictionaries::prepare(folder);
+    require(!QFile::exists(invalid), "Missing synonym file should remain retryable");
+    save(ifo.fileName(), QByteArray(metadata).replace("wordcount=1", "wordcount=20"));
+    int checks = 0;
+    FolderDictionaries::prepare(folder, [&] { return ++checks == 3; });
+    require(!QFile::exists(invalid) && !QFile::exists(ready), "Cancellation is retryable");
+    FolderDictionaries::prepare(folder);
+    require(QFile::exists(invalid) && !QFile::exists(ready), "Remember a late count mismatch");
+    checks = 0;
+    FolderDictionaries::prepare(folder, [&] {
+        ++checks;
+        return false;
+    });
+    require(checks == 1, "An unchanged invalid dictionary reached the indexer again");
+
+    save(ifo.fileName(), metadata);
+    const auto output = prefix + ".idx.kobalt";
+    require(QDir().mkdir(output), "Block the derived index write");
+    FolderDictionaries::prepare(folder);
+    require(!QFile::exists(ready), "Write failure published a dictionary");
+    require(QDir().rmdir(output), "Unblock the index write");
+    FolderDictionaries::prepare(folder);
+    require(QFile::exists(ready) && !QFile::exists(invalid),
+            "Retry a repaired dictionary after a transient write failure");
+
+    FolderDictionaryScan scan(folder);
+    FolderDictionaries live(scan);
+    scan.startOnce();
+    require(scan.wait(5000), "Finish the old scan");
+    scan.cancel();
+    QCoreApplication::processEvents();
+    require(live.choices().isEmpty(), "Published queued choices after USB handoff");
+    test::dictionary::singleEntry(folder, "alpha", "other", "another");
+    scan.startOnce();
+    require(scan.wait(5000), "Rescan after storage returns");
+    QCoreApplication::processEvents();
+    require(live.choices().size() == 2 && live.choices().first().name == "alpha",
+            "New and cached dictionaries should be sorted together");
+    require(live.lookup("book", "other").html == "another", "Reader missed new choices");
+}
+
 // A Polish dictionary with a plain body, no language tag and a separate inflection index.
 void checkStarDict3(const QString &directory)
 {
@@ -718,6 +770,7 @@ int main(int argc, char **argv)
             "<p>A domesticated animal with a definition crossing compressed chunks.</p>"),
             second("<p>\xd9\x83\xd8\xaa\xd8\xa7\xd8\xa8</p>");
     checkDictzip(temp.path() + "/dictzip-validation", first + second);
+    checkFolderRetry(temp.path() + "/retry");
     checkStarDict3(temp.path() + "/stardict3");
     checkBookSpellings(temp.path() + "/spellings");
     checkRepeatedHeadwords(temp.path() + "/repeated");

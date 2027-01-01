@@ -875,7 +875,7 @@ void ReaderCoordinator::loadResources(const QJsonObject &globalPreferences, bool
               {},
               restart,
               environment_.paths.customPins(),
-              dictionariesToPrepare(),
+              {},
               true,
               {},
               localFallbackPosition,
@@ -896,7 +896,6 @@ void ReaderCoordinator::loadResources(const QJsonObject &globalPreferences, bool
                     fail(strings::get("reader_controller.native_publication_service_closed"));
                     return;
                 }
-                dictionariesPrepared = true;
                 run.nativeProgress->setPackagePath(outcome.packagePath);
                 run.expectedHash = run.session->sourceHash();
                 run.openingTimings["resource_cache"] = run.session->resourceStats();

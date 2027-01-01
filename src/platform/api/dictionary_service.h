@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <QString>
 #include <QUrl>
 #include <QVector>
@@ -42,6 +43,8 @@ inline QString withoutPrefix(const QString &id, const char *prefix)
 class DictionaryService
 {
 public:
+    // A folder scan can publish more dictionaries while the book stays open.
+    std::function<void()> choicesChanged;
     virtual ~DictionaryService() = default;
     virtual QVector<DictionaryChoice> choices() const = 0;
 

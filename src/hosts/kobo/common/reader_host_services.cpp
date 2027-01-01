@@ -3,9 +3,9 @@
 #include "clocks.h"
 #include <QKeyEvent>
 #include "reader_host_services.h"
+#include "dictionary_scan.h"
 #include "native_dictionary.h"
 #include "native_font_scale.h"
-#include "dictionaries/stardict.h"
 #include "native_keyboard.h"
 #include "native_sync_network.h"
 #include "native_lifecycle.h"
@@ -295,8 +295,8 @@ ReaderHostServices readerHostServices()
     result.display.cancelAnimation = cancelPageAnimation;
     result.hardware.light = [](QWidget *anchor) { return std::make_unique<Light>(anchor); };
     result.integrations.dictionary = [] {
-        return std::make_unique<FolderDictionaries>(
-                QStringLiteral(KOBALT_CONFIG_DIR "/dictionaries"), std::make_unique<Dictionary>());
+        return std::make_unique<FolderDictionaries>(dictionaryScan(),
+                                                    std::make_unique<Dictionary>());
     };
     result.integrations.keyboard = [](QWidget *parent, QWidget *editor) {
         return std::make_unique<Keyboard>(parent, editor);

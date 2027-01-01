@@ -222,7 +222,7 @@ void ReaderCoordinator::sampleBattery(NativeBatteryStatus status, bool fresh)
         batteryHistory->consider(*battery);
 }
 
-ReaderHostServices ReaderCoordinator::servicesForReader() const
+ReaderHostServices ReaderCoordinator::servicesForReader()
 {
     auto services = readerHostServices();
     if (environment_.setSystemGrayscale)
@@ -236,6 +236,15 @@ ReaderHostServices ReaderCoordinator::servicesForReader() const
     services.integrations.setAutomaticBookOpening = bindings_.setAutomaticBookOpening;
     services.integrations.showKobaltLibrary = bindings_.showKobaltLibrary;
     services.integrations.setShowKobaltLibrary = bindings_.setShowKobaltLibrary;
+    services.lifecycle.firstPagePainted = [this](std::function<void()> accepted) {
+        if (NativeLifecycle::onboardSettingsAvailable())
+            dictionaryScan().startOnce();
+#ifdef KOBALT_PACKAGE_READER
+        if (const auto finish = finishMigrationOnFirstPage())
+            return finish(std::move(accepted));
+#endif
+        accepted();
+    };
     if (bindings_.configureWifiPower)
         bindings_.configureWifiPower(services, lifecycle);
     return services;
@@ -519,7 +528,6 @@ ReaderCoordinator::ReaderCoordinator(ReaderEnvironment &environment, Coordinator
         environment_.invalidateAssets();
         // The files can change while the computer has the storage.
         interfaceFontsLoaded = false;
-        dictionariesPrepared = false;
         ++controlRequest;
         preparedControls.reset();
         preparedPage.reset();
@@ -831,7 +839,6 @@ kobalt::ReaderWindow *ReaderCoordinator::createReader(bool koboCloud)
             run.reader->recentBookUnavailable();
     };
 #ifdef KOBALT_PACKAGE_READER
-    services.lifecycle.firstPagePainted = finishMigrationOnFirstPage();
     services.integrations.checkForUpdate = updateCheck();
 #endif
     services.display.presentation = [this, identity = run.identity](QWidget *reader) {
@@ -1303,11 +1310,6 @@ void ReaderCoordinator::preloadLastBook()
         diagnostic("reader-preload-worker-unavailable", {}, DiagnosticSeverity::Warning);
 }
 
-QString ReaderCoordinator::dictionariesToPrepare() const
-{
-    return dictionariesPrepared ? QString() : QStringLiteral(KOBALT_CONFIG_DIR "/dictionaries");
-}
-
 void ReaderCoordinator::startPreload(const QString &identity, const QString &path,
                                      QJsonObject saved, const QJsonObject &stored,
                                      const native::PublicationEndpoint &source)
@@ -1359,7 +1361,7 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
                     {},
                     false,
                     environment_.paths.customPins(),
-                    dictionariesToPrepare(),
+                    {},
                     true },
                   [guard, session, identity, path](const OpeningResult &outcome) {
                       if (!guard || guard->preload.session.get() != session)
@@ -1373,8 +1375,6 @@ void ReaderCoordinator::startPreload(const QString &identity, const QString &pat
                       auto kept = usable ? self.preload.session->retained() : nullptr;
                       diagnostic("book-preload-end",
                                  { { "ready", bool(kept) }, { "elapsed_ms", elapsed } });
-                      if (usable)
-                          self.dictionariesPrepared = true;
                       self.preload.lease->cancel();
                       self.preload.session.reset();
                       self.preload.lease.reset();
@@ -1560,10 +1560,6 @@ void ReaderCoordinator::showLibraryPage()
         services.lifecycle.sleepPrivacyChanged = [this](const QString &identity, bool hidden) {
             homeSleep->setPrivacy(identity, hidden);
         };
-#ifdef KOBALT_PACKAGE_READER
-        // A Library book can be the first reader shown after an update.
-        services.lifecycle.firstPagePainted = finishMigrationOnFirstPage();
-#endif
         // The session holds Nickel's silent Wi-Fi connections off for as long
         // as it exists, so the reader must not replace that hold with its own.
         services.hardware.holdWifiOff = nullptr;
@@ -1585,10 +1581,9 @@ void ReaderCoordinator::showLibraryPage()
         };
         return services;
     };
-    library = new LibrarySession(
-            environment_.paths, environment_.fonts(), environment_.placeholderFamily(), services,
-            QStringLiteral("/mnt/onboard"), {},
-            { dictionariesToPrepare(), [this] { dictionariesPrepared = true; } });
+    library = new LibrarySession(environment_.paths, environment_.fonts(),
+                                 environment_.placeholderFamily(), services,
+                                 QStringLiteral("/mnt/onboard"));
     enableLibraryOpening();
     // Opening a Nickel book can reset saved data without showing a reader.
     if (pendingNotice.name == QLatin1String("recoveryNotice"))

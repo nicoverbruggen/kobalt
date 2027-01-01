@@ -43,7 +43,7 @@ With detailed diagnostics enabled, compare the first launch after an upgrade wit
 - On ordinary startup, `request-book-preload` follows the last control part. Check `book-preload-skipped` for recent input (`touch`), automatic opening disabled (`nickel`) or an active or unknown import state (`import`). A skip can occur before lookup or during dispatch.
 - `preload-lookup` covers the worker lookup of the last book. `preload-dispatch` covers the UI callback that checks eligibility and starts the engine. Use `book-preload-start` to confirm that the book actually started loading. Compare it with the first touch (`input-acquired` on Qt 5 or `input-driver-read` on Qt 6), `book-preload-end` or `book-preload-cancelled`, then `reader-shown`.
 - `ui-queue-delay` measures how long a queued callback waits from a request to prepare controls or start loading. Other work in Nickel can contribute. Compare the `start-loading` delay with `prepare-profile`, its nested `profile-database` waits, the first loading paint (`opening-first-frame`, if shown) and the first reading paint (`reader-shown`).
-- Check `dictionary-scan` during opening. A completed scan reports `dictionary-scan-counts` with cached, attempted and added dictionaries. The scanner retries invalid files, so `skipped_invalid` is zero. A cancelled scan may end without counts.
+- Check `dictionary-scan` after the reading paint. A completed scan reports `dictionary-scan-counts` with cached, attempted, added and unchanged invalid dictionaries. A cancelled scan may end without counts.
 
 ### Comparing smart preload across two boots
 

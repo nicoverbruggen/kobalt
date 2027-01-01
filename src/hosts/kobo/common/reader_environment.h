@@ -14,6 +14,7 @@
 #include "assets/bundled_fonts.h"
 #include "assets/system_fonts.h"
 #include "diagnostics.h"
+#include "dictionary_scan.h"
 #include "last_boot.h"
 #include "settings/preferences.h"
 #include "publication/native_resources.h"
@@ -257,7 +258,9 @@ struct ReaderEnvironment
     {
         std::unique_lock<std::mutex> stock(stockStorageWork(), std::defer_lock);
         std::unique_lock<std::mutex> battery(batteryStorageWork(), std::defer_lock);
-        if (!storage::previewWorkPending() && std::try_lock(stock, battery) == -1) {
+        dictionaryScan().cancel();
+        if (!dictionaryScan().isRunning() && !storage::previewWorkPending()
+            && std::try_lock(stock, battery) == -1) {
             battery.unlock();
             stock.unlock();
             finished();
@@ -284,6 +287,7 @@ struct ReaderEnvironment
 
     static void finishStockStorageWork()
     {
+        dictionaryScan().wait();
         lockForProfileCopy();
         storage::finishPreviewWork();
     }

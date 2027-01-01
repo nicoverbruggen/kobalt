@@ -9,14 +9,12 @@ The reader UI is its own thing, and it comes with a library organization option 
 ### Which platforms are currently supported?
 
 - **Kobo** (the primary platform; Kobo OS 4.x and Kobo OS 6.x beta)
-
-### Which platforms are currently experimental?
-
-- **Android** (universal ARM, Android 9+)
 - **PocketBook** (universal ARM, 6.10+)
-- **Kindle** (jailbroken devices only, 5.12+)
+- **Android** (universal ARM, Android 9+)
 
-Firmware compatibility varies by model. See the [device support list](doc/device-support.md) and [Kindle firmware table](doc/kindle-compatibility.md).
+Compatibility varies by model. Kobalt also works on some **Kindle** devices, but requires a jailbroken device, and software 5.12 or newer.
+
+See the [device support list](doc/device-support.md) and [Kindle firmware table](doc/kindle-compatibility.md).
 
 ### Which platforms are for development only?
 

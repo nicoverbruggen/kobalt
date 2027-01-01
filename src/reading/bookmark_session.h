@@ -14,6 +14,7 @@
 
 namespace kobalt {
 class ReaderSession;
+struct BookmarkLocations;
 
 // Look up titles for bookmarks from the last page towards the first. Contents
 // order decides which title wins, even when several entries share a page or
@@ -97,6 +98,8 @@ public:
     int page(int index) const;
     // Whole-book display index. Local pages still control marking and merging.
     int bookPage(int index) const;
+    // Local and whole-book pages in stored order, empty while resolving.
+    BookmarkLocations locations() const;
 
     QString printedPage(const QString &position) const { return printedPages_.value(position); }
 
@@ -154,6 +157,7 @@ public:
     std::function<QDateTime()> utcNow;
 
 private:
+    int slicedBookPage(int index, int progressPage) const;
     void merge();
     bool save(QVector<Bookmark> bookmarks, QVector<int> pages, const char *reason,
               const AnnotationPairings *pairings = nullptr);

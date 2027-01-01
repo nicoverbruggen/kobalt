@@ -114,17 +114,47 @@ int BookmarkSession::page(int index) const
     return resolved() ? pages_.value(index, -1) : -1;
 }
 
+// A prepared two-column book can pair its columns differently from the chapter.
+// In that case even the current spread needs the page mapped from its anchor.
+static int progressPage(const ReaderSession &session, const QJsonObject &state)
+{
+    if (state.value("whole_book_ready").toBool() && state.value("columns").toInt() == 2)
+        return -1;
+    return session.page();
+}
+
+int BookmarkSession::slicedBookPage(int index, int progressPage) const
+{
+    if (progressPage >= 0 && pages_.value(index, -1) == progressPage)
+        return session.bookPage();
+    return bookPages_.value(bookmarks()[index].position, -1);
+}
+
 int BookmarkSession::bookPage(int index) const
 {
     if (!resolved() || index < 0 || index >= bookmarks().size())
         return -1;
-    if (!session.state().contains("book_fraction"))
-        return page(index);
-    if ((!session.state().value("whole_book_ready").toBool()
-         || session.state().value("columns").toInt() != 2)
-        && page(index) >= 0 && page(index) == session.page())
-        return session.state().value("rough_page").toInt(0) - 1;
-    return bookPages_.value(bookmarks()[index].position, -1);
+    const auto state = session.state();
+    return state.contains("book_fraction") ? slicedBookPage(index, progressPage(session, state))
+                                           : pages_.value(index, -1);
+}
+
+BookmarkLocations BookmarkSession::locations() const
+{
+    BookmarkLocations result;
+    if (!resolved())
+        return result;
+    result.pages = pages_;
+    const auto state = session.state();
+    if (!state.contains("book_fraction")) {
+        result.bookPages = pages_;
+        return result;
+    }
+    const int current = progressPage(session, state);
+    result.bookPages.reserve(pages_.size());
+    for (int i = 0; i < pages_.size(); ++i)
+        result.bookPages.append(slicedBookPage(i, current));
+    return result;
 }
 
 int BookmarkSession::pageOf(const QString &position) const

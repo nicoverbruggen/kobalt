@@ -1016,17 +1016,23 @@ QVector<kobalt::BookmarkRow> Reader::bookmarkRows() const
 {
     QVector<kobalt::BookmarkRow> rows;
     const auto &list = bookmarks->bookmarks();
-    const auto pages = bookmarks->resolvedPages();
+    const auto locations = bookmarks->locations();
+    const int current = session->page();
+    const bool printed = publisherPagesEnabled();
     const auto state = session->state();
     const bool pagePending =
             state.contains("book_fraction") && state.value("rough_pages").toInt() <= 0;
     rows.reserve(list.size());
     for (int i = 0; i < list.size(); ++i) {
-        kobalt::BookmarkRow row{ list[i].position, list[i].chapter,        list[i].excerpt,
-                                 list[i].created,  bookmarks->bookPage(i), false };
-        if (publisherPagesEnabled())
+        const int page = locations.pages.value(i, -1);
+        kobalt::BookmarkRow row{ list[i].position,
+                                 list[i].chapter,
+                                 list[i].excerpt,
+                                 list[i].created,
+                                 locations.bookPages.value(i, -1),
+                                 page >= 0 && page == current };
+        if (printed)
             row.printedPage = bookmarks->printedPage(row.position);
-        row.current = pages.value(i, -1) >= 0 && pages.value(i, -1) == session->page();
         row.pagePending = pagePending;
         row.pinName = list[i].name;
         row.pinIcon = list[i].icon;

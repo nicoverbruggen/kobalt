@@ -88,25 +88,23 @@ void ReaderSession::MarkupQueryService::screenQuery(Work work, std::function<voi
 }
 
 void ReaderSession::MarkupQueryService::bookmarkPageLabels(
-        QStringList positions, std::function<void(BookmarkLocations)> finished, bool rangeEndpoints,
-        bool wantPrinted)
+        QStringList positions, std::function<void(BookmarkLocations)> finished, bool wantPrinted)
 {
     const auto layout = session.layoutRevision();
     const auto lease = session.scheduler.lease();
     bookmarkLocations(
             positions,
-            [this, positions, layout, lease, rangeEndpoints, wantPrinted,
-             finished](BookmarkLocations result) {
+            [this, positions, layout, lease, wantPrinted, finished](BookmarkLocations result) {
                 // My Words needs a label for this position even when the chapter gives
                 // way to the whole book while its first lookup is queued.
                 if (layout != session.layoutRevision() && session.layoutReady_
                     && session.scheduler.active(lease)) {
-                    bookmarkPageLabels(positions, finished, rangeEndpoints, wantPrinted);
+                    bookmarkPageLabels(positions, finished, wantPrinted);
                     return;
                 }
                 finished(std::move(result));
             },
-            rangeEndpoints, false, {}, wantPrinted);
+            false, false, {}, wantPrinted);
 }
 
 void ReaderSession::MarkupQueryService::bookmarkLocations(

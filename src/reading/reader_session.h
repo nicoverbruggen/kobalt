@@ -308,10 +308,9 @@ public:
                            bool wantPrinted = true);
     // My Words needs the book page even if Hybrid adopts a prepared layout
     // during the lookup. Retry on the same open book when its pages are ready.
-    void bookmarkPages(QStringList positions, std::function<void(QVector<int>)> finished,
-                       bool rangeEndpoints = false);
+    void bookmarkPages(QStringList positions, std::function<void(QVector<int>)> finished);
     void bookmarkPageLabels(QStringList positions, std::function<void(BookmarkLocations)> finished,
-                            bool rangeEndpoints = false, bool wantPrinted = true);
+                            bool wantPrinted = true);
     void pageSummary(int page, std::function<void(PageSummary)> finished);
     // Renders a bounded thumbnail with saved highlights without moving the reading position. Only
     // the latest request can finish; navigation, reflow and cancellation drop it.
@@ -860,8 +859,7 @@ private:
         }
 
         void bookmarkPageLabels(QStringList positions,
-                                std::function<void(BookmarkLocations)> finished,
-                                bool rangeEndpoints, bool wantPrinted);
+                                std::function<void(BookmarkLocations)> finished, bool wantPrinted);
         void bookmarkLocations(QStringList positions,
                                std::function<void(BookmarkLocations)> finished, bool rangeEndpoints,
                                bool sourceOrder, std::shared_ptr<std::atomic_bool> cancelled,

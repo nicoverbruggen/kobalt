@@ -969,21 +969,18 @@ void ReaderSession::returnPage(QString position, std::function<void(PassagePage)
             std::move(finished), Stale::Skip);
 }
 
-void ReaderSession::bookmarkPages(QStringList positions, std::function<void(QVector<int>)> finished,
-                                  bool rangeEndpoints)
+void ReaderSession::bookmarkPages(QStringList positions, std::function<void(QVector<int>)> finished)
 {
     bookmarkPageLabels(
             std::move(positions),
-            [finished](BookmarkLocations result) { finished(std::move(result.bookPages)); },
-            rangeEndpoints, false);
+            [finished](BookmarkLocations result) { finished(std::move(result.bookPages)); }, false);
 }
 
 void ReaderSession::bookmarkPageLabels(QStringList positions,
                                        std::function<void(BookmarkLocations)> finished,
-                                       bool rangeEndpoints, bool wantPrinted)
+                                       bool wantPrinted)
 {
-    markupQueries.bookmarkPageLabels(std::move(positions), std::move(finished), rangeEndpoints,
-                                     wantPrinted);
+    markupQueries.bookmarkPageLabels(std::move(positions), std::move(finished), wantPrinted);
 }
 
 void ReaderSession::bookmarkLocations(QStringList positions,

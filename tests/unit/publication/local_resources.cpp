@@ -109,6 +109,25 @@ int main(int argc, char **argv)
                                 == BookPreview::Result::Deferred
                         && note.pos() == 0,
                 "Check memory before reading TXT");
+        const BookRequest txt{ directory.filePath("budget.txt") };
+        const auto *provider = registry.resolve(txt);
+        QFile file(txt.path);
+        require(provider && file.open(QIODevice::WriteOnly) && file.write(note.data()) == 1025,
+                "Write the over-budget document");
+        file.close();
+        BookInspection inspection;
+        inspection.providerCacheKey = "test-provider";
+        QString error;
+        require(!provider->open(txt, &inspection, &error) && !error.isEmpty()
+                        && inspection.result.failure()
+                        && inspection.result.failure()->reason
+                                == "error.publication_exceeds_the_memory_limit"
+                        && !inspection.result.rememberRejection(),
+                "A memory refusal is retryable");
+        require(file.resize(1024) && provider->open(txt, &inspection, &error) && error.isEmpty()
+                        && inspection.result.ready()
+                        && inspection.providerCacheKey == "test-provider",
+                "A new inspection at the exact limit must clear the previous refusal");
         const auto expanded = QByteArray("<?xml version='1.0' encoding='windows-1251'?>")
                 + "<FictionBook><body><section><p>" + QByteArray(700, '\xca')
                 + "</p></section></body></FictionBook>";

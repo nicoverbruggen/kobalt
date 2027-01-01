@@ -32,12 +32,11 @@ std::unique_ptr<native::PublicationEndpoint> openEpub(const BookRequest &request
 
 using Format = ResourceCache::Format;
 
-QByteArray readDocument(QIODevice &file, Format format, BookPreview *preview = nullptr)
+QByteArray readDocument(QIODevice &file, Format format, BookPreview::Result &result)
 {
     const qint64 limit = documentByteBudget();
-    const auto deferred = [preview] {
-        if (preview)
-            preview->result = BookPreview::Result::Deferred;
+    const auto deferred = [&result] {
+        result = BookPreview::Result::Deferred;
         return QByteArray();
     };
     QByteArray text;
@@ -81,7 +80,7 @@ BookPreview documentPreview(QIODevice &file, const QString &name, QSize maxCover
     if (format == Format::FictionBook)
         return previewFictionBook(file, name, maxCover);
     BookPreview preview;
-    const auto text = readDocument(file, format, &preview);
+    const auto text = readDocument(file, format, preview.result);
     if (text.isEmpty())
         return preview.result == BookPreview::Result::Deferred ? preview : BookPreview{};
     preview.result = BookPreview::Result::Ok;
@@ -129,28 +128,42 @@ std::unique_ptr<native::PublicationEndpoint> openDocument(const BookRequest &req
                                                           QString *error, Format format,
                                                           const DocumentConverter &convert = {})
 {
+    if (inspection) {
+        // The provider key is an input. All other fields describe this attempt.
+        auto key = std::move(inspection->providerCacheKey);
+        *inspection = {};
+        inspection->providerCacheKey = std::move(key);
+    }
+    if (error)
+        error->clear();
     QFile file(request.path);
     const QFileInfo info(file);
     QByteArray text;
+    auto result = BookPreview::Result::Unreadable;
     std::unique_ptr<native::PublicationEndpoint> endpoint;
     if (file.open(QIODevice::ReadOnly)) {
         if (format == Format::FictionBook)
-            endpoint = openFictionBook(file, request, inspection, text);
+            endpoint = openFictionBook(file, request, inspection, text, result);
         else
-            text = readDocument(file, format);
+            text = readDocument(file, format, result);
     }
     if (!text.isEmpty() && convert) {
         auto output = convert(text);
         QBuffer buffer(&output);
-        text = buffer.open(QIODevice::ReadOnly) ? readDocument(buffer, format) : QByteArray();
+        text = buffer.open(QIODevice::ReadOnly) ? readDocument(buffer, format, result)
+                                                : QByteArray();
     }
     if (!endpoint && text.isEmpty()) {
+        const bool deferred = result == BookPreview::Result::Deferred;
+        const auto *reason = deferred ? "error.publication_exceeds_the_memory_limit"
+                                      : "error.cannot_read_the_publication";
+        if (deferred && inspection)
+            inspection->result = OpeningResult::failed(OpeningFailureKind::HostUnavailable, reason);
         if (error)
-            *error = strings::get("error.cannot_read_the_publication");
+            *error = strings::get(reason);
         return {};
     }
     if (inspection) {
-        inspection->index = {};
         inspection->path = request.path;
         inspection->modified = info.lastModified();
         inspection->size = info.size();

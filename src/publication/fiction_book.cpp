@@ -546,13 +546,12 @@ BookPreview previewFictionBook(QIODevice &file, const QString &name, QSize maxCo
     return read(file, name, maxCover, {}, nullptr, nullptr, nullptr, cancelled);
 }
 
-std::unique_ptr<native::PublicationEndpoint> openFictionBook(QIODevice &file,
-                                                             const BookRequest &request,
-                                                             BookInspection *inspection,
-                                                             QByteArray &small)
+std::unique_ptr<native::PublicationEndpoint>
+openFictionBook(QIODevice &file, const BookRequest &request, BookInspection *inspection,
+                QByteArray &small, BookPreview::Result &result)
 {
     std::unique_ptr<native::PublicationEndpoint> endpoint;
-    read(file, request.path, {}, request, inspection, &small, &endpoint);
+    result = read(file, request.path, {}, request, inspection, &small, &endpoint).result;
     return endpoint;
 }
 } // namespace kobalt

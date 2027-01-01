@@ -79,15 +79,23 @@ void appendMarkup(const MD_CHAR *chunk, MD_SIZE size, void *context) {
 } // namespace
 
 bool ImportMarkdownDocument(LVStreamRef stream, const lString32 &fileName, ldomDocument *doc,
-                            LVDocViewCallback *progressCallback, CacheLoadingCallback *formatCallback, int byteLimit) {
-    const auto length = stream->GetSize();
-    if (!length || byteLimit <= 0 || length > lvsize_t(byteLimit))
+                            LVDocViewCallback *progressCallback, CacheLoadingCallback *formatCallback, int byteLimit,
+                            bool *limitExceeded) {
+    const auto overBudget = [limitExceeded] {
+        if (limitExceeded)
+            *limitExceeded = true;
         return false;
+    };
+    const auto length = stream->GetSize();
+    if (!length)
+        return false;
+    if (byteLimit <= 0 || length > lvsize_t(byteLimit))
+        return overBudget();
     // Blaze: a cache written with more free memory must still fit today.
     const char *htmlBytes = "koblaze.markdown.html.bytes";
     if (doc->openFromCache(formatCallback)) {
         const int size = doc->getProps()->getIntDef(htmlBytes, 0);
-        return size > 0 && size <= byteLimit;
+        return size > byteLimit ? overBudget() : size > 0;
     }
 
     MarkdownOutput output;
@@ -103,14 +111,13 @@ bool ImportMarkdownDocument(LVStreamRef stream, const lString32 &fileName, ldomD
             return false;
         // Raw HTML must remain text. Only MD4C can introduce markup.
         if (md_html(rawData.c_str(), rawData.length(), appendMarkup, &output,
-                    MD_DIALECT_GITHUB | MD_FLAG_NOHTML, MD_HTML_FLAG_XHTML | MD_HTML_FLAG_SKIP_UTF8_BOM)
-                || output.overflow)
+                    MD_DIALECT_GITHUB | MD_FLAG_NOHTML, MD_HTML_FLAG_XHTML | MD_HTML_FLAG_SKIP_UTF8_BOM))
             return false;
     }
     static const char footer[] = "</body></html>";
     appendMarkup(footer, sizeof(footer) - 1, &output);
     if (output.overflow)
-        return false;
+        return overBudget();
     doc->getProps()->setInt(htmlBytes, int(output.html.size()));
     // The parser consumes the generated document before this buffer goes away.
     LVStreamRef markup = LVCreateMemoryStream(&output.html[0], (int)output.html.size(), false, LVOM_READ);

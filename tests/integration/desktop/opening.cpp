@@ -296,15 +296,11 @@ void DesktopTests::readerInspection()
         controller.close();
         QTRY_VERIFY_WITH_TIMEOUT(controller.idle(), 10000);
         opened.clear();
-        // Android stores imports and folder copies under hashed names.
-        controller.setOpeningResources(
-                [suffix](OpenRequest &request) { request.syncFilename = "Morning" + suffix; });
         QFile note(directory.filePath("c0ffee" + suffix));
         QByteArray text = shortNote
                 ? QByteArray("# Hi\n\nA note.")
                 : "# Hello\n\n" + QByteArray("One **short** paragraph.\n\n").repeated(100);
         if (fiction) {
-            setMemorySampleProvider([] { return MemorySample{ 500000, 104096 }; });
             const QByteArray title = suffix == ".fb2" ? "<book-title>Книга</book-title>" : "";
             text = "<FictionBook><description><title-info>" + title
                     + "</title-info></description><body><section>"
@@ -323,6 +319,40 @@ void DesktopTests::readerInspection()
             QCOMPARE(note.write(text), text.size());
             note.close();
         }
+        // A temporary memory limit must not label a valid document damaged
+        // or replace the last book. Retry the same file at normal capacity.
+        if (!shortNote) {
+            const auto previous = controller.lastBook();
+            const auto restore = qScopeGuard([] { setMemorySampleProvider({}); });
+            setMemorySampleProvider([] { return MemorySample{ 500000, 100007 }; });
+            QCOMPARE(documentByteBudget(), 1024);
+            QVERIFY(text.size() > documentByteBudget());
+            controller.open(note.fileName(), size);
+            QTRY_COMPARE(failed.count(), 1);
+            QTRY_VERIFY(controller.idle());
+            QVERIFY(opened.isEmpty());
+            QCOMPARE(controller.lastBook(), previous);
+            QCOMPARE(failed.takeFirst().first().toString(),
+                     strings::get("error.publication_exceeds_the_memory_limit"));
+        }
+        if (suffix == ".txt") {
+            // Inspection succeeds, but less memory is available when layout starts.
+            controller.setOpeningResources([](OpenRequest &) {
+                setMemorySampleProvider([] { return MemorySample{ 500000, 100007 }; });
+            });
+            controller.open(note.fileName(), size);
+            QTRY_COMPARE(failed.count(), 1);
+            QTRY_VERIFY(controller.idle());
+            QVERIFY(opened.isEmpty());
+            QCOMPARE(failed.takeFirst().first().toString(),
+                     strings::get("error.publication_exceeds_the_memory_limit"));
+            setMemorySampleProvider({});
+        }
+        // Android stores imports and folder copies under hashed names.
+        controller.setOpeningResources(
+                [suffix](OpenRequest &request) { request.syncFilename = "Morning" + suffix; });
+        if (fiction)
+            setMemorySampleProvider([] { return MemorySample{ 500000, 104096 }; });
         controller.open(note.fileName(), size);
         QTRY_VERIFY_WITH_TIMEOUT(opened.count() == 1 || !failed.isEmpty(), 5000);
         if (!failed.isEmpty())

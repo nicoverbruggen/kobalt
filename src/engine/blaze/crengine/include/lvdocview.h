@@ -985,7 +985,8 @@ public:
     bool LoadDocument( const lChar32 * fname, bool metadataOnly = false );
     /// load document from stream
     bool LoadDocument( LVStreamRef stream, bool metadataOnly = false, LVContainerRef epubContainer = LVContainerRef(),
-                       doc_format_t format = doc_format_none, int markdownByteLimit = INT_MAX );
+                       doc_format_t format = doc_format_none, int markdownByteLimit = INT_MAX,
+                       bool *markdownLimitExceeded = nullptr );
 
     /// save last file position
     void savePosition();

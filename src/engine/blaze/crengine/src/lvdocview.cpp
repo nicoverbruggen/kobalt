@@ -4643,7 +4643,10 @@ void LVDocView::createDefaultDocument(lString32 title, lString32 message) {
 // stream is not tested for PDB or EPUB, and the container goes to
 // ImportEpubDocument().
 bool LVDocView::LoadDocument(LVStreamRef stream, bool metadataOnly, LVContainerRef epubContainer,
-                             doc_format_t format, int markdownByteLimit) {
+                             doc_format_t format, int markdownByteLimit, bool *markdownLimitExceeded) {
+    // Blaze: distinguish a temporary memory refusal from invalid Markdown.
+    if (markdownLimitExceeded)
+        *markdownLimitExceeded = false;
 
 
 	m_swapDone = false;
@@ -4692,7 +4695,8 @@ bool LVDocView::LoadDocument(LVStreamRef stream, bool metadataOnly, LVContainerR
             if (m_callback)
                 m_callback->OnLoadFileFormatDetected(doc_format_md);
             updateDocStyleSheet();
-            if (!ImportMarkdownDocument(m_stream, stream->GetName(), m_doc, m_callback, this, markdownByteLimit)) {
+            if (!ImportMarkdownDocument(m_stream, stream->GetName(), m_doc, m_callback, this,
+                                        markdownByteLimit, markdownLimitExceeded)) {
                 setDocFormat(doc_format_none);
                 createDefaultDocument(cs32("ERROR: Error reading Markdown format"), cs32("Cannot open document"));
                 if (m_callback)

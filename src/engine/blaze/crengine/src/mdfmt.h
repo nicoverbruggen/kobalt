@@ -33,7 +33,7 @@ class LVDocViewCallback;
 class CacheLoadingCallback;
 
 bool DetectMarkdownFormat(LVStreamRef stream, const lString32& fileName);
-bool ImportMarkdownDocument(LVStreamRef stream, const lString32& fileName, ldomDocument* doc, LVDocViewCallback* progressCallback, CacheLoadingCallback* formatCallback, int byteLimit);
+bool ImportMarkdownDocument(LVStreamRef stream, const lString32& fileName, ldomDocument* doc, LVDocViewCallback* progressCallback, CacheLoadingCallback* formatCallback, int byteLimit, bool *limitExceeded);
 
 #endif
 

@@ -2031,11 +2031,11 @@ Blaze skips Palm markup detection and author and title guessing for explicitly s
 
 **Summary:** A provider can select the Markdown importer explicitly for a validated UTF-8 stream. A short note can then have a heading even when the text detector would reject it.
 
-The importer uses MD4C with the GitHub dialect. It treats raw HTML as text and discards image sources. Only the original document is available to the reader. A single named `DocFragment` gives headings, bookmarks and highlights the same source positions as other reading sections. The title goes directly into the document properties so a filename cannot introduce markup. The host supplies a byte budget for both the Markdown source and the generated HTML. The importer checks it as MD4C emits markup and stores the final HTML size in document properties for subsequent cache loads. It rejects short reads.
+The importer uses MD4C with the GitHub dialect. It treats raw HTML as text and discards image sources. Only the original document is available to the reader. A single named `DocFragment` gives headings, bookmarks and highlights the same source positions as other reading sections. The title goes directly into the document properties so a filename cannot introduce markup. The host supplies a byte budget for both the Markdown source and the generated HTML. The importer checks it as MD4C emits markup and stores the final HTML size in document properties for subsequent cache loads. Both paths report a budget refusal to the host so the reader can suggest retrying when memory is available. Short reads remain ordinary loading failures.
 
 **Code:** [lvdocview.h](crengine/include/lvdocview.h), [lvdocview.cpp](crengine/src/lvdocview.cpp), [mdfmt.h](crengine/src/mdfmt.h), [mdfmt.cpp](crengine/src/mdfmt.cpp) and [document_cache.cpp](../../../tests/unit/engine/document_cache.cpp).
 
-**Upstream:** The inherited importer uses the text detector and passes the generated HTML to the document writer directly.
+**Upstream:** The inherited importer uses the text detector and passes the generated HTML to the document writer directly. Inspection of the recorded revision showed no host byte budget. The misleading failure message was reproduced in Blaze with expanded Markdown.
 
 These changes serve Kobalt's reader on slow single-core devices. They add host interfaces that KOReader does not use. They are listed so that a maintainer who reads the diff knows what they are. [How Blaze opens a book in parts](#how-blaze-opens-a-book-in-parts) explains how they work together.
 

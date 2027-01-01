@@ -727,10 +727,18 @@ void markdownDocuments()
         const auto &publication = inspection.publication;
         auto resources = factory(publication.sizes(), {}, {});
         document.setDocumentCache(cache, publication.fingerprint(), "markdown", inspection.size);
+        OpeningResult result;
         require(document.openResources(resources, publication.sizes(), QSize(600, 800), settings,
-                                       &error)
+                                       &error, {}, &result)
                         == expected,
                 qPrintable(error));
+        if (!expected)
+            require(result.failure()
+                            && result.failure()->kind == OpeningFailureKind::HostUnavailable
+                            && result.failure()->reason
+                                    == "error.publication_exceeds_the_memory_limit"
+                            && !result.rememberRejection(),
+                    "Expanded Markdown must report a retryable memory limit, including on cache hits");
     };
     // Blaze only writes a parsed-book cache for files of at least 30,000 bytes.
     write("# First\n\nAn **important** word.\n\n"

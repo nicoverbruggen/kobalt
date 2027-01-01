@@ -21,6 +21,8 @@ inline QString inspectionMessage(const BookInspection &source)
         || source.publication.names().contains("META-INF/rights.xml"))
         return strings::get("opening.protected");
     const auto *failure = source.result.failure();
+    if (failure && failure->kind == OpeningFailureKind::HostUnavailable)
+        return openingMessage(source.result);
     // A cut-off file has no readable ZIP directory, or is too short for one.
     const bool damaged = !failure || failure->kind != OpeningFailureKind::Unsupported
             || failure->reason == "error.unsupported_publication_directory" || source.size < 22;

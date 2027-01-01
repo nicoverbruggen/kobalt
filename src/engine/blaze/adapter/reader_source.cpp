@@ -1037,8 +1037,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     if (source->singleDocument()) {
         // A single stream has no independent chapters to page in on demand.
         if (!wholeBookAllowed || markupBytes > documentByteBudget(openMemory))
-            return fail(OpeningFailureKind::InvalidContent,
-                        strings::key("error.cannot_read_the_publication"));
+            return fail(OpeningFailureKind::HostUnavailable,
+                        strings::key("error.publication_exceeds_the_memory_limit"));
         firstSpineItem = lastSpineItem = -1;
     } else if ((mode || !wholeBookAllowed) && !saved.contains("koblaze_first_spine_item")
                && !source->parent) {
@@ -1096,6 +1096,7 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     applyStyleSheet();
     openingTimes_["model_prepare_ms"] = double(phase.restart());
     bool loaded;
+    bool markdownLimitExceeded = false;
     {
         DocumentCacheScope cache(keyed && !bypassDocumentCache_ ? cacheDirectory_ : QString());
         if (keyed)
@@ -1131,7 +1132,8 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
                     : format == ResourceCache::Format::PlainText             ? doc_format_txt
                                                                              : doc_format_md;
             loaded = engine_->LoadDocument(stream, false, LVContainerRef(), parser,
-                                           int(documentByteBudget(openMemory)));
+                                           int(documentByteBudget(openMemory)),
+                                           &markdownLimitExceeded);
         } else {
             loaded = engine_->LoadDocument(LVCreateMemoryStream(), false, source_->container);
         }
@@ -1164,6 +1166,9 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     if (!loaded) {
         const auto resourceFailure = resourceError();
         engine_.reset();
+        if (markdownLimitExceeded)
+            return fail(OpeningFailureKind::HostUnavailable,
+                        strings::key("error.publication_exceeds_the_memory_limit"));
         return resourceFailure.isEmpty()
                 ? fail(OpeningFailureKind::InvalidContent,
                        source_->singleDocument()

@@ -594,6 +594,42 @@ void damagedDatabase()
     }
 }
 
+void bookStateBudget()
+{
+    const QJsonObject old{ { "id", "old" }, { "zoom", 2 } };
+    const QJsonObject recent{ { "id", "recent" }, { "zoom", 3 } };
+    const QJsonObject estimate{ { "version", 1 }, { "read", QJsonArray{ 0, 4 } } };
+    const QJsonObject full{ { "position", "Café \"été\"" },
+                            { "main_text_hints", QJsonObject{ { "version", 1 } } },
+                            { "page_estimate", estimate },
+                            { "image_views", QJsonArray{ old, recent } },
+                            { "padding", "" } };
+    // Set the budget in encoded bytes, including escaped and multibyte text.
+    const auto check = [&](QJsonObject expected, int extra) {
+        auto input = full;
+        const auto size = QJsonDocument(expected).toJson(QJsonDocument::Compact).size();
+        const QString padding(int(storage::maxJsonBytes - size + extra), 'x');
+        input["padding"] = padding;
+        expected["padding"] = padding;
+        storage::trimBookState(input);
+        require(input == expected, "Book checkpoint trimmed the wrong fields or zoom history");
+    };
+    check(full, -1);
+    check(full, 0);
+    auto kept = full;
+    kept.remove("main_text_hints");
+    check(kept, 0);
+    kept["page_estimate"] = QJsonObject{ { "version", 1 } };
+    check(kept, 0);
+    kept.remove("page_estimate");
+    check(kept, 0);
+    kept["image_views"] = QJsonArray{ recent };
+    check(kept, 0);
+    kept.remove("image_views");
+    check(kept, 0);
+    check(kept, 1); // The caller must still refuse an oversized essential record.
+}
+
 // A file at a new path starts with the record of the copy that was read last.
 void movedBook()
 {
@@ -730,6 +766,7 @@ int main(int argc, char **argv)
     profileReadError(root.path(), 1);
     profileReadError(root.path(), 2);
     profileReadError(root.path(), 3);
+    bookStateBudget();
     movedBook();
     damagedDatabase();
     {

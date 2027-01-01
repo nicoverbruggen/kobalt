@@ -525,16 +525,23 @@ void trimBookState(QJsonObject &checkpoint)
     const auto fits = [&checkpoint] {
         return QJsonDocument(checkpoint).toJson(QJsonDocument::Compact).size() <= maxJsonBytes;
     };
-    if (checkpoint.contains("main_text_hints") && !fits())
+    // Stop at the first fit. Each check encodes the entire checkpoint.
+    if (checkpoint.contains("main_text_hints")) {
+        if (fits())
+            return;
         checkpoint.remove("main_text_hints");
+    }
     // The page estimate is optional and can be rebuilt. Its read spine items
     // go first, then the whole record.
-    if (checkpoint.contains("page_estimate") && !fits()) {
+    if (checkpoint.contains("page_estimate")) {
+        if (fits())
+            return;
         auto estimate = checkpoint.value("page_estimate").toObject();
         estimate.remove("read");
         checkpoint["page_estimate"] = estimate;
-        if (!fits())
-            checkpoint.remove("page_estimate");
+        if (fits())
+            return;
+        checkpoint.remove("page_estimate");
     }
     // Image views are optional. Trim their oldest entries rather than letting
     // them prevent a reading-position checkpoint from fitting its record limit.

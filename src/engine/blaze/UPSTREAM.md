@@ -912,6 +912,18 @@ Reproduced in Blaze with an EPUB paragraph styled with `background-color: rgba(2
 
 **Upstream:** present upstream by source inspection.
 
+### Inline direction survives a forced line break
+
+**Summary:** A Hebrew paragraph containing `<bdi>Book<br/>© Alpha 123!</bdi>` draws the copyright sign and exclamation mark at opposite ends of the English phrase after the break.
+
+Reproduced in Blaze with AddressSanitizer. After `<br>`, the renderer repeated a closing PDI instead of the opening FSI for `<bdi>` and `dir="auto"`. For preserved newlines the formatter remembered only one isolate. Closing an inner span lost the outer direction, and a break inside both spans reopened only the inner one.
+
+Blaze repeats FSI after `<br>`. For each subsequent FriBidi paragraph it prepends the open HTML isolates when resolving levels, then copies back only the levels for the actual text. Literal Unicode controls in the book do not carry over. The [regression test](../../../tests/unit/engine/advanced_text.cpp) compares the pixels with explicitly reopened spans.
+
+**Code:** `renderFinalBlock` in [lvrend.cpp](crengine/src/lvrend.cpp) and `LVFormatter::copyText` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
+
+**Upstream:** Both cases are present at `1243d335` by source inspection.
+
 ### Strict hit testing rejects text down a vertical column
 
 Vertical text lines store the column thickness in `width` and the end of the formatted text in `inline_end`. The point lookup used `width` as the limit for both writing modes, so a press farther down the column could miss the text. Blaze uses the formatted inline extent for vertical lines.

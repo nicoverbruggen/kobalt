@@ -68,6 +68,7 @@ static inline bool needsOwnSegment( lUInt32 start, lUInt32 script ) {
 
 #if (USE_FRIBIDI==1)
 #include <fribidi.h>
+#include <vector>
 #endif
 
 #if USE_LIBUNIBREAK == 1
@@ -2132,87 +2133,59 @@ public:
             fribidi_get_bidi_types( (const FriBidiChar*)m_text, m_length, m_bidi_ctypes);
             fribidi_get_bracket_types( (const FriBidiChar*)m_text, m_length, m_bidi_ctypes, m_bidi_btypes);
 
-            // We would have simply done:
-            //   int max_level = fribidi_get_par_embedding_levels_ex(m_bidi_ctypes, m_bidi_btypes,
-            //                     m_length, (FriBidiParType*)&m_para_bidi_type, m_bidi_levels);
-            // But unfortunately, fribidi_get_par_embedding_levels_ex() only works on a single
-            // paragraph, and will set bogus levels for the text following the first \n (or other
-            // Unicode Block Separators, BS), which may happen if this text is white-space:pre.
-            // FriBiDi expects us to work only on individual paragraphs. But we
-            // still want to process the whole text here so that we're done with it.
-            // So, split on BS and call fribidi_get_par_embedding_levels_ex() on
-            // each segment - hoping doing it that way is OK...
-            // Note that if we added Unicode BiDi control chars to ensure dir='rtl' carried
-            // by inner inline elements encompassing text nodes containing '\n', we will
-            // lose their state/balancing and get wrong results... We anyway try to remember
-            // and forward the latest active one met (enough or not? better than nothing...).
-            FriBidiCharType active_ctrl_char = 0;
-            int restore_bs_idx = -1;
-            src_text_fragment_t * cur_src = NULL;
+            // Blaze: FriBidi resolves one paragraph at a time. At a preserved newline,
+            // reopen the HTML isolates still in scope, including outer ones after a
+            // nested span closes. Literal Unicode controls end at the separator.
+            std::vector<FriBidiCharType> isolates, types;
+            std::vector<FriBidiBracketType> brackets;
+            std::vector<FriBidiLevel> levels;
             int max_level = 0;
-            int s_start = 0;
-            int i = 0;
-            while ( i <= m_length ) {
-                if ( i == m_length || m_bidi_ctypes[i] == FRIBIDI_TYPE_BS ) {
-                    int s_length = i - s_start;
-                    if (i < m_length)
-                        s_length += 1; // include BS at i in segment
-                    FriBidiCharType *    bidi_ctypes = (FriBidiCharType *)   (m_bidi_ctypes + s_start);
-                    FriBidiBracketType * bidi_btypes = (FriBidiBracketType *)(m_bidi_btypes + s_start);
-                    FriBidiLevel *       bidi_levels = (FriBidiLevel *)      (m_bidi_levels + s_start);
-                    int this_max_level = fribidi_get_par_embedding_levels_ex(bidi_ctypes, bidi_btypes,
-                                                                s_length, &m_para_bidi_type, bidi_levels);
-                    if ( this_max_level > max_level )
-                        max_level = this_max_level;
-                    if ( restore_bs_idx >= 0 ) {
-                        // Be polite and restore the original bidi type (not certain it is
-                        // really needed, but we reuse these array again in AddLine().)
-                        m_bidi_ctypes[restore_bs_idx] = FRIBIDI_TYPE_BS;
-                        restore_bs_idx = -1;
-                    }
-                    if ( i == m_length )
-                        break;
-                    if ( active_ctrl_char ) {
-                        // We can override this \n bidi type, by the one still active,
-                        // and include this masqueraded char in the next segment handling
-                        s_start = i;
-                        m_bidi_ctypes[i] = active_ctrl_char;
-                        restore_bs_idx = i;
-                    }
-                    else {
-                        // Otherwise, skip this \n, and handle next segment
-                        s_start = i+1;
-                    }
+            int start = 0;
+            while ( start < m_length ) {
+                int end = start;
+                while ( end < m_length && m_bidi_ctypes[end] != FRIBIDI_TYPE_BS )
+                    ++end;
+                if ( end < m_length )
+                    ++end; // Include the separator in its own paragraph.
+
+                int level;
+                if ( isolates.empty() ) {
+                    level = fribidi_get_par_embedding_levels_ex(m_bidi_ctypes + start, m_bidi_btypes + start,
+                                    end - start, &m_para_bidi_type, m_bidi_levels + start);
                 }
-                if ( m_srcs[i] != cur_src ) { // (Only waste time checking this when we're crossing sources)
-                    cur_src = m_srcs[i];
-                    if ( cur_src->flags & LTEXT_FLAG_OWNTEXT && cur_src->t.len == 1 && cur_src->object && ((ldomNode *)cur_src->object)->isElement() ) {
-                        // This char is from a 1-char text fragment, and not from a regular text node: it is
-                        // text we have explicitely added in renderFinalBlock(), and it may be one of our
-                        // BiDi control char we added when handling dir='rtl'.
-                        // (This is ok because we ended up using only single-char such BiDi control
-                        // chars, and not the 2-chars combinations.)
-                        switch ( m_bidi_ctypes[i] ) {
-                            case FRIBIDI_TYPE_LRI:
-                                active_ctrl_char = FRIBIDI_TYPE_LRI;
-                                break;
-                            case FRIBIDI_TYPE_RLI:
-                                active_ctrl_char = FRIBIDI_TYPE_RLI;
-                                break;
-                            case FRIBIDI_TYPE_FSI:
-                                // Possibly wrong to forward this one, as it's about the first strong
-                                // isolate following it - not the first on we will meet on the next
-                                // segment... But this might be better than nothing.
-                                active_ctrl_char = FRIBIDI_TYPE_FSI;
-                                break;
-                            case FRIBIDI_TYPE_PDI:
-                                // pop (no stack, so we won't restore a previous one)
-                                active_ctrl_char = 0;
-                                break;
-                        }
-                    }
+                else {
+                    // Only FriBidi sees this prefix. Keep the formatter's source
+                    // offsets, bracket positions and levels for earlier lines intact.
+                    types = isolates;
+                    types.insert(types.end(), m_bidi_ctypes + start, m_bidi_ctypes + end);
+                    brackets.assign(isolates.size(), 0);
+                    brackets.insert(brackets.end(), m_bidi_btypes + start, m_bidi_btypes + end);
+                    levels.resize(types.size());
+                    level = fribidi_get_par_embedding_levels_ex(types.data(), brackets.data(),
+                                    (int)types.size(), &m_para_bidi_type, levels.data());
+                    std::copy(levels.begin() + isolates.size(), levels.end(), m_bidi_levels + start);
                 }
-                i++;
+                max_level = std::max(max_level, level);
+                if ( end == m_length )
+                    break;
+
+                // renderFinalBlock also emits multiple openers in one fragment after <br>.
+                for ( int i = start; i < end; ++i ) {
+                    const FriBidiCharType type = m_bidi_ctypes[i];
+                    if ( type != FRIBIDI_TYPE_LRI && type != FRIBIDI_TYPE_RLI &&
+                            type != FRIBIDI_TYPE_FSI && type != FRIBIDI_TYPE_PDI )
+                        continue;
+                    const src_text_fragment_t * src = m_srcs[i];
+                    const ldomNode * node = (ldomNode *)src->object;
+                    if ( !(src->flags & LTEXT_FLAG_OWNTEXT) || !node || !node->isElement() ||
+                            node->getNodeId() == el_pseudoElem ) // CSS content is literal text
+                        continue;
+                    if ( type != FRIBIDI_TYPE_PDI )
+                        isolates.push_back(type);
+                    else if ( !isolates.empty() )
+                        isolates.pop_back();
+                }
+                start = end;
             }
 
             // If computed max level == 1, we are in plain and only LTR, so no need for

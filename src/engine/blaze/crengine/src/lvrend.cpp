@@ -5031,7 +5031,8 @@ void renderFinalBlock( ldomNode * enode, LFormattedText * txform, RenderRectAcce
                     }
                     else if ( nodeElementId == el_bdi || dir == "auto" ) {
                         txform->AddSourceLine( U"\x2068", 1, cl, bgcl, font.get(), lang_cfg, flags|LTEXT_FLAG_OWNTEXT, line_h, valign_dy, indent, enode);
-                        running_bidi_ctrlchars << U"\x2069";
+                        // Blaze: reopen the first-strong isolate after <br>, just as at entry.
+                        running_bidi_ctrlchars << U"\x2068";
                         runningBidiCtrlCharsToPop = 1;
                         closeWithPDI = true;
                         flags &= ~LTEXT_FLAG_NEWLINE & ~LTEXT_SRC_IS_CLEAR_BOTH; // clear newline flag

@@ -30,6 +30,42 @@ void open(kobalt::EngineDocument &model, const QByteArray &body, const QByteArra
     require(model.openResources(source, sizes, size, settings, &error), qPrintable(error));
 }
 
+void bidiBreaks()
+{
+    auto render = [](const QByteArray &text) {
+        kobalt::EngineDocument model(kobalt::test::readerFonts());
+        open(model, "<p dir='rtl'>שלום " + text + " סוף</p>",
+             "p{white-space:pre}.prefix::before{content:'\\2066 Book'}",
+             { { "text_alignment", "publisher" } }, { 800, 400 });
+        require(model.pages() == 1, "Bidi sample should fit on one page");
+        return model.image(0);
+    };
+    // The copyright sign and exclamation mark belong to the English phrase.
+    // Compare with a fresh isolate on each line so neutral punctuation exposes lost direction.
+    QStringList failures;
+    auto check = [&](const char *name, const QByteArray &text, const QByteArray &reference) {
+        if (render(text) != render(reference))
+            failures.append(name);
+    };
+    check("bdi", "<bdi>Book<br/>© Alpha 123!</bdi>", "<bdi>Book</bdi><br/><bdi>© Alpha 123!</bdi>");
+    check("auto", "<span dir='auto'>Book<br/>© Alpha 123!</span>",
+          "<span dir='ltr'>Book<br/>© Alpha 123!</span>");
+    check("outer", "<span dir='ltr'>Book <span dir='rtl'>ספר</span>\n© Alpha 123!</span>",
+          "<span dir='ltr'>Book <span dir='rtl'>ספר</span></span>\n<span dir='ltr'>© Alpha 123!</span>");
+    check("nested", "<span dir='ltr'>Book <span dir='rtl'>ספר\nספר</span> © Alpha 123!</span>",
+          "<span dir='ltr'>Book <span dir='rtl'>ספר</span></span>\n<span dir='ltr'><span dir='rtl'>ספר</span> © Alpha 123!</span>");
+    check("combined",
+          "<span dir='ltr'>Book <span dir='rtl'>ספר<br/>ספר</span>\n\n© Alpha 123!</span>",
+          "<span dir='ltr'>Book <span dir='rtl'>ספר<br/>ספר</span></span>\n\n<span dir='ltr'>© Alpha 123!</span>");
+    // Unlike HTML markup, a literal LRI in the book ends at a paragraph separator.
+    check("literal", "&#x2066;Book\n© Alpha 123!", "&#x2066;Book&#x2069;\n© Alpha 123!");
+    check("generated", "<span class='prefix'></span>\n© Alpha 123!", "&#x2066;Book\n© Alpha 123!");
+    require(render("<bdi>© Alpha 123!</bdi>") != render("© Alpha 123!"),
+            "The sample must distinguish isolated punctuation from ordinary RTL layout");
+    require(failures.isEmpty(),
+            qPrintable("Lost bidi isolation across a break: " + failures.join(", ")));
+}
+
 std::array<int, 4> paragraphPages(kobalt::EngineDocument &model)
 {
     std::array<int, 4> pages;
@@ -147,6 +183,7 @@ int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     using kobalt::EngineDocument;
+    bidiBreaks();
     const QByteArray prose = "<p>"
             + QByteArray("Office affinity café amber birch cedar dogwood hazel oak. ").repeated(20)
             + "</p>";

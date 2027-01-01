@@ -106,12 +106,14 @@ private:
         DictionaryResult result;
         int page = 0;
         QPair<int, int> definitionWord = {};
+        bool awaitingDefinition = false;
     };
 
     DictionaryResult lookup(const QString &query);
     void detachSettings();
     void saveLookedUpWord(bool save);
-    void updateLookupSavedState(bool record);
+    void updateLookupSavedState(bool record,
+                                SavedWords::Existing existing = SavedWords::Existing::Update);
     QString wordsBook() const;
     QString wordsSource() const;
     void showAllWords();

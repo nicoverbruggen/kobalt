@@ -49,13 +49,20 @@ public:
     {
         setCheckable(true);
         setGrayPress(true);
+        // An automatic save can finish between pressing Add and releasing it.
+        connect(this, &QPushButton::pressed, this, [this] { target = !isChecked(); });
         connect(this, &QPushButton::toggled, this, [this](bool checked) {
             setGlyph(checked ? ui::ControlIcon::WordsSaved : ui::ControlIcon::WordsAdd);
         });
     }
 
 protected:
+    void nextCheckState() override { setChecked(target); }
+
     void paintEvent(QPaintEvent *) override { paintCell(false); }
+
+private:
+    bool target = false;
 };
 
 class EditLookupWord final : public QAbstractButton
@@ -203,6 +210,8 @@ DictionaryPanel::DictionaryPanel(QWidget *parent, KeyboardFactory makeKeyboard)
     save->setRule(Qt::LeftEdge);
     save->hide();
     connect(save, &QPushButton::clicked, this, [this](bool checked) {
+        if (checked == saved)
+            return;
         if (saveToggled)
             saveToggled(checked);
         else
@@ -374,13 +383,25 @@ void DictionaryPanel::open(const QString &word, const DictionaryResult &result,
                                     .slanted(false);
     ui::setTreeLook(headword, ui::Look(typography).transparent());
     ui::setTreeLook(query, ui::Look(typography).unedged().padded(0).filled(ui::Tone::Paper));
+    dropdown->hide();
+    raise();
+    setDefinition(result);
+    if (definitionPage > 0) {
+        text->setPage(definitionPage);
+        refresh();
+    }
+    text->setWordSelection(definitionWord);
+    show();
+}
+
+void DictionaryPanel::setDefinition(const DictionaryResult &result)
+{
     const auto dictionaryName = result.dictionary.isEmpty()
             ? strings::get("dictionary_panel.dictionary_unavailable")
             : result.dictionary;
     dictionary->setAccessibleDescription(dictionaryName);
     dictionary->setToolTip(dictionaryName);
     currentId = result.dictionaryId;
-    dropdown->hide();
     const auto note = QString("font-size:%1px;color:%2;")
                               .arg(int(chrome::descriptionText))
                               .arg(ui::noteColor(this).name());
@@ -420,14 +441,7 @@ void DictionaryPanel::open(const QString &word, const DictionaryResult &result,
     renderedHtml.clear();
     retainedTextPosition = -1;
     text->setPage(0);
-    raise();
     relayoutCard();
-    if (definitionPage > 0) {
-        text->setPage(definitionPage);
-        refresh();
-    }
-    text->setWordSelection(definitionWord);
-    show();
 }
 
 void DictionaryPanel::dismiss()
@@ -556,6 +570,8 @@ void DictionaryPanel::setChoices(QVector<DictionaryChoice> values)
 {
     options = std::move(values);
     dictionary->setEnabled(!editing && options.size() > 1);
+    if (dropdown->isVisible())
+        redrawChoices();
 }
 
 void DictionaryPanel::resizeEvent(QResizeEvent *)

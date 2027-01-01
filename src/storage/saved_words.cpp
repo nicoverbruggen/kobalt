@@ -54,6 +54,19 @@ SavedWord row(const QSqlQuery &query)
     word.storedKey = storage::profileText(query.value(15));
     return word;
 }
+
+bool findWord(QSqlDatabase &db, const QString &book, const QString &key, bool &found)
+{
+    QSqlQuery query(db);
+    query.prepare(
+            "SELECT 1 FROM saved_words WHERE book=CAST(? AS TEXT) AND word_key=CAST(? AS TEXT)");
+    query.addBindValue(profileBytes(book));
+    query.addBindValue(profileBytes(key));
+    if (!query.exec())
+        return false;
+    found = query.next();
+    return !query.lastError().isValid();
+}
 } // namespace
 
 QString SavedWord::key(const QString &word)
@@ -132,7 +145,7 @@ void SavedWords::enqueue(std::function<bool(QSqlDatabase &)> operation,
             {});
 }
 
-void SavedWords::record(SavedWord word, std::function<void(bool)> finished)
+void SavedWords::record(SavedWord word, std::function<void(bool)> finished, Existing existing)
 {
     const auto key = SavedWord::key(word.word);
     if (word.book.isEmpty() || key.isEmpty()) {
@@ -148,8 +161,16 @@ void SavedWords::record(SavedWord word, std::function<void(bool)> finished)
     word.definition = boundedText(word.definition, maxDefinition);
     word.created = qMax<qint64>(0, word.created);
     word.lookedUp = qMax(word.created, word.lookedUp);
+    // Check on the writer in the same transaction, even if the lookup has already closed.
+    auto kept = existing == Existing::Keep ? std::make_shared<bool>(false) : nullptr;
     enqueue(
-            [word, key](QSqlDatabase &db) {
+            [word, key, kept](QSqlDatabase &db) {
+                if (kept) {
+                    if (!findWord(db, word.book, key, *kept))
+                        return false;
+                    if (*kept)
+                        return true;
+                }
                 // Kobo's Qt 5 SQLite can predate upsert, so update first, then insert.
                 QSqlQuery update(db);
                 update.prepare(
@@ -190,8 +211,8 @@ void SavedWords::record(SavedWord word, std::function<void(bool)> finished)
                 insert.addBindValue(word.lookedUp);
                 return insert.exec();
             },
-            [this, finished](bool ok) {
-                if (ok && changed)
+            [this, finished, kept](bool ok) {
+                if (ok && (!kept || !*kept) && changed)
                     changed();
                 if (finished)
                     finished(ok);
@@ -311,18 +332,8 @@ void SavedWords::contains(const QString &book, const QString &word,
                           std::function<void(bool)> answer)
 {
     auto found = std::make_shared<bool>(false);
-    enqueue(
-            [book, key = SavedWord::key(word), found](QSqlDatabase &db) {
-                QSqlQuery query(db);
-                query.prepare(
-                        "SELECT 1 FROM saved_words WHERE book=CAST(? AS TEXT) AND word_key=CAST(? AS TEXT)");
-                query.addBindValue(profileBytes(book));
-                query.addBindValue(profileBytes(key));
-                if (!query.exec())
-                    return false;
-                *found = query.next();
-                return true;
-            },
+    enqueue([book, key = SavedWord::key(word),
+             found](QSqlDatabase &db) { return findWord(db, book, key, *found); },
             [answer, found](bool ok) { answer(ok && *found); });
 }
 } // namespace kobalt

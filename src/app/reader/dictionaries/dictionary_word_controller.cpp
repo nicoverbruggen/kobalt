@@ -19,6 +19,14 @@
 #include <utility>
 
 namespace kobalt::reader {
+namespace {
+bool hasDefinition(const DictionaryResult &result)
+{
+    return result.received && result.error.isEmpty()
+            && !DictionaryPanel::formatDefinition(result.html).trimmed().isEmpty();
+}
+} // namespace
+
 DictionaryWordController::DictionaryWordController(ReadingBook &book,
                                                    const QJsonObject &preferences,
                                                    OverlayPiece<DictionaryPanel> &panel)
@@ -35,12 +43,27 @@ void DictionaryWordController::initialize(std::unique_ptr<DictionaryService> ser
                                           bool downloadable)
 {
     service->choicesChanged = [this] {
-        if (dictionaryIds::has(book.dictionaryChoice(), dictionaryIds::folder)) {
-            QString error;
-            dictionary->select(book.identity(), book.dictionaryChoice(), &error);
-        }
+        const auto available = dictionary->choices();
         if (dictionaryPanel.built())
-            dictionaryPanel->setChoices(dictionary->choices());
+            dictionaryPanel->setChoices(available);
+        auto id = book.dictionaryChoice();
+        // A sole dictionary has no selector. Retry an unavailable automatic
+        // lookup without replacing an existing definition or saving a preference.
+        if (id.isEmpty() && available.size() == 1 && dictionaryPanel.shown()
+            && !hasDefinition(dictionaryVisit.result))
+            id = available.first().id;
+        QString error;
+        if (!dictionaryIds::has(id, dictionaryIds::folder)
+            || !dictionary->select(book.identity(), id, &error))
+            return;
+        if (!dictionaryPanel.shown() || !canShowFeedback || !canShowFeedback() || pending
+            || dictionaryVisit.query.isEmpty() || dictionaryVisit.result.dictionaryId == id)
+            return;
+        // Replace the fallback in place, keeping the chooser or an unfinished edit open.
+        const bool firstDefinition = dictionaryVisit.awaitingDefinition;
+        dictionaryVisit = { dictionaryVisit.query, lookup(dictionaryVisit.query) };
+        dictionaryPanel->setDefinition(dictionaryVisit.result);
+        updateLookupSavedState(firstDefinition, SavedWords::Existing::Keep);
     };
     if (downloadable) {
         auto manager = std::make_unique<DictionaryManager>(book.paths().directory + "/dictionaries",
@@ -438,6 +461,7 @@ void DictionaryWordController::saveLookedUpWord(bool save)
 {
     if (lookupSnapshot.book.isEmpty() || !features::enabled(preferences, features::Words))
         return;
+    dictionaryVisit.awaitingDefinition = false;
     const auto epoch = ++savedLookupEpoch;
     QPointer<DictionaryWordController> guard(this);
     const auto finished = [guard, epoch, save](bool ok) {
@@ -471,13 +495,12 @@ QString DictionaryWordController::wordsBook() const
     return BookmarkStore::bookKey(book.identity(), book.fingerprint());
 }
 
-void DictionaryWordController::updateLookupSavedState(bool record)
+void DictionaryWordController::updateLookupSavedState(bool record, SavedWords::Existing existing)
 {
     const auto &query = dictionaryVisit.query;
     const auto &result = dictionaryVisit.result;
     const auto epoch = ++savedLookupEpoch;
-    const bool found = result.received && result.error.isEmpty()
-            && !DictionaryPanel::formatDefinition(result.html).trimmed().isEmpty();
+    const bool found = hasDefinition(result);
     if (!savedWords || query.simplified().isEmpty() || wordsBook().isEmpty()
         || !features::enabled(preferences, features::Words)) {
         dictionaryPanel->setSaved(false, false);
@@ -502,7 +525,9 @@ void DictionaryWordController::updateLookupSavedState(bool record)
     word.definition = found ? result.html : QString();
     word.created = word.lookedUp = QDateTime::currentMSecsSinceEpoch();
     lookupSnapshot = word;
-    if (!record || !found || !preferences.value("save_looked_up_words").toBool(true)) {
+    const bool automatic = record && preferences.value("save_looked_up_words").toBool(true);
+    dictionaryVisit.awaitingDefinition = automatic && !found;
+    if (!automatic || !found) {
         // The sheet shows whether an earlier lookup saved the word.
         dictionaryPanel->setSaved(false, true);
         QPointer<DictionaryWordController> guard(this);
@@ -514,13 +539,17 @@ void DictionaryWordController::updateLookupSavedState(bool record)
         return;
     }
     QPointer<DictionaryWordController> guard(this);
-    savedWords->record(word, [guard, epoch](bool ok) {
-        if (ok || !guard || guard->savedLookupEpoch != epoch || guard->dictionaryPanel.hidden())
-            return;
-        // A failed update can leave an older entry in My Words.
-        guard->updateLookupSavedState(false);
-        guard->showWordNotice(strings::get("words.update_failed"));
-    });
+    savedWords->record(
+            word,
+            [guard, epoch](bool ok) {
+                if (ok || !guard || guard->savedLookupEpoch != epoch
+                    || guard->dictionaryPanel.hidden())
+                    return;
+                // A failed update can leave an older entry in My Words.
+                guard->updateLookupSavedState(false);
+                guard->showWordNotice(strings::get("words.update_failed"));
+            },
+            existing);
     dictionaryPanel->setSaved(true, true);
 }
 

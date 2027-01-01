@@ -951,23 +951,58 @@ void DesktopTests::dictionaryDownloadWithoutWifi()
     QTRY_VERIFY(failed());
 }
 
+void DesktopTests::dictionaryRemoval_data()
+{
+    QTest::addColumn<QString>("word");
+    QTest::addColumn<bool>("automatic");
+    QTest::addColumn<bool>("previouslySaved");
+    QTest::addColumn<bool>("remove");
+    QTest::newRow("only-folder") << QString("basalt") << true << false << false;
+    QTest::newRow("save-during-index") << QString("Kaladin") << true << false << false;
+    QTest::newRow("fallback-hit") << QString("quartz") << true << false << false;
+    QTest::newRow("first-definition") << QString("Kaladin") << true << false << false;
+    QTest::newRow("manual-only") << QString("Kaladin") << false << false << false;
+    QTest::newRow("already-saved") << QString("Kaladin") << true << true << false;
+    QTest::newRow("removed") << QString("Kaladin") << true << true << true;
+}
+
 void DesktopTests::dictionaryRemoval()
 {
-    Fixture fixture(false, false, false, true, false, true, [](ReaderHostServices &services) {
-        defineEveryWord(services);
-        services.integrations.downloadableDictionaries = true;
-    });
+    QFETCH(QString, word);
+    QFETCH(bool, automatic);
+    QFETCH(bool, previouslySaved);
+    QFETCH(bool, remove);
+    // The fallback dictionary has no entry for Kaladin.
+    const bool miss = word == "Kaladin";
+    QTemporaryDir custom;
+    QVERIFY(custom.isValid());
+    FolderDictionaryScan scan(custom.path());
+    const bool onlyFolder = word == "basalt";
+    Fixture fixture(false, false, false, true, false, true,
+                    [&scan, onlyFolder](ReaderHostServices &services) {
+                        if (!onlyFolder)
+                            defineEveryWord(services);
+                        services.integrations.dictionary =
+                                [&scan, fallback = services.integrations.dictionary] {
+                                    return std::make_unique<FolderDictionaries>(scan, fallback());
+                                };
+                        services.integrations.downloadableDictionaries = !onlyFolder;
+                    });
     QVERIFY(fixture.prepared);
+    auto preferences = storage::readJson(fixture.paths.preferences());
+    preferences["disable_words"] = false;
+    preferences["save_looked_up_words"] = automatic;
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
     // Seed a real installed dictionary for another language so the book starts on English.
     const auto folder = fixture.paths.directory + "/dictionaries/fr-fr";
-    test::dictionary::singleEntry(folder, "fr-fr", "quartz", "<p>Mineral</p>");
+    test::dictionary::singleEntry(folder, "fr-fr", word.toUtf8(), "<p>Mineral</p>");
     QString error;
     QVERIFY2(StarDict::prepare(folder, "fr-fr", &error), qPrintable(error));
     QVERIFY(storage::writeJson(folder + "/installed.json", { { "id", "fr-fr" } }));
     test::EpubPackage package("Dictionary removal", "en");
     package.spine = { "chapter.xhtml", "end.xhtml" };
-    const QByteArray chapter =
-            "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>Clear quartz crystal.</p></body></html>";
+    const QByteArray chapter = "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>They saw "
+            + word.toUtf8() + " today.</p></body></html>";
     QVERIFY(writeBook(fixture.directory.path(), "lookup.epub",
                       test::epub({ { "chapter.xhtml", chapter },
                                    { "end.xhtml", "<html><body><p>End.</p></body></html>" } },
@@ -980,13 +1015,14 @@ void DesktopTests::dictionaryRemoval()
         auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
         if (!page)
             return false;
-        const auto point = fixture.coordinateQuery(path, QPoint(-1, -1), [](EngineDocument &model) {
-            const auto hits = model.searchPage("quartz", model.page()).hits;
-            if (hits.size() != 1)
-                return QPoint(-1, -1);
-            const auto rects = model.rangeRects(hits.first().start, hits.first().end);
-            return rects.size() == 1 ? rects.first().center() : QPoint(-1, -1);
-        });
+        const auto point =
+                fixture.coordinateQuery(path, QPoint(-1, -1), [word](EngineDocument &model) {
+                    const auto hits = model.searchPage(word, model.page()).hits;
+                    if (hits.size() != 1)
+                        return QPoint(-1, -1);
+                    const auto rects = model.rangeRects(hits.first().start, hits.first().end);
+                    return rects.size() == 1 ? rects.first().center() : QPoint(-1, -1);
+                });
         return point.x() >= 0 && fixture.selectWord(page, point + QPoint(0, page->topHeight()))
                 && QTest::qWaitFor([&] { return fixture.visible("dictionary"); });
     };
@@ -1001,14 +1037,119 @@ void DesktopTests::dictionaryRemoval()
                     return true;
         return false;
     };
+    if (onlyFolder) {
+        // Fresh book, no installed platform dictionaries. The first StarDict is indexing.
+        test::dictionary::singleEntry(custom.path(), "geology", word.toUtf8(), "<p>Rock</p>");
+        fixture.window.openBook(path);
+        QTRY_COMPARE(opened.count(), 1);
+        QVERIFY(lookUp());
+        QVERIFY(!fixture.widget("dictionarySelect")->isEnabled());
+        QSignalSpy indexed(&scan, &FolderDictionaryScan::choicesChanged);
+        scan.startOnce();
+        QTRY_COMPARE(indexed.count(), 1);
+        QTRY_VERIFY(shows("folder:geology", "Rock"));
+        QVERIFY(!fixture.widget("dictionarySelect")->isEnabled());
+        QVERIFY(fixture.dismissDictionary());
+        QTRY_VERIFY(!fixture.visible("dictionary"));
+        QVERIFY(lookUp());
+        QTRY_VERIFY(shows("folder:geology", "Rock"));
+        return;
+    }
+    // A saved StarDict choice is missing until the updated files finish indexing on Kobo.
+    const auto identity = QUrl::fromLocalFile(path).toString();
+    QVERIFY(storage::writeBookState(
+            fixture.paths, identity,
+            { { "book", identity }, { "dictionary_id", "folder:geology" } }));
+    test::dictionary::singleEntry(custom.path(), "geology", word.toUtf8(), "<p>Crystal</p>");
     fixture.window.openBook(path);
     QTRY_COMPARE(opened.count(), 1);
     QVERIFY(lookUp());
-    QTRY_VERIFY(shows("fixture", "test"));
+    QTRY_VERIFY(shows("fixture", miss ? "found" : "test"));
+    auto *save = qobject_cast<QPushButton *>(fixture.widget("dictionarySave"));
+    QVERIFY(save && save->isVisible());
+    if (QByteArray(QTest::currentDataTag()) == "save-during-index") {
+        // Finger goes down on Add. The new definition arrives while the button is down.
+        QVERIFY(!save->isChecked());
+        QCOMPARE(save->accessibleName(), strings::get("dictionary_panel.save_to_words"));
+        QTest::mousePress(save, Qt::LeftButton);
+        QVERIFY(save->isDown());
+        QSignalSpy indexed(&scan, &FolderDictionaryScan::choicesChanged);
+        scan.startOnce();
+        QTRY_COMPARE(indexed.count(), 1);
+        QVERIFY(shows("folder:geology", "Crystal"));
+        QVERIFY(save->isChecked());
+        QTest::mouseRelease(save, Qt::LeftButton);
+        QVector<SavedWord> stored;
+        bool done = false;
+        SavedWords words(fixture.paths.directory);
+        words.load({}, [&](bool ok, QVector<SavedWord> found) {
+            stored = std::move(found);
+            done = ok;
+        });
+        QTRY_VERIFY(done);
+        QCOMPARE(stored.size(), 1);
+        QCOMPARE(stored.first().lookups, 1);
+        QVERIFY(stored.first().definition.contains("Crystal"));
+        QVERIFY(save->isChecked());
+        // A new press on the already saved entry is an intentional removal.
+        QTest::mouseClick(save, Qt::LeftButton);
+        QVERIFY(!save->isChecked());
+        done = false;
+        words.load({}, [&](bool ok, QVector<SavedWord> found) {
+            stored = std::move(found);
+            done = ok;
+        });
+        QTRY_VERIFY(done);
+        QVERIFY(stored.isEmpty());
+        return;
+    }
+    if (previouslySaved) {
+        QVERIFY(fixture.press("dictionarySave"));
+        QTRY_VERIFY(fixture.visible("wordNotice"));
+        QVERIFY(fixture.dismissDictionary());
+        QTRY_VERIFY(!fixture.visible("dictionary"));
+        QVERIFY(lookUp());
+        QTRY_VERIFY(save->isChecked());
+        if (remove) {
+            QVERIFY(fixture.press("dictionarySave"));
+            QTRY_VERIFY(fixture.visible("wordNotice"));
+        }
+    }
     QVERIFY(fixture.widget("dictionarySelect")->isEnabled());
     QVERIFY(fixture.press("dictionarySelect"));
     QTRY_VERIFY(fixture.visible("dictionaryChoice1"));
-    QVERIFY(fixture.press("dictionaryChoice1"));
+    QSignalSpy indexed(&scan, &FolderDictionaryScan::choicesChanged);
+    scan.startOnce();
+    QTRY_COMPARE(indexed.count(), 1);
+    QVERIFY(fixture.visible("dictionaryChoice2"));
+    QVERIFY(fixture.press("dictionarySelect"));
+    QVERIFY(shows("folder:geology", "Crystal"));
+
+    // Inspect the writer before an explicit dictionary choice can save another lookup.
+    QVector<SavedWord> rows;
+    bool loaded = false;
+    SavedWords words(fixture.paths.directory);
+    words.load({}, [&](bool ok, QVector<SavedWord> found) {
+        rows = std::move(found);
+        loaded = ok;
+    });
+    QTRY_VERIFY(loaded);
+    const bool saved = automatic && !remove;
+    QCOMPARE(rows.size(), saved ? 1 : 0);
+    QTRY_COMPARE(save->isChecked(), saved);
+    if (saved) {
+        QCOMPARE(rows.first().word, word);
+        QCOMPARE(rows.first().lookups, 1);
+        if (previouslySaved)
+            QVERIFY(rows.first().definition.isEmpty());
+        else
+            QVERIFY(rows.first().definition.contains(miss ? "Crystal" : "test"));
+    }
+    if (miss)
+        return;
+    QVERIFY(fixture.press("dictionarySelect"));
+    QTRY_VERIFY(fixture.visible("dictionaryChoice2"));
+    QVERIFY(fixture.press("dictionaryChoice2"));
     QTRY_VERIFY(shows("downloaded:fr-fr", "Mineral"));
     QVERIFY(fixture.dismissDictionary());
     QTRY_VERIFY(!fixture.visible("dictionary"));
@@ -1016,6 +1157,7 @@ void DesktopTests::dictionaryRemoval()
     QTRY_VERIFY(fixture.window.idle());
 
     // A fresh reader must recover the saved choice from the book checkpoint.
+    scan.cancel();
     fixture.window.openBook(path);
     QTRY_COMPARE(opened.count(), 2);
     QVERIFY(lookUp());

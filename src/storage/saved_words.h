@@ -39,12 +39,13 @@ public:
     ~SavedWords() override;
     using Loaded = std::function<void(bool ok, QVector<SavedWord> words)>;
 
-    // A word already saved for this book counts one more lookup. It keeps its
-    // first sentence and position and takes the latest definition, but an
-    // empty definition never replaces a saved one.
     bool discardQueuedWrites() { return writer.discardQueued(); }
 
-    void record(SavedWord word, std::function<void(bool)> finished = {});
+    // Update counts another lookup and keeps the first sentence and position.
+    // An empty definition never replaces a saved one. Keep only inserts new words.
+    enum class Existing { Update, Keep };
+    void record(SavedWord word, std::function<void(bool)> finished = {},
+                Existing existing = Existing::Update);
     void remove(const QString &book, const QString &word, std::function<void(bool)> finished = {});
     // An opened book updates the path and title its saved words point to.
     void relocate(const QString &book, const QString &sourceKey, const QString &title,

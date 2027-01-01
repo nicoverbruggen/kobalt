@@ -34,6 +34,7 @@ public:
     QWidget *saveActionButton() const;
     std::function<void(bool)> saveToggled;
     void setChoices(QVector<DictionaryChoice> values);
+    void setDefinition(const DictionaryResult &result);
 
     const QString &shownDictionary() const { return currentId; }
 

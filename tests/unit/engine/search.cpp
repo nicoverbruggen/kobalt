@@ -10,6 +10,54 @@
 #include <cstdio>
 #include "check.h"
 
+static void continuationSearchScopes()
+{
+    using namespace kobalt;
+    const auto files = test::linkBook();
+    EngineDocument model(test::readerFonts());
+    QString error;
+    require(model.openResources(test::memoryResources(files), test::resourceSizes(files),
+                                { 800, 900 },
+                                { { "inpage_footnotes", true }, { "font_pixels", 32 } }, &error),
+            qPrintable(error));
+    const auto chapters = model.chapters();
+    require(chapters.size() == 3 && chapters[1].title == "Passages", "Missing Passages");
+    QString reference;
+    for (int page = chapters[1].page - 1; page >= 0 && reference.isEmpty(); --page) {
+        require(model.go(page), "Cannot visit References");
+        reference = model.state().value("note_reference").toString();
+    }
+    require(!reference.isEmpty() && model.chapterProgress().title == "References",
+            "Missing a note continuation before Passages");
+    const auto position = model.position();
+    const auto origin = searchScopePosition(position, reference);
+    const auto scan = [&](SearchScope scope, const QString &from) {
+        SearchBatch batch;
+        QVector<SearchHit> hits;
+        for (int pass = 0; !batch.done; ++pass) {
+            require(pass < 1000, "Continuation search did not finish");
+            batch = model.searchText("The destination passage", batch.cursor, 8, scope, from,
+                                     false);
+            hits += batch.hits;
+        }
+        return hits;
+    };
+    require(scan(SearchScope::Before, origin).isEmpty(),
+            "Up to this page included the chapter after the continuation");
+    const auto after = scan(SearchScope::After, origin);
+    require(after.size() == 1, "After this page missed the following chapter");
+
+    // Following a result must not move the scope of the saved search.
+    require(model.goTo(after.first().start), "Cannot follow the match in Passages");
+    const auto source = searchScopePosition(position, {});
+    require(scan(SearchScope::After, source).isEmpty()
+                    && scan(SearchScope::Before, source).size() == 1,
+            "The original note in Notes should follow Passages");
+    const auto details = model.searchDetails(after, SearchScope::After, origin);
+    require(details.size() == 1 && details.first().text == "The destination passage",
+            "Lost the continuation search excerpt after following a match");
+}
+
 // Compare all source ranges and the deferred excerpts with the fully laid-out book.
 static void chapterScopes()
 {
@@ -307,6 +355,7 @@ int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
     resultPages();
+    continuationSearchScopes();
     chapterScopes();
     chapterHitPages();
     reorderedMarks();

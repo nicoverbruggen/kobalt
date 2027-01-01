@@ -314,18 +314,20 @@ void NavigationController::attachSearch(SearchPanel &panel,
         }
         const auto epoch = ++searchEpoch;
         QPointer<NavigationController> guard(this);
+        const auto origin = searchScopePosition(searchOrigin.position, searchOrigin.noteReference);
         session.search(
                 query,
                 [guard, epoch, view = QPointer<SearchPanel>(&panel)](SearchBatch batch) {
                     if (guard && view && guard->currentSearch(epoch))
                         view->append(batch);
                 },
-                panel.scope(), searchOrigin.position, false, panel.options());
+                panel.scope(), origin, false, panel.options());
     };
     panel.detailsRequested = [this, &panel](QVector<SearchHit> hits,
                                             std::function<void(QVector<SearchHit>)> finished) {
         QPointer<NavigationController> guard(this);
-        session.searchDetails(std::move(hits), panel.scope(), searchOrigin.position,
+        const auto origin = searchScopePosition(searchOrigin.position, searchOrigin.noteReference);
+        session.searchDetails(std::move(hits), panel.scope(), origin,
                               [guard, epoch = searchEpoch, view = QPointer<SearchPanel>(&panel),
                                finished = std::move(finished)](QVector<SearchHit> resolved) {
                                   if (!guard || !view || !guard->currentSearch(epoch))

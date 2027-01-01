@@ -2179,9 +2179,16 @@ EngineDocument::SearchBounds EngineDocument::searchBounds(SearchScope scope, con
             bounds.upper = boundary(selected.next);
     } else {
         const int page = view->getBookmarkPage(position);
+        // A citation and its note-only continuations share one break in
+        // the body text. A zero-height column has no reliable bookmark.
+        const auto *columns = view->getPageList();
+        int next = view->firstColumn(page) + view->columnCount(page);
+        while (next < columns->length() && !columns->get(next)->height
+               && columns->get(next)->footnotes.length())
+            ++next;
         QString boundary;
-        if (page + 1 < view->getPageCount())
-            boundary = qstring(view->getPageBookmark(page + 1).toString());
+        if (next < columns->length())
+            boundary = qstring(view->getPageBookmark(next, true, true).toString());
         else if (document->windowLast_ >= 0 && document->windowLast_ + 1 < spineItemCount_)
             boundary = QString("/body[1]/DocFragment[%1].0").arg(document->windowLast_ + 2);
         else if (scope == SearchScope::After)

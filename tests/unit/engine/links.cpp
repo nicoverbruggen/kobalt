@@ -389,8 +389,6 @@ void repeatedFootnotePosition()
     require(document.go(second), "Cannot return to the second citation");
     const auto position = document.position();
     const auto saved = document.state();
-    const int spreadWidth = 2 * (800 - saved.value("margin_pixels").toInt())
-            + saved.value("column_spacing").toInt();
     const auto reference = saved.value("note_reference").toString();
     const auto frame = capture(document, {}, false, {}, 0, true);
     const auto row = captureBookmarkLocations(document, { position }, false, false, {}, true,
@@ -404,6 +402,28 @@ void repeatedFootnotePosition()
             "The bookmark excerpt must come from the visible note");
     if (document.linkDetails(reference).label != "same note")
         failures << "Missing exact link to the second citation";
+
+    const auto chapterMatches = [&](const QString &query, const QString &citation) {
+        const auto origin = searchScopePosition(position, citation);
+        SearchBatch batch;
+        int count = 0;
+        for (int pass = 0; !batch.done; ++pass) {
+            require(pass < 1000, "Current chapter search did not finish");
+            batch = document.searchText(query, batch.cursor, 8, SearchScope::Chapter, origin,
+                                        false);
+            count += batch.hits.size();
+        }
+        return count;
+    };
+    require(chapterMatches("More destination text", reference) == 40,
+            "Current chapter missed matches in Passages on a note continuation");
+    require(chapterMatches("Note paragraph 25.", reference) == 0,
+            "Current chapter included Notes while reading Passages");
+    require(chapterMatches("Note paragraph 25.", {}) == 1,
+            "Searching the same position without a citation must use Notes");
+
+    const int spreadWidth = 2 * (800 - saved.value("margin_pixels").toInt())
+            + saved.value("column_spacing").toInt();
     for (const auto size : { QSize(800, 1600), QSize(spreadWidth, 900) }) {
         EngineDocument reflowed(test::readerFonts());
         auto settings = saved;

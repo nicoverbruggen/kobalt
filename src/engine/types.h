@@ -87,6 +87,13 @@ struct SearchHit
 
 enum class SearchScope { Book, Chapter, Before, After };
 
+// A continued footnote belongs to the citing passage for search. Its own
+// position points into the notes section and is kept for the return trip.
+inline QString searchScopePosition(const QString &position, const QString &noteReference)
+{
+    return noteReference.isEmpty() ? position : noteReference;
+}
+
 // A few lines of text drawn with the reading fonts, without a document: a
 // centred heading, then paragraphs. For previews of text settings.
 struct TextSampleRequest

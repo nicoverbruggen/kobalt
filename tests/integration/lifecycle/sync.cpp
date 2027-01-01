@@ -443,6 +443,10 @@ void ReaderLifecycleTests::kosyncAutoApplyForward_data()
     QTest::newRow("manual-toolbar") << QString("toolbar") << Mode::Manual << true;
     QTest::newRow("automatic-toolbar") << QString("toolbar") << Mode::Automatic << true;
     QTest::newRow("unresolvable") << QString("unresolvable") << Mode::Automatic << true;
+    QTest::newRow("note-choice") << QString("note") << Mode::Manual << true;
+    QTest::newRow("note-smart") << QString("note") << Mode::ManualSmartSync << false;
+    QTest::newRow("note-equal") << QString("note-equal") << Mode::ManualSmartSync << false;
+    QTest::newRow("notes-chapter") << QString("notes-chapter") << Mode::ManualSmartSync << false;
     QTest::newRow("fully-manual") << QString("forward") << Mode::Manual << true;
     QTest::newRow("tap-forward") << QString("forward") << Mode::ManualSmartSync << false;
     QTest::newRow("fully-manual-behind") << QString("backward") << Mode::Manual << true;
@@ -465,11 +469,13 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
     const bool automaticToolbar = mode == kosync::Mode::Automatic && scenario == "toolbar";
     const bool manual =
             mode != kosync::Mode::Automatic || scenario == "sync-now" || automaticToolbar;
-    const bool backward = scenario == "backward" || scenario == "toolbar-upload";
+    const bool notesChapter = scenario == "notes-chapter";
+    const bool continuation = scenario == "note" || scenario == "note-equal";
+    const bool backward = scenario == "backward" || scenario == "toolbar-upload" || notesChapter;
     const bool upload =
             mode == kosync::Mode::ManualSmartSync && (backward || scenario == "missing");
     const bool failedClose = scenario == "periodic-during-save-error";
-    const bool equal = scenario == "equal";
+    const bool equal = scenario == "equal" || scenario == "note-equal";
     const bool unresolvable = scenario == "unresolvable";
     const bool sleepBetween = scenario == "forward-after-sleep";
     const bool settingsOpen = mode == kosync::Mode::ManualSmartSync && scenario == "forward";
@@ -496,6 +502,19 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
     auto http = std::make_shared<KosyncHttpState>();
     bool suspended = false, prepared = false;
     qint64 clock = 0;
+    const bool note = continuation || notesChapter;
+    QTemporaryDir directory;
+    const auto bookPath = note ? directory.filePath("notes.epub") : fixture();
+    const auto restoreMode = qScopeGuard([note] {
+        if (note)
+            renderingMode::setOverride(-1);
+    });
+    if (note) {
+        QVERIFY(directory.isValid());
+        QVERIFY(test::writeBook(directory.path(), "notes.epub", test::linkBook()));
+        QVERIFY(storage::writePreferences(paths.preferences(), { { "inpage_footnotes", true } }));
+        renderingMode::setOverride(0);
+    }
     ReaderFixture host(paths, testFonts, testPlaceholder);
     host.configureServices = [network, http, &suspended, &clock,
                               failedClose](ReaderHostServices &services) {
@@ -510,7 +529,6 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
     };
     CloseHost cleanup{ host };
     QSignalSpy opened(&host, &ReaderFixture::opened);
-    const auto bookPath = fixture();
     const auto identity = QUrl::fromLocalFile(QFileInfo(bookPath).absoluteFilePath()).toString();
     if (failedClose) {
         host.progress = std::make_shared<test::HostProgress>();
@@ -522,12 +540,29 @@ void ReaderLifecycleTests::kosyncAutoApplyForward()
 
     auto *session = host.session();
     const int pages = session->pages();
-    QVERIFY(pages > 10);
-    QVERIFY(session->go(backward ? pages / 5 : pages * 4 / 5));
+    // The remote reader is in Passages, after the citation but before Notes.
+    if (note)
+        QVERIFY(session->goToChapter(1));
+    else {
+        QVERIFY(pages > 10);
+        QVERIFY(session->go(backward ? pages / 5 : pages * 4 / 5));
+    }
     QTRY_VERIFY(!session->busy());
     const auto other = session->state().value("position").toString();
-    QVERIFY(session->go(pages / 2));
+    if (note)
+        QCOMPARE(session->chapterTitle(), QStringLiteral("Passages"));
+    if (notesChapter)
+        QVERIFY(session->goToChapter(2));
+    else
+        QVERIFY(session->go(continuation ? 1 : pages / 2));
     QTRY_VERIFY(!session->busy());
+    if (notesChapter) {
+        QCOMPARE(session->chapterTitle(), QStringLiteral("Notes"));
+        QVERIFY(session->state().value("note_reference").toString().isEmpty());
+    } else if (continuation) {
+        QCOMPARE(session->chapterTitle(), QStringLiteral("References"));
+        QVERIFY(!session->state().value("note_reference").toString().isEmpty());
+    }
     auto local = session->state().value("position").toString();
     QVERIFY(!local.isEmpty() && !other.isEmpty() && local != other);
     const auto remote = equal ? local : unresolvable ? QString("/not/a/real/position") : other;

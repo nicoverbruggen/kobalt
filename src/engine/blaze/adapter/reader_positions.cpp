@@ -13,6 +13,18 @@ lString32 cre(const QString &s)
     return Utf8ToUnicode(s.toUtf8().constData());
 }
 
+int compareAnchors(ldomDocument *doc, const QString &local, const QString &remote, QString *error)
+{
+    const ldomXPointerEx current(doc->createXPointer(cre(local)));
+    const ldomXPointerEx incoming(doc->createXPointer(cre(remote)));
+    if (current.isNull() || incoming.isNull()) {
+        if (error)
+            *error = strings::get("error.cannot_compare_the_reading_positions");
+        return 0;
+    }
+    return incoming.compare(current);
+}
+
 } // namespace
 
 QString EngineDocument::decodePosition(const PositionCodec &codec, const QString &location,
@@ -124,15 +136,7 @@ int EngineDocument::comparePosition(const QString &requested, QString *error) co
     if (windowFirst_ >= 0 && item >= 0 && item < spineItemCount_
         && (item < windowFirst_ || item > windowLast_))
         return item < windowFirst_ ? -1 : 1;
-    auto *doc = engine_->getDocument();
-    const ldomXPointerEx current(doc->createXPointer(cre(anchor_)));
-    const ldomXPointerEx incoming(doc->createXPointer(cre(anchor)));
-    if (current.isNull() || incoming.isNull()) {
-        if (error)
-            *error = strings::get("error.cannot_compare_the_reading_positions");
-        return 0;
-    }
-    return incoming.compare(current);
+    return compareAnchors(engine_->getDocument(), anchor_, anchor, error);
 }
 
 int EngineDocument::describePosition(const QString &requested, QString *chapter, int *page,
@@ -151,7 +155,13 @@ int EngineDocument::describePosition(const QString &requested, QString *chapter,
     *chapter = document->chapterTitle(position);
     const int number = bookPages({ position }, current).value(0, -1);
     *page = number > 0 ? number - 1 : -1;
-    return outside ? (item < windowFirst_ ? -1 : 1) : comparePosition(position, error);
+    if (outside)
+        return item < windowFirst_ ? -1 : 1;
+    // The note text may live at the end of the book. Keep its exact location
+    // for resume, but order sync progress at the passage that cites it.
+    if (position == anchor_)
+        return 0;
+    return compareAnchors(engine_->getDocument(), chapterAnchor(), position, error);
 }
 
 QString EngineDocument::platformPosition(const PositionCodec &codec, QString *error) const

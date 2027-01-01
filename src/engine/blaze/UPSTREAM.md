@@ -2214,6 +2214,10 @@ If the draw buffer asks for them, the formatter reports the place of each drawn 
 
 **Upstream:** not upstream.
 
+### CoolReader windows and skins
+
+Kobalt uses its own Qt interface. Blaze omits CoolReader's window and skin files (`crgui.cpp`, `crgui.h`, `crskin.cpp` and `crskin.h`). Kobalt already excluded them from its builds. When importing upstream changes to these files, check whether any changes also apply to shared rendering code.
+
 ### Smaller host changes
 
 **Summary:** changes that only Kobalt's reader needs.

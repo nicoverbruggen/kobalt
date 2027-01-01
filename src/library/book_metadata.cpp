@@ -1,4 +1,5 @@
 #include "book_metadata.h"
+#include "publication/metadata_direction.h"
 #include "publication/epub_raster.h"
 #include "publication/publication.h"
 #include "publication/zip_resource.h"
@@ -54,8 +55,19 @@ QString clean(QString text)
 struct Package
 {
     QString title, author, coverHref, series;
+    QJsonObject information;
     double seriesIndex = 0;
 };
+
+QString fieldDirection(const QXmlStreamAttributes &attributes, const QString &inherited)
+{
+    const auto value = attributes.value("dir");
+    if (value == QStringLiteral("rtl"))
+        return QStringLiteral("r");
+    if (value == QStringLiteral("ltr"))
+        return QStringLiteral("l");
+    return value == QStringLiteral("auto") ? QString() : inherited;
+}
 
 double position(const QString &text)
 {
@@ -69,6 +81,9 @@ Package readPackage(const QByteArray &bytes)
     Package result;
     QXmlStreamReader xml(bytes);
     QString coverId, calibreSeries, calibreIndex;
+    QString packageDirection, creatorDirections;
+    QStringList authors;
+    bool inMetadata = false, packageMetadataRead = false;
     // EPUB 3 collections: their names, types and positions by id.
     QMap<QString, QString> collections, collectionTypes, positions;
     QStringList collectionOrder;
@@ -79,20 +94,35 @@ Package readPackage(const QByteArray &bytes)
         if (xml.tokenType() == QXmlStreamReader::DTD
             || xml.tokenType() == QXmlStreamReader::EntityReference)
             return {};
+        if (inMetadata && xml.isEndElement() && xml.name() == QStringLiteral("metadata")) {
+            inMetadata = false;
+            packageMetadataRead = true;
+        }
         if (!xml.isStartElement())
             continue;
         const auto name = xml.name().toString();
         const auto attributes = xml.attributes();
-        if (name == "title"
-            && xml.namespaceUri() == QStringLiteral("http://purl.org/dc/elements/1.1/")) {
-            const auto text = clean(xml.readElementText(QXmlStreamReader::IncludeChildElements));
-            if (result.title.isEmpty())
-                result.title = text;
-        } else if (name == "creator"
+        if (name == "package") {
+            packageDirection = fieldDirection(attributes, {});
+        } else if (name == "metadata" && !packageMetadataRead) {
+            inMetadata = true;
+        } else if (inMetadata && name == "title"
                    && xml.namespaceUri() == QStringLiteral("http://purl.org/dc/elements/1.1/")) {
+            const auto direction = fieldDirection(attributes, packageDirection);
             const auto text = clean(xml.readElementText(QXmlStreamReader::IncludeChildElements));
-            if (!text.isEmpty())
-                result.author = result.author.isEmpty() ? text : result.author + ", " + text;
+            if (result.title.isEmpty() && !text.isEmpty()) {
+                result.title = text;
+                if (!direction.isEmpty())
+                    result.information.insert("titleDirection", direction);
+            }
+        } else if (inMetadata && name == "creator"
+                   && xml.namespaceUri() == QStringLiteral("http://purl.org/dc/elements/1.1/")) {
+            const auto direction = fieldDirection(attributes, packageDirection);
+            const auto text = clean(xml.readElementText(QXmlStreamReader::IncludeChildElements));
+            if (!text.isEmpty()) {
+                authors.append(text);
+                creatorDirections += direction.isEmpty() ? QStringLiteral("a") : direction;
+            }
         } else if (name == "meta" && attributes.value("name") == QStringLiteral("cover")) {
             coverId = attributes.value("content").toString();
         } else if (name == "meta" && attributes.value("name") == QStringLiteral("calibre:series")) {
@@ -126,6 +156,10 @@ Package readPackage(const QByteArray &bytes)
     }
     if (xml.hasError())
         return {};
+    result.author = authors.join(", ");
+    if (creatorDirections.contains('l') || creatorDirections.contains('r'))
+        result.information.insert("authorText",
+                                  directedCreators(authors, creatorDirections).left(1024));
     // A collection marked as a set is not a series.
     for (const auto &id : collectionOrder)
         if (collectionTypes.value(id, QStringLiteral("series")) == QStringLiteral("series")) {
@@ -221,6 +255,7 @@ BookMetadata readBookMetadata(QIODevice &source, const Publication &publication,
     metadata.result = BookMetadata::Result::Ok;
     metadata.title = parsed.title;
     metadata.author = parsed.author;
+    metadata.information = parsed.information;
     metadata.series = parsed.series;
     metadata.seriesIndex = parsed.seriesIndex;
     const auto cover = resolve(package, parsed.coverHref);

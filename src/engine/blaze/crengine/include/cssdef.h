@@ -169,7 +169,8 @@ enum css_text_transform_t {
 enum css_hyphenate_t {
     css_hyph_inherit = 0,
     css_hyph_none = 1,
-    css_hyph_auto = 2
+    css_hyph_auto = 2,
+    css_hyph_manual = 3 // Blaze: use only the soft hyphens in the text
 };
 
 /// font-style property values
@@ -410,6 +411,9 @@ enum css_text_emphasis_style_t {
     css_tes_filled_tri,    // filled triangle ▲
     css_tes_open_tri,      // open triangle △
     css_tes_inherit = 31,
+    // Blaze: a quoted single character is stored above the keyword range.
+    css_tes_character = 32,
+    css_tes_max = css_tes_character + 0x10ffff,
 };
 
 /// visibility property values

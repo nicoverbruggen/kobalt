@@ -47,9 +47,9 @@ struct CSSLogical {
     /** inline-end:   bottom (vert) or right (horiz) */
     int padIE() const { return isVertical() ? 3 : 1; }
     /** block-start:  right (vert-rl) or top (horiz) */
-    int padBS() const { return isVertical() ? 1 : 2; }
+    int padBS() const { return wm == css_wm_vertical_lr ? 0 : isVertical() ? 1 : 2; }
     /** block-end:    left  (vert-rl) or bottom (horiz) */
-    int padBE() const { return isVertical() ? 0 : 3; }
+    int padBE() const { return wm == css_wm_vertical_lr ? 1 : isVertical() ? 0 : 3; }
 
     // margin indices follow the same array order as padding
     int marIS() const { return padIS(); }
@@ -65,9 +65,9 @@ struct CSSLogical {
     /** inline-end border:   bottom (vert) or right (horiz) */
     int brdIE() const { return isVertical() ? 2 : 1; }
     /** block-start border:  right (vert-rl) or top (horiz) */
-    int brdBS() const { return isVertical() ? 1 : 0; }
+    int brdBS() const { return wm == css_wm_vertical_lr ? 3 : isVertical() ? 1 : 0; }
     /** block-end border:    left  (vert-rl) or bottom (horiz) */
-    int brdBE() const { return isVertical() ? 3 : 2; }
+    int brdBE() const { return wm == css_wm_vertical_lr ? 1 : isVertical() ? 3 : 2; }
 };
 
 #endif // LVLOGICAL_H_INCLUDED

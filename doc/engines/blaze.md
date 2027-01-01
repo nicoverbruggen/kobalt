@@ -104,6 +104,8 @@ A book over the limit is slow in the same way. The fix for such a book is to sto
 
 ## Cache compatibility
 
+The [EPUB parser format](../storage/caches.md#compatibility-keys) requires a fresh parse of books that can contain the wrong chapter, image, link target, metadata direction or SVG text. These changes apply only to EPUB import. The [rendering policy](../../cmake/cache-policy.cmake) rebuilds page starts for both formats because stylesheet rules, language selection, hyphenation and column direction can change line and page breaks. The style reader accepts earlier records without the optional paint fields. Bookmarks and annotations keep their saved positions.
+
 EPUB and Markdown have [separate parser formats](../storage/caches.md#compatibility-keys). The Markdown key includes the document name and UTF-8 source. A source change invalidates the parsed document and its page counts.
 
 Parsed-book format 16 added DTBook chapters, manifest fallbacks and illustrated labels. Format 17 rebuilds earlier caches so printed pages have publication paths and EPUB landmarks are available. Format 18 comes with the upstream fix for raw `style` and `script` elements, which changes the parsed DOM of some books. Format 19 adds `object-fit` to stored styles.

@@ -157,6 +157,8 @@ typedef struct {
     // draw into the right margin, but the column anchor must stay at the original
     // clip.right so that all columns (including ruby groups) are positioned correctly.
     int vert_column_clip_right;
+    // Blaze: vertical-lr uses the other edge of the same column area.
+    int vert_column_clip_left;
     // Resolved writing mode of the page being drawn. Final blocks whose DOM
     // styles all keep the specified value `inherit` need this to avoid being
     // reformatted as horizontal after vertical layout.

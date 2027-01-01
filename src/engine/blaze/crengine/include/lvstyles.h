@@ -126,11 +126,17 @@ enum css_style_rec_important_bit {
     imp_bit_flex_shrink,
     imp_bit_flex_basis,
     imp_bit_align_items,
-    imp_bit_book_line_height
+    imp_bit_book_line_height,
+    imp_bit_emphasis_position,
+    imp_bit_emphasis_color,
+    imp_bit_underline_position,
+    imp_bit_fill,
+    imp_bit_stroke,
+    imp_bit_stroke_width
 };
 // Blaze: computed from the last bit of the enum. Upstream counts the bits by hand
 // in NB_IMP_BITS and stops the build when the slot count is not 3.
-constexpr int NB_IMP_SLOTS = 1 + imp_bit_book_line_height / 32;
+constexpr int NB_IMP_SLOTS = 1 + imp_bit_stroke_width / 32;
 
 // Style handling flags
 
@@ -224,6 +230,21 @@ struct css_style_rec_tag {
     css_text_orientation_t text_orientation;
     css_text_combine_upright_t text_combine_upright;
     css_text_emphasis_style_t  text_emphasis_style;
+    // Blaze: horizontal and vertical sides inherit independently of the mark.
+    enum { side_inherit = 0, side_default = 1, side_under = 2, side_left = 4, side_right = 8 };
+    int emphasis_position = side_inherit;
+    int underline_position = side_inherit;
+    css_length_t emphasis_color{css_val_inherited, 0};
+
+    // Blaze: declarations supplied by the containing XHTML for inline SVG.
+    lString8 svg_paint[3]; // fill, stroke, stroke-width
+
+    bool hasPaintDetails() const {
+        if (!svg_paint[0].empty() || !svg_paint[1].empty() || !svg_paint[2].empty())
+            return true;
+        return text_emphasis_style >= css_tes_character || emphasis_position || underline_position
+            || emphasis_color.type != css_val_inherited;
+    }
     css_visibility_t       visibility;
     css_line_break_t       line_break;
     css_word_break_t       word_break;

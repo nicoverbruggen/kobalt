@@ -511,9 +511,11 @@ Most books have no page list. The importer therefore searches the bytes of the N
 
 ### Vertical writing
 
-**Summary:** `writing-mode: vertical-rl`, with pages that can each use their own writing mode.
+**Summary:** `writing-mode: vertical-rl` and `vertical-lr`, with pages that can each use their own writing mode.
 
-Blaze lays out and draws vertical text for Japanese books. This includes upright and rotated glyphs, ruby, emphasis marks (`text-emphasis`), tate-chu-yoko, logical CSS properties, and borders and backgrounds in vertical boxes. A horizontal fragment in a vertical book, such as an author biography, gets horizontal pages. Each page records its writing mode for drawing and hit testing. The layout follows JLReq and the JFM model of LuaTeX-ja. `vertical-lr` and the sideways modes are not supported yet. It is a large change.
+Blaze lays out and draws vertical text for Japanese books. This includes upright and rotated glyphs, ruby, emphasis marks (`text-emphasis`), tate-chu-yoko, logical CSS properties, and borders and backgrounds in vertical boxes. A horizontal fragment in a vertical book, such as an author biography, gets horizontal pages. Each page records its writing mode for drawing and hit testing. The layout follows JLReq and the JFM model of LuaTeX-ja. A change in column direction between chapters starts a new page even when both chapters are vertical. Sideways writing modes remain unsupported.
+
+Blaze treats `text-orientation: sideways-right` as `sideways`. The [rotation buffer](extensions/vertical/lvfntman_vert_buffer.h) in [lvfntman.cpp](crengine/src/lvfntman.cpp) includes the ink of each rotated glyph within the screen clip. A buffer limited to the font height and advance cut off descenders and the end of a word. Growing the buffer leaves the baseline and advance unchanged.
 
 Each chapter has its own writing mode. Blaze takes it from the `html` or `body` of the chapter, then from `primary-writing-mode` in the book's metadata. Without either, a chapter is vertical only when all its text is. Each layout finds this once per chapter, before a chapter slice hides any of the text (`koblazeChapterWritingMode`). Headings and images without a mode do not count. The original support looked for the first vertical element among 64 nodes and used its mode for the whole book. That had three faults, all reproduced with synthetic books. Chapters without a declaration turned vertical, and one vertical poem could turn an English book. When the search missed a vertical chapter late in the book, its pages were too long and lost columns. A table with its own mode was drawn over the text.
 
@@ -521,7 +523,7 @@ A block, table, table cell, float or inline block can cross the writing mode aro
 
 An inline block in vertical text widens its column to its own thickness, and the text beside it is centered in the column. The original support kept the width of one line, unless the block held an image and was alone in its paragraph. An inline block with several columns, or around a horizontal block, covered the column before it or disappeared. Ruby still overhangs into the gap between the columns. Reproduced with synthetic pages.
 
-In vertical books, page notes and their separator run down the left side of the page. Blaze uses the width of each note fragment to position both the text and its links. Pages that contain only continued notes keep the writing mode of the previous page. Using the bottom of the page hid vertical notes.
+In vertical books, page notes and their separator run down the left side of a `vertical-rl` page and the right side of a `vertical-lr` page. Blaze uses the width of each note fragment to position both the text and its links. Pages that contain only continued notes keep the writing mode of the previous page. Using the bottom of the page hid vertical notes.
 
 Many Chinese fonts have no vertical metrics or vertical glyph forms. Blaze then gives each glyph a slot of one em and places it by the em box, and turns brackets clockwise. HarfBuzz and FreeType derive the missing metrics from the line height and the ink of each glyph, which moved punctuation into the next character and pushed `一` to the top of its slot. Traditional Chinese fonts center `、。，．` in the em square. Blaze reads the position from the outline and gives centered punctuation a full slot instead of the half-em slot from JLReq. It keeps a font's own `、` and `。` when the font replaces them for vertical text or centers them. Simplified Chinese and Japanese fonts without vertical forms leave these marks in the lower left corner, so Blaze moves them to the upper right. Chinese text has no extra space after `！` and `？`. Ideographs after Extension G stay upright. Reproduced with the bundled Traditional and Simplified Chinese faces and with copies of them without the vertical tables.
 
@@ -590,13 +592,21 @@ Horizontal rows support wrapping, grow and shrink factors, `flex-basis`, percent
 
 ### EPUB manifest fallbacks
 
-**Summary:** a spine item in a format the engine cannot read uses its manifest fallback.
+**Summary:** Blaze follows manifest fallbacks for unsupported chapters, scripted chapters and embedded images.
 
-The importer follows `fallback` chains in the manifest until it finds a supported item, and caches the result. Each spine slot keeps its own item, also when several slots share a fallback. Links to the original manifest item still reach the chapter.
+The importer checks archive entries without decoding images. It caches the choice separately for chapters and images. If no static chapter is available, Blaze uses the first readable scripted chapter in the chain, even after an unsupported spine item or in a cycle. Each spine slot keeps its own identity, even when several slots share a fallback. Direct links take precedence over fallback aliases.
 
 **Code:** [spine_fallback.h](extensions/spine_fallback.h) and `ImportEpubDocument` in [epubfmt.cpp](crengine/src/epubfmt.cpp).
 
-**Upstream:** not upstream.
+**Upstream:** not upstream. Reading `ImportEpubDocument` at the pinned revision showed that it adds the original manifest item directly to the spine.
+
+### EPUB typography
+
+**Summary:** Blaze supports manual soft hyphens, full-width text, emphasis and underline positions.
+
+The [CSS parser](crengine/src/lvstsheet.cpp) accepts `-epub-word-break` and the EPUB spellings of the typography properties. Manual hyphenation uses only declared opportunities unless the reader overrides the publisher. [Layout](crengine/src/lvrend.cpp) converts Latin text and digits to full width on a copy so search, selection and saved offsets still use the source. The [formatter](crengine/src/lvtextfm.cpp) and [vertical formatter](extensions/vertical/lvtextfm_vert.cpp) place the requested mark and color above or below horizontal text and on either side of vertical text. Underlines can clear descenders or follow the specified side of a column. [Style records](crengine/src/lvstyles.cpp) store the additional paint fields only when needed.
+
+**Upstream:** not upstream. We checked the property and value tables and formatter in the pinned revision.
 
 ### AVIF and JPEG XL images
 
@@ -967,6 +977,30 @@ Blaze keeps the first unconditional link on the fragment when it comes first. Ea
 **Code:** `ldomDocumentFragmentWriter` in [lvtinydom.h](crengine/include/lvtinydom.h), `forEachHeadSheet` and `applyNodeStylesheet` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp), and `LVMatchesMedia` in [lvstsheet.cpp](crengine/src/lvstsheet.cpp).
 
 **Upstream:** present upstream. We checked the pinned revision and saw all three failures in Kobalt with small EPUBs.
+
+### Repeated chapters and relative links in EPUB
+
+**Summary:** A link to a repeated chapter goes to the first occurrence. A fragment within the current chapter stays there.
+
+The [importer](crengine/src/epubfmt.cpp) registers direct paths before aliases and keeps each spine position. [LVCombineEpubPaths](crengine/src/lvstream.cpp) stops parent segments at the archive root. A decoded chapter directory such as `Issue#1` is part of the archive path. Only the relative reference can start a query or fragment. The general path resolver for other formats stays unchanged.
+
+**Upstream:** present upstream. The pinned writer replaces earlier path mappings. The repeated chapter and monastery image fixtures reproduced the problems in Kobalt.
+
+### Package language and metadata direction
+
+**Summary:** The package language does not set the language of untagged XHTML. The package direction supplies a default for titles and creators.
+
+[TextLangMan](crengine/src/textlang.cpp) selects a neutral language for untagged text and keeps the package dictionary as a fallback. The [CSS parser](crengine/src/lvstsheet.cpp) matches `:lang()` against the inherited content language. The [EPUB importer](crengine/src/epubfmt.cpp) keeps metadata direction separate from page progression. A field can override the package direction or request automatic direction.
+
+**Upstream:** present upstream. The pinned language lookup returns the main language for untagged text. The importer keeps title and creator text without direction. We checked both paths in the source.
+
+### Styles in inline SVG
+
+**Summary:** Embedded CSS can paint an SVG pattern. The surrounding XHTML can style inline shapes.
+
+The [XML parser](crengine/src/lvxml.cpp) consumes SVG CDATA delimiters before the DOM stores the stylesheet. Otherwise escaped delimiters invalidate its first selector. The [stylesheet parser](crengine/src/lvstsheet.cpp) and [SVG serializer](crengine/src/lvtinydom.cpp) preserve fill, stroke and stroke width from the enclosing document. A separate SVG file keeps its own style.
+
+**Upstream:** present upstream. We checked the pinned parser and serializer and reproduced the black pattern in the W3C books.
 
 ### External SVG files resolve their own references wrongly
 

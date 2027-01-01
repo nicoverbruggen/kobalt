@@ -13,9 +13,11 @@
 #include <QTemporaryDir>
 #include "koblaze.h"
 #include "lvimg.h"
+#include "lvstream.h"
 #include "lvxml.h"
 #include "lvtinydom.h"
 #include "lvfntman.h"
+#include "textlang.h"
 #include <QCryptographicHash>
 #include <QGuiApplication>
 #include <QFileInfo>
@@ -61,6 +63,43 @@ std::shared_ptr<ResourceCache> openPublication(EngineDocument &model, const test
     QString error;
     require(model.openResources(source, sizes, { 600, 800 }, saved, &error), qPrintable(error));
     return source;
+}
+
+void checkPackageDirection()
+{
+    // W3C pkg-dir: a Latin prefix precedes a Hebrew or Arabic title. Neither
+    // the language nor the direction of the title selects the page order.
+    const auto check = [](QByteArray package, QByteArray field, QByteArray creator,
+                          const char *titleDirection, const char *creatorDirection) {
+        const QByteArray title =
+                package.contains("rtl") ? "CSS: مغامرة جديدة!" : "CSS: הרפתקה חדשה!";
+        auto files = test::publisherPackage(
+                "en", title, { { "text.xhtml", test::publisherHtml("<p>Text.</p>") } },
+                "<itemref idref='text.xhtml'/>");
+        auto &opf = files["book.opf"];
+        opf.replace("<package ", "<package " + package + " ");
+        opf.replace("<dc:title>", "<dc:title " + field + ">");
+        opf.replace("</metadata>",
+                    "<dc:creator " + creator + ">Dave Cramer</dc:creator></metadata>");
+        EngineDocument model(test::readerFonts());
+        openPublication(model, files);
+        const auto state = model.state();
+        require(model.title() == QString::fromUtf8(title) && model.author() == "Dave Cramer",
+                "Direction changed the book identity");
+        require(state.value("title_direction").toString() == titleDirection
+                        && state.value("creator_directions").toString() == creatorDirection,
+                "Lost package direction or field override in the reader header");
+        require(!state.value("page_progression_rtl").toBool(),
+                "Metadata direction changed the page order");
+    };
+    check("dir='ltr'", "dir='rtl'", {}, "r", "l");
+    check({}, "dir='rtl'", {}, "r", "");
+    check("dir='rtl'", {}, {}, "r", "r");
+    check("dir='rtl'", "dir='auto'", {}, "", "r");
+    check({}, "dir='auto'", {}, "", "");
+    check({}, {}, {}, "", "");
+    check({}, {}, "dir='rtl'", "", "r");
+    check("dir='rtl'", "dir='ltr'", "dir='auto'", "l", "");
 }
 
 void checkHeadStylesheets()
@@ -632,6 +671,136 @@ void checkBoxedMainTextBoundaries()
             "Generated layout boxes changed the text at a source boundary");
 }
 
+// A shared href has one link destination but several independently restorable positions.
+void checkRepeatedChapters()
+{
+    auto files = test::engineBook(false, 2, 1);
+    files["OEBPS/book.opf"].replace("</spine>",
+                                    "<itemref idref='c2'/><itemref idref='c2'/></spine>");
+    files["OEBPS/c1.xhtml"] = test::publisherHtml("<p><a href='c2.xhtml'>Next</a></p>");
+    files["OEBPS/c2.xhtml"] =
+            test::publisherHtml("<p id='here'><a href='#here'>Local</a> repeated text</p>");
+    EngineDocument model(test::readerFonts());
+    openPublication(model, files);
+    require(model.pages() == 4 && model.chapters().size() == 2, "Repeated spine item was lost");
+    require(model.pagesOf({ model.chapters().last().position }).first() == 1,
+            "Contents did not target the first copy");
+    QStringList positions;
+    for (int page = 0; page < 4; ++page) {
+        require(model.go(page) || model.page() == page, "Cannot visit a repeated chapter");
+        const auto links = model.pageLinks();
+        require(links.size() == 1, "Missing chapter link");
+        const auto link = model.linkDetails(links.first().source);
+        require(model.pagesOf({ link.target }).first() == qMax(1, page),
+                "A cross-document or fragment link landed on the wrong copy");
+        positions.append(model.pageStart(page));
+    }
+    for (int page = 1; page < 4; ++page) {
+        const auto &position = positions[page];
+        Location location;
+        require(model.locationOf(position, &location) && model.positionOf(location) == position
+                        && model.spineItemOf(position) == page,
+                "Shared location lost the repeated chapter");
+        EngineDocument reopened(test::readerFonts());
+        openPublication(reopened, files, {}, { { "position", position } });
+        require(reopened.page() == page, "Saved position opened another copy");
+    }
+    for (int page = 1; page < 4; ++page) {
+        Location location;
+        require(model.showSpineItems(page, page) && model.goTo(positions[page])
+                        && model.locationOf(positions[page], &location)
+                        && model.positionOf(location) == positions[page],
+                "Chapter window lost the bookmarked copy");
+    }
+}
+
+// Use the static chapter only when its fallback chain has a readable target.
+void checkScriptedFallback()
+{
+    for (const auto &id : { "static", "missing", "absent", "loop" }) {
+        auto files = test::engineBook(false, 2, 1);
+        auto &opf = files["OEBPS/book.opf"];
+        opf.replace("id=\"c2\"",
+                    QByteArray("id='c2' properties='svg scripted' fallback='") + id + "'");
+        opf.replace(
+                "</manifest>",
+                "<item id='loop' href='other.bin' media-type='application/octet-stream' fallback='c2'/>"
+                "<item id='absent' href='absent.xhtml' media-type='application/xhtml+xml'/>"
+                "<item id='static' href='plain.xhtml' media-type='application/xhtml+xml'/></manifest>");
+        files["OEBPS/plain.xhtml"] =
+                test::publisherHtml("<section epub:type='bodymatter'><p>Static text</p></section>");
+        files["OEBPS/c2.xhtml"] = test::publisherHtml("<p>Original text</p>");
+        EngineDocument model(test::readerFonts());
+        openPublication(model, files);
+        require(model.goTo(model.chapters().last().position)
+                        && model.pageExcerpt(model.page())
+                                   .contains(QByteArray(id) == "static" ? "Static text"
+                                                                        : "Original text"),
+                "Scripted chapter selected the wrong content");
+        Location location;
+        require(model.locationOf(model.position(), &location) && location.href == "OEBPS/c2.xhtml",
+                "Scripted fallback lost the original chapter identity");
+        if (QByteArray(id) == "static") {
+            EngineDocument preview(test::readerFonts());
+            QString error;
+            require(preview.openPreview(model, model.viewport(), &error), qPrintable(error));
+            require(preview.pageExcerpt(preview.page()).contains("Static text"),
+                    "The text preview lost the selected fallback");
+            // The bodymatter marker is defined for EPUB 3.
+            opf.replace("version=\"2.0\"", "version=\"3.0\"");
+            // The older reader saw no landmarks in the scripted original.
+            QJsonObject old{ { "version", 1 },
+                             { "fingerprint", "same" },
+                             { "spine_items", 2 },
+                             { "start", "" },
+                             { "end", "" } };
+            EngineDocument upgraded(test::readerFonts());
+            upgraded.setDocumentCache({}, "same", {}, 0);
+            openPublication(upgraded, files, {}, { { "main_text_hints", old } });
+            require(upgraded.mainTextHints().first.startsWith("/body/DocFragment[2]")
+                            && upgraded.mainTextHintRecord().value("version").toInt() == 2,
+                    "Old boundaries hid the replacement chapter's body matter");
+        }
+    }
+}
+
+void checkForeignChapterFallback()
+{
+    for (const auto &id : { "", "static", "via" }) {
+        auto files = test::engineBook(false, 2, 1);
+        auto &opf = files["OEBPS/book.opf"];
+        QByteArray chapter("id='c2' properties='scripted'");
+        if (*id)
+            chapter += QByteArray(" fallback='") + id + "'";
+        opf.replace("id=\"c2\"", chapter);
+        opf.replace(
+                "</manifest>",
+                "<item id='foreign' href='source.bin' media-type='application/octet-stream' fallback='c2'/>"
+                "<item id='via' href='via.bin' media-type='application/octet-stream' fallback='foreign'/>"
+                "<item id='static' href='plain.xhtml' media-type='application/xhtml+xml'/></manifest>");
+        opf.replace("idref=\"c2\"", "idref='foreign'");
+        opf.replace("</spine>", "<itemref idref='c2'/><itemref idref='via'/></spine>");
+        files["OEBPS/source.bin"] = "unsupported";
+        files["OEBPS/via.bin"] = "unsupported";
+        files["OEBPS/c2.xhtml"] = test::publisherHtml("<p>Scripted chapter</p>");
+        files["OEBPS/plain.xhtml"] = test::publisherHtml("<p>Static chapter</p>");
+        EngineDocument model(test::readerFonts());
+        openPublication(model, files);
+        const bool plain = QByteArray(id) == "static";
+        const auto href = plain ? "OEBPS/plain.xhtml" : "OEBPS/c2.xhtml";
+        const auto text = plain ? "Static chapter" : "Scripted chapter";
+        const auto names = model.spineLocationNames();
+        require(names.value(1) == "OEBPS/source.bin" && names.value(2) == "OEBPS/c2.xhtml"
+                        && names.value(3) == "OEBPS/via.bin",
+                "A scripted fallback replaced a spine item's original identity");
+        for (int slot : { 1, 2, 3 }) {
+            require(model.spineItems().value(slot) == href && model.showSpineItems(slot, slot)
+                            && model.pageExcerpt(model.page()).contains(text),
+                    "Unsupported chapter lost its readable fallback");
+        }
+    }
+}
+
 // Recovery must leave the book readable. Diagnostics must not contain book text or paths.
 void checkRecoveryDiagnostics()
 {
@@ -664,6 +833,253 @@ void checkRecoveryDiagnostics()
             "The chapter scan did not report both XML errors");
     setDiagnosticObserver({});
     pauseDiagnostics(true);
+}
+
+void checkDecodedChapterDirectory()
+{
+    require(LVCombineEpubPaths(U"OEBPS/Issue#1/", U"../colors.png#part/../end")
+                    == U"OEBPS/colors.png#part/../end",
+            "A parent segment in a fragment changed the image reference");
+    require(LVCombineEpubPaths(U"OEBPS/Issue#1/", U"../colors.png?x=/../#part")
+                    == U"OEBPS/colors.png?x=/../#part",
+            "A parent segment in a query changed the image reference");
+    const auto plate = [](const QByteArray &uri, const QString &member) {
+        auto files = test::engineBook(true, 1, 0);
+        files["OEBPS/book.opf"].replace("c1.xhtml", uri);
+        files["OEBPS/toc.ncx"].replace("c1.xhtml", uri);
+        files.remove("OEBPS/c1.xhtml");
+        files[member] =
+                test::publisherHtml("<p>Figure 1</p><p><img src='../colors.png' alt='Plate'/></p>");
+        EngineDocument model(test::readerFonts());
+        openPublication(model, files);
+        const auto page = model.image(0);
+        require(model.showSpineItems(0, 0) && model.image(0) == page,
+                "The parent-relative illustration changed in chapter layout");
+        int blue = 0;
+        for (int y = 0; y < page.height(); ++y)
+            for (int x = 0; x < page.width(); ++x) {
+                const auto pixel = page.pixel(x, y);
+                if (qBlue(pixel) > qRed(pixel) + 60)
+                    ++blue;
+            }
+        return blue;
+    };
+    const int plain = plate("Issue1/c1.xhtml", "OEBPS/Issue1/c1.xhtml");
+    const int numbered = plate("Issue%231/c1.xhtml", "OEBPS/Issue#1/c1.xhtml");
+    require(plain > 0 && numbered == plain, "Missing illustration in a numbered issue");
+}
+
+// Resolve fallback images and parent segments identically in both layout modes.
+void checkImageAlternatives()
+{
+    for (const auto &src : { "foreign.psd", "other.bin", "../../../OEBPS/colors.png",
+                             ".././directory/../../OEBPS/colors.png", "colors.png" }) {
+        auto files = test::engineBook(true, 1, 1);
+        files["OEBPS/book.opf"].replace(
+                "</manifest>",
+                "<item id='a' href='foreign.psd' media-type='image/psd' fallback='b'/>"
+                "<item id='b' href='other.bin' media-type='application/octet-stream' fallback='colors'/></manifest>");
+        files["OEBPS/foreign.psd"] = "unsupported";
+        files["OEBPS/c1.xhtml"] =
+                test::publisherHtml(QByteArray("<p><img src='") + src + "'/></p>");
+        EngineDocument model(test::readerFonts());
+        openPublication(model, files);
+        const auto page = model.image(0);
+        require(model.imagesOnPages({ 0 }).contains("OEBPS/colors.png")
+                        && model.imageAt({}, "OEBPS/colors.png").size() == QSize(128, 64),
+                "Image did not resolve inside the package");
+        require(model.showSpineItems(0, 0) && model.image(0) == page,
+                "Image alternative changed in chapter layout");
+    }
+}
+
+// Untagged text keeps the package dictionary but has no inherited package language.
+void checkContentLanguage()
+{
+    auto chapter =
+            test::publisherHtml("<p><q>Plain</q></p><div xml:lang='fr-CA'><p><q>French</q></p>"
+                                "<p lang='en'><q>English</q></p></div>");
+    chapter.replace("</head>", "<style>p:lang(fr){word-break:break-all}</style></head>");
+    EngineDocument model(test::readerFonts());
+    openPublication(model,
+                    test::publisherPackage("fr", "Languages", { { "text.xhtml", chapter } },
+                                           "<itemref idref='text.xhtml'/>"));
+    auto *doc = ReaderLocationProbe::view(model).getDocument();
+    auto *plain = doc->nodeFromXPath(U"/body/DocFragment/body/p");
+    auto *french = doc->nodeFromXPath(U"/body/DocFragment/body/div/p[1]");
+    auto *english = doc->nodeFromXPath(U"/body/DocFragment/body/div/p[2]");
+    require(plain && french && english, "Missing language fixture");
+    auto *neutral = TextLangMan::getTextLangCfg(plain);
+    require(neutral->getOpeningQuote(false)
+                            != TextLangMan::getTextLangCfg(french)->getOpeningQuote(false)
+                    && neutral->getOpeningQuote(false)
+                            == TextLangMan::getTextLangCfg(english)->getOpeningQuote(false)
+                    && neutral->getDefaultHyphMethod()
+                            == TextLangMan::getTextLangCfg()->getDefaultHyphMethod(),
+            "Untagged text inherited package quotes or lost its dictionary");
+    require(plain->getStyle()->word_break != css_wb_break_all
+                    && french->getStyle()->word_break == css_wb_break_all
+                    && english->getStyle()->word_break != css_wb_break_all,
+            "CSS language matching ignored inheritance or a local override");
+}
+
+// Only an inline SVG can share the containing document's paint rules.
+void checkSvgPaint()
+{
+    const QByteArray shape =
+            "<svg xmlns='http://www.w3.org/2000/svg' width='180' height='80'>"
+            "<defs><pattern id='stripe' width='10%' height='100%' viewBox='0 0 18 80'>"
+            "<rect width='9' height='80' fill='green'/></pattern></defs>"
+            "<rect class='paint' width='180' height='80'/></svg>";
+    const QByteArray css = ".paint{fill:url(#stripe)}";
+    for (int kind = 0; kind < 3; ++kind) {
+        auto files = test::engineBook(false, 1, 1);
+        auto svg = shape;
+        if (kind == 0) {
+            svg.replace("</defs>", "<style><![CDATA[" + css + "]]></style></defs>");
+            files["OEBPS/book.opf"]
+                    .replace("c1.xhtml", "c1.svg")
+                    .replace("application/xhtml+xml", "image/svg+xml");
+            files["OEBPS/c1.svg"] = svg;
+        } else {
+            if (kind == 2) {
+                svg.replace("</defs>", "<style>.paint{fill:green}</style></defs>");
+                files["OEBPS/shape.svg"] = svg;
+                files["OEBPS/book.opf"].replace(
+                        "</manifest>",
+                        "<item id='img' href='shape.svg' media-type='image/svg+xml'/></manifest>");
+            }
+            auto chapter =
+                    test::publisherHtml(kind == 1 ? svg : QByteArray("<img src='shape.svg'/>"));
+            chapter.replace("</head>", "<style>" + css + "</style></head>");
+            files["OEBPS/c1.xhtml"] = chapter;
+        }
+        EngineDocument model(test::readerFonts());
+        openPublication(model, files);
+        const auto page = model.image(0);
+        int stripes = 0;
+        for (int y = 0; y < page.height(); ++y) {
+            bool painted = false;
+            int runs = 0;
+            for (int x = 0; x < page.width(); ++x) {
+                const auto pixel = page.pixel(x, y);
+                const bool green = qGreen(pixel) > qRed(pixel) + 32;
+                if (green && !painted)
+                    ++runs;
+                painted = green;
+            }
+            stripes = qMax(stripes, runs);
+        }
+        require(stripes == (kind == 2 ? 1 : 10), "SVG paint server or stylesheet scope changed");
+    }
+}
+
+// Measure only the added ink, independently of the shape of the letters.
+void checkTextDecorations()
+{
+    auto render = [](const QByteArray &style, bool vertical) {
+        auto files = test::engineBook(false, 1, 1);
+        auto chapter =
+                test::publisherHtml(QByteArray("<p style='margin:2em;line-height:2'><span style='")
+                                    + style + "'>日本語</span></p>");
+        if (vertical)
+            chapter.replace("<body>", "<body style='writing-mode:vertical-rl'>");
+        files["OEBPS/c1.xhtml"] = chapter;
+        EngineDocument model(test::readerFonts());
+        openPublication(model, files);
+        return model.image(0);
+    };
+    for (bool vertical : { false, true }) {
+        const auto plain = render("", vertical);
+        auto pixels = [&](const QImage &image, bool blue) {
+            QRect bounds;
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x) {
+                    const auto pixel = image.pixel(x, y);
+                    if (pixel != plain.pixel(x, y) && (!blue || qBlue(pixel) > qRed(pixel)))
+                        bounds |= QRect(x, y, 1, 1);
+                }
+            }
+            require(!bounds.isEmpty(), "Missing decoration or emphasis color");
+            return bounds;
+        };
+        const QByteArray mark = "-epub-text-emphasis-style:filled circle;"
+                                "-epub-text-emphasis-color:blue;-epub-text-emphasis-position:";
+        const auto first = pixels(render(mark + "over left", vertical), true);
+        const auto second = pixels(render(mark + "under right", vertical), true);
+        require(vertical ? first.right() < second.left() : first.bottom() < second.top(),
+                "Wrong side for text emphasis");
+        require(render(mark + "over left", vertical)
+                        != render(
+                                "-epub-text-emphasis-style:open circle;"
+                                "-epub-text-emphasis-color:blue;-epub-text-emphasis-position:over left",
+                                vertical),
+                "Open emphasis mark rendered filled");
+        if (vertical) {
+            const QByteArray rule = "text-decoration:underline;-epub-text-underline-position:";
+            const auto left = pixels(render(rule + "left", true), false);
+            const auto right = pixels(render(rule + "right", true), false);
+            require(left.right() < right.left(), "Both vertical underlines used the same edge");
+        }
+    }
+}
+
+// The layout copy changes width while selection and search use the original characters.
+void checkFullWidth()
+{
+    auto render = [](const QByteArray &text, const QByteArray &transform) {
+        auto files = test::engineBook(false, 1, 1);
+        files["OEBPS/c1.xhtml"] =
+                test::publisherHtml("<p style='writing-mode:vertical-rl;text-transform:" + transform
+                                    + "'>" + text + "</p>");
+        EngineDocument model(test::readerFonts());
+        openPublication(model, files);
+        const auto image = model.image(0);
+        const auto hits = model.searchPage(QString::fromUtf8(text), 0).hits;
+        require(hits.size() == 1
+                        && model.textRange(hits.first().start, hits.first().end).text
+                                == QString::fromUtf8(text),
+                "Full-width transform changed the source text");
+        return image;
+    };
+    const auto full = render("123abc", "-epub-fullwidth");
+    require(full == render("１２３ａｂｃ", "none") && full != render("123abc", "none"),
+            "Full-width digits and letters did not match their Unicode equivalents");
+}
+
+// EPUB aliases select the same computed values and render the same vertical text.
+void checkEpubStyles()
+{
+    auto files = test::engineBook(false, 1, 1);
+    files["OEBPS/c1.xhtml"] =
+            test::publisherHtml("<p style='-epub-word-break: break-all'>break</p>"
+                                "<p style='-epub-word-break: keep-all'>keep</p>"
+                                "<p style='-epub-word-break: normal'>normal</p>"
+                                "<p style='-epub-text-orientation: sideways-right'>日本</p>"
+                                "<p style='-epub-text-orientation: sideways'>日本</p>");
+    EngineDocument model(test::readerFonts());
+    openPublication(model, files);
+    auto *doc = ReaderLocationProbe::view(model).getDocument();
+    auto *body = doc->nodeFromXPath(U"/body/DocFragment/body");
+    require(body && body->getChildCount() == 5, "Missing CSS fixture");
+    require(body->getChildNode(0)->getStyle()->word_break == css_wb_break_all
+                    && body->getChildNode(1)->getStyle()->word_break == css_wb_keep_all
+                    && body->getChildNode(2)->getStyle()->word_break == css_wb_normal,
+            "EPUB word break differs from word-break");
+    for (int i : { 3, 4 })
+        require(body->getChildNode(i)->getStyle()->text_orientation == css_to_sideways,
+                "EPUB sideways spelling was ignored");
+    const auto render = [&](const QByteArray &orientation) {
+        files["OEBPS/c1.xhtml"] =
+                test::publisherHtml("<p style='writing-mode:vertical-rl;-epub-text-orientation:"
+                                    + orientation + "'>日本語 English</p>");
+        EngineDocument reader(test::readerFonts());
+        openPublication(reader, files);
+        return reader.image(0);
+    };
+    const auto sideways = render("sideways");
+    require(render("sideways-right") == sideways && render("mixed") != sideways,
+            "Sideways aliases did not produce the same rotated Japanese glyphs");
 }
 
 void checkUnresolvedSpineFallbacks()
@@ -2024,7 +2440,18 @@ int main(int argc, char **argv)
     checkSavedMainTextHints();
     checkSavedMainTextBoundaries();
     checkBoxedMainTextBoundaries();
+    checkRepeatedChapters();
+    checkScriptedFallback();
+    checkForeignChapterFallback();
     checkRecoveryDiagnostics();
+    checkImageAlternatives();
+    checkDecodedChapterDirectory();
+    checkEpubStyles();
+    checkContentLanguage();
+    checkFullWidth();
+    checkSvgPaint();
+    checkTextDecorations();
+    checkPackageDirection();
     checkEpubImages();
     checkUnresolvedSpineFallbacks();
     checkNcxPageListWithNavContents();

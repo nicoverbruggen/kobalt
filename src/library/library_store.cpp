@@ -20,6 +20,26 @@ qint64 now()
     return QDateTime::currentMSecsSinceEpoch();
 }
 
+// Scanning the local file can finish before or after the device catalogue.
+// Only apply a direction when the catalogue uses the publisher's text.
+void fillCatalogueMetadata(Book &host, const Book &local)
+{
+    host.added = local.added;
+    if (host.title.isEmpty())
+        host.title = local.title;
+    if (host.author.isEmpty())
+        host.author = local.author;
+    if (host.series.isEmpty()) {
+        host.series = local.series;
+        host.seriesIndex = local.seriesIndex;
+    }
+    host.information = local.information;
+    if (host.author != local.author)
+        host.information.remove("authorText");
+    if (host.title != local.title)
+        host.information.remove("titleDirection");
+}
+
 // A host alias belongs only to the current catalogue. Never interpret a
 // missing alias as a file name in Kobalt's own cover cache.
 QString coverFile(const QString &name, const QString &directory,
@@ -148,16 +168,8 @@ Store::Store(QString directory, std::shared_ptr<Source> source, QObject *parent)
             }
             const auto local = fixed->books.constFind(book.key);
             if (local != fixed->books.cend()) {
-                book.added = local->added;
                 book.cover = local->cover;
-                if (book.title.isEmpty())
-                    book.title = local->title;
-                if (book.author.isEmpty())
-                    book.author = local->author;
-                if (book.series.isEmpty()) {
-                    book.series = local->series;
-                    book.seriesIndex = local->seriesIndex;
-                }
+                fillCatalogueMetadata(book, *local);
             }
             if (!entry.coverPath.isEmpty()) {
                 book.cover = QStringLiteral("host:") + book.nativeId;
@@ -436,6 +448,7 @@ bool Store::addBook(const QString &path, const QString &sourceName)
     book.modified = info.lastModified().toMSecsSinceEpoch();
     book.title = metadata.title;
     book.author = metadata.author;
+    book.information = metadata.information;
     book.series = metadata.series;
     book.seriesIndex = metadata.seriesIndex;
     book.metadata = metadataVersion;
@@ -677,7 +690,7 @@ void Store::touchBook(const QString &key, Change change)
             if (book != data.books.constEnd() && !book->hidden) {
                 if (!host->cover.startsWith(QLatin1String("host:")))
                     host->cover = book->cover;
-                host->added = book->added;
+                fillCatalogueMetadata(*host, *book);
             }
         } else if (book != data.books.constEnd() && !book->hidden && inScope(key))
             fixed->books.insert(key, *book);

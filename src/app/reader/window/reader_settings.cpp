@@ -5,6 +5,7 @@
 #include "render/page_content.h"
 #include "reading/rendering_mode.h"
 #include "model/sleep_settings.h"
+#include "publication/metadata_direction.h"
 #include "ui/controls/buttons/caption_button.h"
 #include "ui/controls/icons.h"
 #include "ui/style/theme.h"
@@ -41,8 +42,12 @@ using kobalt::ui::ControlIcon;
 kobalt::headerfooter::Values Reader::chromeValues(ChromeFields fields)
 {
     kobalt::headerfooter::Values values;
-    values.title = session->title();
+    const auto &state = session->state();
+    values.title = directedMetadata(session->title(), state.value("title_direction").toString());
     values.author = session->author();
+    const auto directions = state.value("creator_directions").toString();
+    if (!directions.isEmpty())
+        values.author = directedCreators(values.author.split('\n'), directions);
     values.chapter = session->chapterTitle().isEmpty() ? strings::get("reader.reading")
                                                        : session->chapterTitle();
     values.chapterPage = session->chapterPage();
@@ -51,7 +56,6 @@ kobalt::headerfooter::Values Reader::chromeValues(ChromeFields fields)
     values.pages = session->pages();
     // Until the whole layout is ready, a spine item gives the chapter count
     // if the contents show that the two cover the same range.
-    const auto &state = session->state();
     const auto &chapter = session->chapterPageCount();
     const bool chapterPending = chapter.paging == ChapterProgress::Paging::Pending
             && renderingMode::countsInBackground();

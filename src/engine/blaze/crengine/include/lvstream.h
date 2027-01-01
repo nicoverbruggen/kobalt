@@ -945,6 +945,10 @@ lString32 LVMakeRelativeFilename( lString32 basePath, lString32 pathName );
 // resolve relative links
 lString32 LVCombinePaths( lString32 basePath, lString32 newPath );
 
+// Blaze: parent segments in a relative EPUB URL stop at the container root.
+// Keep filesystem paths and URLs with an authority out of this conversion.
+lString32 LVCombineEpubPaths(const lString32 &base, const lString32 &relative);
+
 /// tries to split full path name into archive name and file name inside archive using separator "@/" or "@\"
 bool LVSplitArcName(lString32 fullPathName, lString32 & arcPathName, lString32 & arcItemPathName);
 /// tries to split full path name into archive name and file name inside archive using separator "@/" or "@\"

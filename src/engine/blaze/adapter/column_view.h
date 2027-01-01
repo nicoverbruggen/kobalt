@@ -257,13 +257,16 @@ public:
             int edge = noteEdge(page, left, vertical);
             for (int i = 0; i < page.footnotes.length(); ++i) {
                 const auto &note = page.footnotes[i];
-                const int offset = vertical ? edge - 1 - point.x : point.y - edge;
+                const int offset = page.writing_mode == css_wm_vertical_lr ? point.x - edge
+                        : vertical                                         ? edge - 1 - point.x
+                                                                           : point.y - edge;
                 if (offset >= 0 && offset < note.height)
                     return getDocument()->createXPointer(
                             lvPoint(vertical ? point.y - margins.top : point.x - left,
                                     note.start + offset),
                             PT_DIR_EXACT, strict);
-                edge += vertical ? -note.height : note.height;
+                edge += vertical && page.writing_mode != css_wm_vertical_lr ? -note.height
+                                                                            : note.height;
             }
         }
         if (columns == 1)
@@ -302,11 +305,17 @@ public:
                     && (point.y < note.start + note.height
                         || (bottom && point.y == note.start + note.height))) {
                     const int offset = point.y - note.start;
-                    point = vertical ? lvPoint(edge - offset, margins.top + point.x)
-                                     : lvPoint(left + point.x, edge + offset);
+                    if (vertical) {
+                        const int x = page.writing_mode == css_wm_vertical_lr ? edge + offset
+                                                                              : edge - offset;
+                        point = lvPoint(x, margins.top + point.x);
+                    } else {
+                        point = lvPoint(left + point.x, edge + offset);
+                    }
                     return true;
                 }
-                edge += vertical ? -note.height : note.height;
+                edge += vertical && page.writing_mode != css_wm_vertical_lr ? -note.height
+                                                                            : note.height;
             }
         }
         if (columns == 1)
@@ -391,6 +400,8 @@ private:
         int extent = 0;
         for (int i = 0; i < page.footnotes.length(); ++i)
             extent += page.footnotes[i].height;
+        if (page.writing_mode == css_wm_vertical_lr)
+            return (columns > 1 ? left + width : viewportWidth - margins.right) - extent;
         return vertical ? left + extent : viewportHeight - margins.bottom - extent;
     }
 

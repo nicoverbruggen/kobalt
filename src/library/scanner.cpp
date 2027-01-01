@@ -288,6 +288,7 @@ void Scanner::start(const Index &index, QVector<Folder> folders, QStringList sin
                 return;
             book.title = metadata.title;
             book.author = metadata.author;
+            book.information = metadata.information;
             book.series = metadata.series;
             book.seriesIndex = metadata.seriesIndex;
             book.metadata = metadataVersion;

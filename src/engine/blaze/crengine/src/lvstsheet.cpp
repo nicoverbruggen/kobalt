@@ -191,11 +191,21 @@ enum css_decl_code {
     cssd_text_emphasis_style,
     cssd_text_emphasis_style2,
     cssd_text_emphasis_style3,
+    cssd_emphasis_color,
+    cssd_epub_emphasis_color,
+    cssd_emphasis_position,
+    cssd_epub_emphasis_position,
+    cssd_underline_position,
+    cssd_epub_underline_position,
+    cssd_fill,
+    cssd_stroke,
+    cssd_stroke_width,
     cssd_visibility,
     cssd_line_break,
     cssd_line_break2,
     cssd_line_break3,
     cssd_word_break,
+    cssd_epub_word_break,
     cssd_box_sizing,
     cssd_object_fit,
     cssd_caption_side,
@@ -370,11 +380,21 @@ static const char * css_decl_name[] = {
     "text-emphasis-style",
     "-webkit-text-emphasis-style",
     "-epub-text-emphasis-style",
+    "text-emphasis-color",
+    "-epub-text-emphasis-color",
+    "text-emphasis-position",
+    "-epub-text-emphasis-position",
+    "text-underline-position",
+    "-epub-text-underline-position",
+    "fill",
+    "stroke",
+    "stroke-width",
     "visibility",
     "line-break",
     "-epub-line-break",
     "-webkit-line-break",
     "word-break",
+    "-epub-word-break", // Blaze: EPUB 3 prefixed spelling
     "box-sizing",
     "object-fit",
     "caption-side",
@@ -407,6 +427,7 @@ enum LVCssSelectorPseudoClass
 {
     csspc_root,             // :root
     csspc_dir,              // :dir(rtl), :dir(ltr)
+    csspc_lang,             // Blaze: :lang(fr)
     csspc_first_child,      // :first-child
     csspc_first_of_type,    // :first-of-type
     csspc_nth_child,        // :nth-child(even), :nth-child(3n+4)
@@ -442,6 +463,7 @@ static const char * css_pseudo_classes[] =
 {
     "root",
     "dir",
+    "lang",
     "first-child",
     "first-of-type",
     "nth-child",
@@ -3066,13 +3088,13 @@ static const char * css_tt_names[] =
 // for documentation about the obscure properties.
 //
 // For "hyphens:", "hyphenate:" (fb2? also used by obsoleted css files)
-// No support for "hyphens: manual" (this would involve toggling the hyphenation
-// method from what it is set to SoftHyphensHyph locally)
+// Blaze: manual uses the existing soft hyphen method for this run.
 static const char * css_hyph_names[] = 
 {
     "", // css_hyph_inherit
     "none",
     "auto",
+    "manual",
     NULL
 };
 // For "adobe-text-layout:" (for documents made for Adobe RMSDK)
@@ -4451,7 +4473,8 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
                 break;
             case cssd_text_transform:
                 IF_g_SET_n_AND_break(true, css_tt_inherit, css_tt_none)
-                n = parse_name( decl, css_tt_names, -1 );
+                // Blaze: the prefixed value predates CSS full-width.
+                n = substr_icompare("-epub-fullwidth", decl) ? css_tt_full_width : parse_name(decl, css_tt_names, -1);
                 break;
             case cssd_hyphenate:
             case cssd_hyphenate2:
@@ -5205,6 +5228,10 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
                 break;
             // Done with those that accept 1 to 4 length values.
 
+            case cssd_epub_emphasis_color:
+            case cssd_emphasis_color:
+                prop_code = cssd_emphasis_color;
+                IF_g_PUSH_LENGTH_AND_break(1, true, css_val_unspecified, css_generic_currentcolor);
             case cssd_color:
                 IF_g_PUSH_LENGTH_AND_break(1, true, css_val_color, (doc && ((ldomDocument*)doc)->isDefStyleSet() ? ((ldomDocument*)doc)->getDefaultStyle()->color.value : 0x000000));
             case cssd_background_color:
@@ -5774,16 +5801,14 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
                 IF_g_SET_n_AND_break(true, css_wm_inherit, css_wm_horizontal_tb);
                 n = parse_name( decl, css_wm_names, -1 );
                 if ( n >= 0 ) {
-                    writing_mode_warning = n == css_wm_vertical_lr || n > css_wm_vertical_lr
-                            ? css_wmw_unsupported : css_wmw_none;
+                    // Blaze: keep column direction for drawing and hit testing.
+                    writing_mode_warning = n > css_wm_vertical_lr ? css_wmw_unsupported : css_wmw_none;
                     if ( n > css_wm_vertical_lr ) {
                         // These values remain unsupported by rendering and @supports.
                         prop_code = cssd_writing_mode_warning;
                         n = _check_if_supported ? -1 : css_wmw_unsupported;
                         writing_mode_warning = -1;
                     }
-                    else if ( n == css_wm_vertical_lr )
-                        n = css_wm_vertical_rl;
                 }
                 break;
             case cssd_writing_mode_ms:
@@ -5804,7 +5829,8 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
             case cssd_text_orientation3: // -epub-text-orientation
                 prop_code = cssd_text_orientation;
                 IF_g_SET_n_AND_break(true, css_to_inherit, css_to_mixed);
-                n = parse_name( decl, css_to_names, -1 );
+                // Blaze: EPUB's legacy name has the same rotation as sideways.
+                n = substr_icompare("sideways-right", decl) ? css_to_sideways : parse_name(decl, css_to_names, -1);
                 break;
             case cssd_text_combine_upright:
             case cssd_text_combine_upright2: // -epub-text-combine
@@ -5835,17 +5861,102 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
                     }
                 }
                 break;
+            // Blaze: let LunaSVG interpret paint values after matching the
+            // containing document's selectors. Only accept local paint servers.
+            case cssd_fill:
+            case cssd_stroke:
+            case cssd_stroke_width:
+                {
+                    const char *start = decl;
+                    css_length_t value;
+                    if (g >= 0)
+                        break;
+                    if (prop_code == cssd_stroke_width) {
+                        if (!parse_number_value(decl, value, true, false, false, false, false, true))
+                            break;
+                    }
+                    else if (substr_icompare("url(", decl)) {
+                        skip_spaces(decl);
+                        const char quote = (*decl == '\'' || *decl == '"') ? *decl++ : 0;
+                        if (*decl != '#')
+                            break;
+                        const char *id = decl++;
+                        while (*decl && (css_is_alnum(*decl) || *decl == '-' || *decl == '_' || *decl == '.'))
+                            ++decl;
+                        if (decl == id + 1 || (quote && *decl != quote))
+                            break;
+                        strValue = "url(";
+                        strValue.append(id, decl - id);
+                        strValue << ")";
+                        if (quote)
+                            ++decl;
+                        skip_spaces(decl);
+                        if (*decl != ')')
+                            break;
+                        ++decl;
+                    }
+                    else if (!substr_icompare("none", decl) && !parse_color_value(decl, value))
+                        break;
+                    if (strValue.empty())
+                        strValue.append(start, decl - start);
+                    if (strValue.pos('"') >= 0 || strValue.pos('<') >= 0 || strValue.pos('&') >= 0)
+                        break;
+                    buf << (lUInt32)(prop_code | importance | parse_important(decl));
+                    buf << (lUInt32)strValue.length();
+                    for (int i = 0; i < strValue.length(); ++i)
+                        buf << (lUInt32)strValue[i];
+                }
+                break;
+            // Blaze: horizontal and vertical text use different parts of a position.
+            case cssd_epub_emphasis_position:
+            case cssd_emphasis_position:
+            case cssd_epub_underline_position:
+            case cssd_underline_position:
+            {
+                const bool underline = prop_code == cssd_epub_underline_position || prop_code == cssd_underline_position;
+                prop_code = underline ? cssd_underline_position : cssd_emphasis_position;
+                IF_g_SET_n_AND_break(true, css_style_rec_t::side_inherit, css_style_rec_t::side_default);
+                int sides = 0;
+                for (int i = 0; i < 2; ++i) {
+                    if (substr_icompare("under", decl))
+                        sides |= css_style_rec_t::side_under;
+                    else if ((!underline && substr_icompare("over", decl)) || (underline && substr_icompare("auto", decl)))
+                        sides |= css_style_rec_t::side_default;
+                    else if (substr_icompare("left", decl))
+                        sides |= css_style_rec_t::side_left;
+                    else if (substr_icompare("right", decl))
+                        sides |= css_style_rec_t::side_right;
+                    else
+                        break;
+                    skip_spaces(decl);
+                }
+                if (sides)
+                    n = sides;
+                break;
+            }
             case cssd_text_emphasis:
             case cssd_text_emphasis2: // -webkit-text-emphasis
             case cssd_text_emphasis3: // -epub-text-emphasis
             case cssd_text_emphasis_style:
             case cssd_text_emphasis_style2: // -webkit-text-emphasis-style
             case cssd_text_emphasis_style3: // -epub-text-emphasis-style
-                // text-emphasis shorthand: parse style keywords, skip color
-                // Stores only the style (color support omitted for simplicity)
+                // Blaze: keep a quoted mark as its Unicode scalar value.
                 prop_code = cssd_text_emphasis;
                 IF_g_SET_n_AND_break(true, css_tes_inherit, css_tes_none);
                 {
+                    if (*decl == '\'' || *decl == '"') {
+                        char quote = *decl++;
+                        const char *start = decl;
+                        while (*decl && *decl != quote)
+                            ++decl;
+                        if (*decl) {
+                            lString32 mark = Utf8ToUnicode(lString8(start, decl - start));
+                            ++decl;
+                            if (!mark.empty())
+                                n = css_tes_character + mark[0];
+                        }
+                        break;
+                    }
                     // Parse optional "filled" / "open" modifier then shape.
                     // substr_icompare advances past the keyword only — using
                     // next_token here would consume the ';' and make next_property()
@@ -5885,7 +5996,9 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
                 IF_g_SET_n_AND_break(true, css_lb_inherit, css_lb_auto);
                 n = parse_name( decl, css_lb_names, -1 );
                 break;
+            case cssd_epub_word_break:
             case cssd_word_break:
+                prop_code = cssd_word_break;
                 IF_g_SET_n_AND_break(true, css_wb_inherit, css_wb_normal);
                 n = parse_name( decl, css_wb_names, -1 );
                 break;
@@ -6964,6 +7077,32 @@ void LVCssDeclaration::apply( css_style_rec_t * style, const ldomNode * node ) c
         case cssd_text_combine_upright:
             style->Apply( (css_text_combine_upright_t) *p++, &style->text_combine_upright, imp_bit_text_combine_upright, is_important );
             break;
+        case cssd_fill:
+        case cssd_stroke:
+        case cssd_stroke_width:
+            {
+                const int index = prop_code - cssd_fill;
+                const int length = *p++;
+                lString8 value;
+                value.reserve(length);
+                for (int i = 0; i < length; ++i)
+                    value << (lChar8)*p++;
+                style->Apply(value, &style->svg_paint[index],
+                             (css_style_rec_important_bit)(imp_bit_fill + index), is_important);
+            }
+            break;
+        case cssd_emphasis_color:
+            style->Apply(read_length(p), &style->emphasis_color, imp_bit_emphasis_color, is_important);
+            style->flags |= STYLE_REC_FLAG_INHERITABLE_APPLIED;
+            break;
+        case cssd_emphasis_position:
+            style->Apply((int)*p++, &style->emphasis_position, imp_bit_emphasis_position, is_important);
+            style->flags |= STYLE_REC_FLAG_INHERITABLE_APPLIED;
+            break;
+        case cssd_underline_position:
+            style->Apply((int)*p++, &style->underline_position, imp_bit_underline_position, is_important);
+            style->flags |= STYLE_REC_FLAG_INHERITABLE_APPLIED;
+            break;
         case cssd_text_emphasis:
             style->Apply( (css_text_emphasis_style_t) *p++, &style->text_emphasis_style, imp_bit_text_emphasis_style, is_important );
             style->flags |= STYLE_REC_FLAG_INHERITABLE_APPLIED;
@@ -7809,6 +7948,18 @@ bool LVCssSelectorRule::check( const ldomNode * & node, bool allow_cache ) const
                 case csspc_empty:
                     return node->getChildCount() == 0;
                 break;
+                case csspc_lang:
+                {
+                    // Blaze: match the nearest XHTML language, including subtags.
+                    for (const ldomNode *elem = node; elem; elem = elem->getParentNode()) {
+                        if (!elem->hasAttribute(attr_lang))
+                            continue;
+                        lString32 lang = elem->getAttributeValue(attr_lang);
+                        lang.lowercase();
+                        return !_value.empty() && (lang == _value || lang.startsWith(_value + "-"));
+                    }
+                    return false;
+                }
                 case csspc_dir:
                 {
                     // We're looking at parents, but we don't want to update 'node'

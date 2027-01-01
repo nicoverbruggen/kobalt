@@ -17,8 +17,11 @@ public:
     bool is_xhtml;
     // Blaze: cache fallback resolution across repeated spine references.
     lString32 fallback;
-    EpubItem * resolved = NULL;
-    bool resolving = false;
+    bool scripted = false;
+    struct Resolution {
+        EpubItem * selected = NULL;
+        bool visited = false;
+    } chapter, image;
     bool hasSpineAlias = false;
 };
 
@@ -27,6 +30,7 @@ class EpubItems {
     LVHashTable<lString32, int> _id2index;
 public:
     EpubItems() : _id2index(16) {}
+    EpubItem * at(int index) { return _list[index]; }
     int length() const {
         return _list.length();
     }
@@ -1235,6 +1239,20 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
         m_doc_props->setString(DOC_PROP_LANGUAGE, language);
         m_doc_props->setString(DOC_PROP_DESCRIPTION, description);
 
+        // Blaze: keep the OPF text direction separate from both the raw
+        // metadata and the spine's page-progression-direction. An explicit
+        // auto on a field cancels the package direction.
+        const lString32 packageDir = package ? package->getAttributeValue("dir") : lString32();
+        const auto fieldDir = [&packageDir](ldomNode *field) {
+            lString32 dir = field ? field->getAttributeValue("dir") : lString32();
+            if (dir.empty())
+                dir = packageDir;
+            return dir == "rtl" ? "r" : dir == "ltr" ? "l" : "a";
+        };
+        ldomNode *titleNode = doc->nodeFromXPath(cs32("package/metadata/title"));
+        m_doc_props->setString("doc.title.direction", lString32(fieldDir(titleNode)));
+        lString32 creatorDirections;
+
         // Return possibly multiple <dc:creator> (authors) and <dc:subject> (keywords)
         // as a single doc_props string with values separated by \n.
         // (these \n can be replaced on the lua side for the most appropriate display)
@@ -1247,6 +1265,7 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
             if ( item->getNodeId() != creator_id )
                 continue;
             lString32 author = item->getText().trim();
+            creatorDirections << fieldDir(item);
             if (authors_set) {
                 authors << "\n" << author;
             }
@@ -1256,6 +1275,7 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
             }
         }
         m_doc_props->setString(DOC_PROP_AUTHORS, authors);
+        m_doc_props->setString("doc.creator.directions", creatorDirections);
 
         // There may be multiple <dc:subject> tags, which are usually used for keywords, categories
         bool subjects_set = false;
@@ -1534,13 +1554,16 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
                 epubItem->href = href;
                 epubItem->id = id;
                 epubItem->mediaType = mediaType;
-                // Blaze: remember the fallback item for spineFallback() and for link aliases.
+                // Blaze: remember the fallback item for resource and link resolution.
                 epubItem->fallback = item->getAttributeValue("fallback");
                 epubItem->is_xhtml = mediaType == "application/xhtml+xml";
+                // Blaze: a scripted chapter may supply a static alternative.
+                lString32 properties = item->getAttributeValue("properties");
+                properties.trimDoubleSpaces(false, false, false);
+                epubItem->scripted = (cs32(" ") + properties + " ").pos(" scripted ") >= 0;
                 epubItems.add( epubItem );
 
                 if ( isEpub3 && navHref.empty() ) {
-                    lString32 properties = item->getAttributeValue("properties");
                     // We met properties="nav scripted"...
                     if ( properties == U"nav" || properties.startsWith(U"nav ")
                             || properties.endsWith(U" nav") || properties.pos(U" nav ") >= 0 ) {
@@ -1609,7 +1632,7 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
                         originalItems.add(epubItem);
                         linearFlags.add(lString32(item->getAttributeValue("linear")).lowercase() != U"no");
                         // Blaze: retain the spine slot even when several items share a fallback.
-                        EpubItem * selected = blaze::spineFallback(epubItem, epubItems);
+                        EpubItem * selected = blaze::manifestFallback(epubItem, epubItems, m_arc, codeBase, false);
                         spineItems.add(selected ? selected : epubItem);
                     }
                 }
@@ -1660,6 +1683,18 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
 
     // Build a single DOM from all the spine items (each contained in a <DocFragment> internal element)
     ldomDocumentFragmentWriter appender(&writer, cs32("body"), cs32("DocFragment"), lString32::empty_str );
+    appender.epubPaths = true;
+    // Blaze: substitute image paths at import, before the document and viewer
+    // request their bytes. Never make an image alias a chapter destination.
+    for (int i = 0; i < epubItems.length(); ++i) {
+        EpubItem *item = epubItems.at(i);
+        if (item->fallback.empty())
+            continue;
+        EpubItem *image = blaze::manifestFallback(item, epubItems, m_arc, codeBase, true);
+        if (image && image != item)
+            appender.addImageFallback(LVCombineEpubPaths(codeBase, item->href),
+                                      LVCombineEpubPaths(codeBase, image->href));
+    }
     writer.OnStart(NULL);
     // Blaze: the body gets the primary writing mode as a style attribute, so a
     // style on a fragment or on the body can override it.
@@ -1677,17 +1712,17 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
         if (relaxed_spine || spineItems[i]->is_xhtml) {
             // ldomDocumentFragmentWriter will get all id=, href=, src=... prefixed
             // with _doc_fragment_n, so they are unique in this single DOM.
-            lString32 name = LVCombinePaths(codeBase, spineItems[i]->href);
+            lString32 name = LVCombineEpubPaths(codeBase, spineItems[i]->href);
             if (target && name == target->path)
                 matchedItem = matchedItem == -1 ? (int)i : -2;
             lString32 subst = cs32("_doc_fragment_") + fmt::decimal(i);
-            appender.addPathSubstitution( name, subst );
+            appender.addSpineAlias(name, subst);
             if (originalItems[i] != spineItems[i])
                 spineItems[i]->hasSpineAlias = true;
             // Blaze: links may address the original manifest item.
             for (EpubItem *alias = originalItems[i]; alias && alias != spineItems[i] && !alias->hasSpineAlias;
                  alias = epubItems.findById(alias->fallback)) {
-                appender.addPathSubstitution(LVCombinePaths(codeBase, alias->href), subst);
+                appender.addSpineAlias(LVCombineEpubPaths(codeBase, alias->href), subst);
                 alias->hasSpineAlias = true;
             }
             //CRLog::trace("subst: %s => %s", LCSTR(name), LCSTR(subst));
@@ -1698,9 +1733,10 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
         koblazeSetSpineWindow(matchedItem, matchedItem);
     }
     // Blaze: a direct spine reference owns its href even when another slot uses it as a fallback.
-    for (size_t i = 0; i < spineItemsNb; ++i) {
-        if (originalItems[i]->hasSpineAlias)
-            appender.addPathSubstitution(LVCombinePaths(codeBase, originalItems[i]->href),
+    // Write direct destinations last, in reverse order so the first occurrence wins.
+    for (size_t i = spineItemsNb; i-- > 0;) {
+        if (relaxed_spine || spineItems[i]->is_xhtml)
+            appender.addPathSubstitution(LVCombineEpubPaths(codeBase, originalItems[i]->href),
                                          cs32("_doc_fragment_") + fmt::decimal(i));
     }
     int lastProgressPercent = 5;
@@ -1713,7 +1749,7 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
             }
         }
         if (relaxed_spine || spineItems[i]->is_xhtml) {
-            lString32 name = LVCombinePaths(codeBase, spineItems[i]->href);
+            lString32 name = LVCombineEpubPaths(codeBase, spineItems[i]->href);
             {
                 // We want to make sure all spineItems get a DocFragment made,
                 // even if we don't support or fail parsing them: we let this
@@ -1726,7 +1762,7 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
                 // the original manifest item.
                 appender.setCodeBase(name, cs32("_doc_fragment_") + fmt::decimal(i),
                                      originalItems[i] == spineItems[i] ? lString32::empty_str
-                                             : LVCombinePaths(codeBase, originalItems[i]->href));
+                                             : LVCombineEpubPaths(codeBase, originalItems[i]->href));
                 appender.setNonLinearFlag(!linearFlags[i]);
                 appender.setFragmentType(); // unset
                 if ( !koblazeSpineItemLoaded((int)i) ) {
@@ -1827,7 +1863,7 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
     if ( isEpub3 && !navHref.empty() ) {
         // Parse toc nav if epub3
         // http://idpf.org/epub/30/spec/epub30-contentdocs.html#sec-xhtml-nav-def
-        navHref = LVCombinePaths(codeBase, navHref);
+        navHref = LVCombineEpubPaths(codeBase, navHref);
         LVStreamRef stream = m_arc->OpenStream(navHref.c_str(), LVOM_READ);
         appender.setCodeBase(navHref);
         if ( !stream.isNull() ) {

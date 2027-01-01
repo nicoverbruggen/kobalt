@@ -1584,6 +1584,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     ruledOffset_ = appearance::ruledLinesOffset(saved.value("ruled_lines_offset"));
     spineNames_.clear();
     spineLocations_.clear();
+    spineOccurrences_.clear();
     printedPages_.clear();
     printedBySpine_.clear();
     orderedPrintedMarkers_.clear();
@@ -3869,6 +3870,15 @@ int EngineDocument::embeddedFontCount() const
 QJsonObject EngineDocument::state() const
 {
     auto result = settingsState();
+    if (engine_) {
+        const auto props = engine_->getDocProps();
+        const auto title = qstring(props->getStringDef("doc.title.direction"));
+        const auto creators = qstring(props->getStringDef("doc.creator.directions"));
+        if (title == "r" || title == "l")
+            result["title_direction"] = title;
+        if (creators.contains('r') || creators.contains('l'))
+            result["creator_directions"] = creators;
+    }
     const auto estimate = pageEstimateRecord(result);
     if (!estimate.isEmpty())
         result["page_estimate"] = estimate;

@@ -15,7 +15,9 @@ On Kobo, [installation validation](kobo-ota.md#first-boot-and-recovery) must fin
   - A file whose name is not UTF-8 is left out, so an image with such a name does not show.
   - A font that `encryption.xml` lists but the archive does not have is replaced by the book's font fallback.
 
-- When a spine item declares an unsupported format, Blaze follows its manifest fallback to an XHTML, SVG or DTBook chapter. WebP illustrations use the same deferred loading and image size limits as other raster images. Animated WebP shows its first composited frame. Embedded WOFF2 fonts are decoded by FreeType. Reconstructed fonts are limited to 16 MiB.
+- Blaze follows the manifest fallback for an unsupported spine item or a scripted chapter. It can select an XHTML, SVG or DTBook chapter. If no usable alternative exists, Blaze keeps readable XHTML. Links to a repeated chapter open the first copy. A fragment link within the chapter stays in the current copy.
+- An embedded image in an unsupported format can use a supported image from the same manifest fallback chain. AVIF, JPEG XL and WebP illustrations use deferred loading and image size limits. Kobalt shows the first frame of an animation. Library covers and thumbnails also support AVIF and JPEG XL.
+- FreeType decodes embedded WOFF2 fonts. Reconstructed fonts are limited to 16 MiB.
 
 - When Kobalt is the default reader, the long-press menu in My Books offers Read with Nickel for EPUBs, including protected books and books remembered as needing the native reader.
   - This choice does not require Kobalt to read the publication. When Nickel is the default reader, Read with Kobalt still requires Kobalt eligibility. Previews, unsupported formats and disabled native Read now actions keep their native menu.
@@ -84,9 +86,9 @@ On Kobo, [installation validation](kobo-ota.md#first-boot-and-recovery) must fin
 - Open books in Kobalt is on after installation. Turning it off sends future openings from My Books to Nickel's reader. Long-press a supported book to open it once with the other reader. Both choices work whether the [Kobalt tab](library.md#kobo-and-tolino) is visible or hidden.
 - On firmware 6, Nickel prepares pages of its books in the background for its own reader. Kobalt stops this work while installed, even when Open books in Kobalt is off.
 
-- Kobalt supports horizontal Chinese, Japanese and Korean text, and vertical Chinese and Japanese text declared with `writing-mode: vertical-rl`.
+- Kobalt supports horizontal Chinese, Japanese and Korean text, and vertical Chinese and Japanese text declared with `writing-mode: vertical-rl` or `vertical-lr`.
   - The `-epub-` and `-webkit-` forms are also supported. A book can alternate vertical and horizontal chapters. A block, table, table cell, float or inline block can also change direction within a page. A block that is larger than the page starts on a page of its own.
-  - An inline element that changes direction without `display: inline-block` is accepted, but may render sideways, overlap or extend beyond the page. `vertical-lr`, sideways modes and legacy vertical declarations remain unsupported by the renderer; Kobalt opens these books and warns on affected displayed pages.
+  - An inline element that changes direction without `display: inline-block` is accepted, but may render sideways, overlap or extend beyond the page. Sideways modes and legacy vertical declarations remain unsupported. Kobalt opens these books and warns on affected displayed pages.
   - Language alone never selects vertical writing. A font with vertical glyphs, such as the bundled Noto Serif CJK, gives the best result. Kobalt turns the brackets of other fonts and places their punctuation by the position in the glyph.
   - Symbols such as `℃` and `★` stand upright. `text-emphasis-style`, `text-combine-upright` and `text-orientation` are supported, with their `-epub-` and `-webkit-` forms.
   - A full vertical page has the same space on both sides. A page that ends early starts at the right margin.

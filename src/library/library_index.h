@@ -54,7 +54,10 @@ struct Book
     // A book opened on its own whose file was gone at the last scan, for example
     // on a USB stick that is not connected. Checked on every scan, never saved.
     bool unavailable = false;
+    QJsonObject information{};
     QString displayTitle() const;
+    QString titleText() const;
+    QString authorText() const;
     Status status() const;
     const char *storedMark() const;
     static Book fromJson(const QJsonObject &value);

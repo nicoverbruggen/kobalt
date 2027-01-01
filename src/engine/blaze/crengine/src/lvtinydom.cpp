@@ -4768,6 +4768,17 @@ static void writeSVGNode( LVStream * stream, ldomNode * node, bool forward_node_
                     svalue << ";";
                 }
             }
+            // Blaze: XHTML rules can target an inline graphic. Referenced
+            // SVG images have their own document and bypass this serializer.
+            const char *paint[] = {"fill:", "stroke:", "stroke-width:"};
+            for (int i = 0; i < 3; ++i) {
+                if (!style->svg_paint[i].empty()) {
+                    svalue << paint[i] << style->svg_paint[i];
+                    if (style->isImportant((css_style_rec_important_bit)(imp_bit_fill + i)))
+                        svalue << " !important";
+                    svalue << ";";
+                }
+            }
             // done
             if ( !svalue.empty() ) {
                 *stream << " ";
@@ -17585,7 +17596,7 @@ lString32 ldomDocumentFragmentWriter::convertId( lString32 id )
     return id;
 }
 
-lString32 ldomDocumentFragmentWriter::convertHref( lString32 href )
+lString32 ldomDocumentFragmentWriter::convertHref( lString32 href, bool image )
 {
     if ( href.pos("://")>=0 )
         return href; // fully qualified href: no conversion
@@ -17615,28 +17626,39 @@ lString32 ldomDocumentFragmentWriter::convertHref( lString32 href )
     // thru DecodeHTMLUrlString(), and so did 'codeBase').
 
     // resolve relative links
+    // Blaze: EPUB references resolve within the ZIP. Keep CHM resolution unchanged.
+    auto resolve = [&](const lString32 &path) {
+        return epubPaths ? LVCombineEpubPaths(codeBase, path) : LVCombinePaths(codeBase, path);
+    };
     lString32 p, id; // path, id
     if ( !href.split2("#", p, id) )
         p = href;
     if ( p.empty() ) {
         //CRLog::trace("codebase = %s -> href = %s", LCSTR(codeBase), LCSTR(href));
         if ( codeBasePrefix.empty() )
-            return LVCombinePaths(codeBase, href);
+            return resolve(href);
         p = codeBasePrefix;
     }
     else {
-        lString32 replacement = pathSubstitutions.get(LVCombinePaths(codeBase, p));
+        // Blaze: only embedded resources use the image fallback. A link
+        // to the same manifest item names the original spine slot.
+        if (image && epubPaths) {
+            lString32 alternative;
+            if (imageFallbacks.get(resolve(DecodeHTMLUrlString(p)), alternative))
+                return id.empty() ? alternative : alternative + "#" + id;
+        }
+        lString32 replacement = pathSubstitutions.get(resolve(p));
         //CRLog::trace("href %s -> %s", LCSTR(p), LCSTR(replacement));
         if ( !replacement.empty() )
             p = replacement;
         else {
             // Try again after DecodeHTMLUrlString()
             p = DecodeHTMLUrlString(p);
-            replacement = pathSubstitutions.get(LVCombinePaths(codeBase, p));
+            replacement = pathSubstitutions.get(resolve(p));
             if ( !replacement.empty() )
                 p = replacement;
             else
-                return LVCombinePaths(codeBase, href);
+                return resolve(href);
         }
         //else
         //    p = codeBasePrefix;
@@ -17676,20 +17698,21 @@ void ldomDocumentFragmentWriter::OnAttribute( const lChar32 * nsname, const lCha
             if ( ((ldomDocumentWriter*)parent)->isInsideSVG() && attrvalue[0] == U'#' )
                 parent->OnAttribute(nsname, attrname, attrvalue);
             else
-                parent->OnAttribute(nsname, attrname, convertHref(lString32(attrvalue)).c_str() );
+                parent->OnAttribute(nsname, attrname, convertHref(lString32(attrvalue),
+                    ((ldomDocumentWriter*)parent)->getCurrentNodeId() == el_image).c_str());
         } else if ( !lStr_cmp(attrname, "id") ) {
             if ( ((ldomDocumentWriter*)parent)->isInsideSVG() )
                 parent->OnAttribute(nsname, attrname, attrvalue);
             else
                 parent->OnAttribute(nsname, attrname, convertId(lString32(attrvalue)).c_str() );
         } else if ( !lStr_cmp(attrname, "src") ) {
-            parent->OnAttribute(nsname, attrname, convertHref(lString32(attrvalue)).c_str() );
+            parent->OnAttribute(nsname, attrname, convertHref(lString32(attrvalue), true).c_str());
             // We should probably handle 'background' the same way, but it is rare, let's not bother.
         } else if ( !lStr_cmp(attrname, "name") ) {
             //CRLog::trace("name attribute = %s", LCSTR(lString32(attrvalue)));
             parent->OnAttribute(nsname, attrname, convertId(lString32(attrvalue)).c_str() );
         } else if ( !lStr_cmp(attrname, "data") && ((ldomDocumentWriter*)parent)->getCurrentNodeId() == el_object ) {
-            parent->OnAttribute(nsname, attrname, convertHref(lString32(attrvalue)).c_str() );
+            parent->OnAttribute(nsname, attrname, convertHref(lString32(attrvalue), true).c_str());
         } else {
             parent->OnAttribute(nsname, attrname, attrvalue);
         }

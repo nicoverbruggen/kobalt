@@ -2,27 +2,49 @@
 #pragma once
 
 namespace blaze {
-// Resolve once per manifest item. A missing ID or cycle keeps the original
-// spine item on the importer's existing best-effort path.
-inline EpubItem *spineFallback(EpubItem *item, EpubItems &manifest)
+// Prefer static chapters, keeping readable scripted content as a last resort.
+// Image resolution only looks at archive metadata.
+inline EpubItem *manifestFallback(EpubItem *item, EpubItems &manifest, LVContainerRef archive,
+                                  const lString32 &base, bool image)
 {
     LVArray<EpubItem *> path;
-    while (item && !item->resolved && !item->resolving) {
-        if (item->is_xhtml || item->mediaType == "application/x-dtbook+xml" || item->mediaType == "image/svg+xml" || item->mediaType == "text/html") {
-            item->resolved = item;
+    EpubItem *result = nullptr;
+    while (item) {
+        auto &resolution = image ? item->image : item->chapter;
+        if (resolution.visited) {
+            result = resolution.selected;
+            // A cycle can wrap past an unsupported item to a scripted chapter.
+            if (!image && !result) {
+                for (int i = path.indexOf(item); i >= 0 && i < path.length() && !result; ++i)
+                    result = path[i]->chapter.selected;
+            }
             break;
         }
-        if (item->fallback.empty()) {
-            item = NULL;
-            break;
-        }
-        item->resolving = true;
+        resolution.visited = true;
         path.add(item);
+        const auto &type = item->mediaType;
+        const bool supported = image
+                ? type == "image/jpeg" || type == "image/png" || type == "image/webp"
+                        || type == "image/avif" || type == "image/jxl"
+                        || type == "image/gif" || type == "image/svg+xml"
+                : item->is_xhtml || type == "application/x-dtbook+xml"
+                        || type == "image/svg+xml" || type == "text/html";
+        if (supported && archive->GetObjectInfo(LVCombineEpubPaths(base, item->href))) {
+            if (image || !item->scripted) {
+                result = item;
+                break;
+            }
+            resolution.selected = item;
+        }
         item = manifest.findById(item->fallback);
     }
-    EpubItem *result = item ? item->resolved : NULL;
-    for (int i = 0; i < path.length(); ++i)
-        path[i]->resolved = result;
+    // Each entry needs its own nearest scripted chapter if no static one exists.
+    for (int i = path.length() - 1; i >= 0; --i) {
+        auto &resolution = image ? path[i]->image : path[i]->chapter;
+        if (resolution.selected && (!result || result->scripted))
+            result = resolution.selected;
+        resolution.selected = result;
+    }
     return result;
 }
 }

@@ -3582,6 +3582,8 @@ private:
     bool baseTagMet;
     int styleDetectionState;
     LVHashTable<lString32, lString32> pathSubstitutions;
+    // Blaze: resource fallbacks are separate from internal link fragments.
+    LVHashTable<lString32, lString32> imageFallbacks{4};
 
     ldomNode * baseElement;
     ldomNode * lastBaseElement;
@@ -3601,11 +3603,24 @@ public:
     ldomNode * getBaseElement() { return lastBaseElement; }
 
     lString32 convertId( lString32 id );
-    lString32 convertHref( lString32 href );
+    lString32 convertHref( lString32 href, bool image=false );
 
     void addPathSubstitution( lString32 key, lString32 value )
     {
         pathSubstitutions.set(key, value);
+    }
+
+    // Blaze: the first occurrence of an indirect destination wins.
+    void addSpineAlias(const lString32 &path, const lString32 &fragment)
+    {
+        if (pathSubstitutions.get(path).empty())
+            pathSubstitutions.set(path, fragment);
+    }
+
+    bool epubPaths = false;
+    void addImageFallback(const lString32 &path, const lString32 &replacement)
+    {
+        imageFallbacks.set(path, replacement);
     }
 
     bool hasMetBaseTag() { return baseTagMet; }

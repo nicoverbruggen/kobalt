@@ -282,7 +282,10 @@ class TextLangCfg
 public:
     lString32 getLangTag() const { return _lang_tag; }
 
-    HyphMethod * getHyphMethod() const {
+    // Blaze: manual hyphenation applies to a single run, never the whole book.
+    HyphMethod * getHyphMethod(bool manual = false) const {
+        if (manual && TextLangMan::_hyphenation_enabled)
+            return TextLangMan::_soft_hyphens_method;
         if ( !TextLangMan::_overridden_hyph_method )
             return getDefaultHyphMethod();
         if ( !TextLangMan::_hyphenation_enabled )

@@ -2060,7 +2060,12 @@ void LVDocView::drawPageTo(LVDrawBuf * drawbuf, LVRendPageInfo & page,
 	} else {
 		clip.right = pageRect->left + pageRect->width();
 	}
-	if ( is_vert ) {
+	// Blaze: a short vertical-lr page leaves unused columns on the right.
+	const bool vertical_lr = page.writing_mode == css_wm_vertical_lr;
+	if ( vertical_lr ) {
+		clip.left = pageRect->left + m_pageMargins.left + page.columnShift;
+		clip.right = std::min(pageRect->right, clip.left + height);
+	} else if ( is_vert ) {
 		// Blaze: in vertical-rl, the column-progression direction is the SCREEN-X
 		// axis (right-to-left).  The page covers c_x ∈ [page.start,
 		// page.start + page.height).  When DrawDocument descends a block
@@ -2116,6 +2121,7 @@ void LVDocView::drawPageTo(LVDrawBuf * drawbuf, LVRendPageInfo & page,
 	// The column anchor is stored separately so Draw() can use it for positioning.
 	draw_extra_info.content_overflow_clip.right = fullRect.right;
 	draw_extra_info.vert_column_clip_right = is_vert ? clip.right : 0;
+	draw_extra_info.vert_column_clip_left = is_vert ? clip.left : 0;
 	draw_extra_info.writing_mode = page.writing_mode;
 	if ( draw_extra_info.writing_mode == css_wm_inherit )
 		draw_extra_info.writing_mode = is_vert ? css_wm_vertical_rl : css_wm_horizontal_tb;
@@ -2223,10 +2229,13 @@ void LVDocView::drawPageTo(LVDrawBuf * drawbuf, LVRendPageInfo & page,
 			for (int fn = 0; fn < page.footnotes.length(); fn++) {
 				footnotes_height += page.footnotes[fn].height;
 			}
-			// Blaze: vertical pages reserve the footnote widths at the left edge.
-			const int note_right = pageRect->left + m_pageMargins.left + footnotes_height;
-			if ( has_footnotes && is_vert ) {
-				draw_extra_info.content_overflow_clip.left = note_right + footnote_margin/2;
+			// Blaze: reserve the note area at the end of the column progression.
+			const int note_edge = vertical_lr ? pageRect->right - m_pageMargins.right - footnotes_height
+			                                  : pageRect->left + m_pageMargins.left + footnotes_height;
+			if ( has_footnotes && vertical_lr ) {
+				draw_extra_info.content_overflow_clip.right = note_edge - footnote_margin/2;
+			} else if ( has_footnotes && is_vert ) {
+				draw_extra_info.content_overflow_clip.left = note_edge + footnote_margin/2;
 			} else if ( has_footnotes) {
 				// We'll be drawing a separator at 2/3 in the footnote margin.
 				// Allow over-painting to 1/2 in this footnote margin (so any
@@ -2264,12 +2273,16 @@ void LVDocView::drawPageTo(LVDrawBuf * drawbuf, LVRendPageInfo & page,
 			}
 
 			// Blaze: place notes at the end of the page in its block direction.
-			int edge = is_vert ? note_right : pageRect->bottom - m_pageMargins.bottom - footnotes_height;
-			int separator = edge + (is_vert ? 1 : -1) * (footnote_margin / 3);
+			int edge = is_vert ? note_edge : pageRect->bottom - m_pageMargins.bottom - footnotes_height;
+			const int step = is_vert && !vertical_lr ? -1 : 1;
+			int separator = edge - step * (footnote_margin / 3);
 			if ( has_footnotes ) {
 				draw_extra_info.draw_body_background = false;
 				// Let glyphs overhang their line box up to the separator.
-				if ( is_vert ) {
+				if ( vertical_lr ) {
+					draw_extra_info.content_overflow_clip.left = separator + 1;
+					draw_extra_info.content_overflow_clip.right = pageRect->right;
+				} else if ( is_vert ) {
 					draw_extra_info.content_overflow_clip.left = pageRect->left;
 					draw_extra_info.content_overflow_clip.right = separator - 1;
 				} else {
@@ -2281,9 +2294,10 @@ void LVDocView::drawPageTo(LVDrawBuf * drawbuf, LVRendPageInfo & page,
 				int fstart = page.footnotes[fn].start;
 				int fheight = page.footnotes[fn].height;
 				if ( is_vert ) {
-					clip.right = edge;
-					clip.left = edge - fheight;
-					draw_extra_info.vert_column_clip_right = edge;
+					clip.left = vertical_lr ? edge : edge - fheight;
+					clip.right = clip.left + fheight;
+					draw_extra_info.vert_column_clip_right = clip.right;
+					draw_extra_info.vert_column_clip_left = clip.left;
 				} else {
 					clip.top = edge;
 					clip.bottom = edge + fheight;
@@ -2298,7 +2312,7 @@ void LVDocView::drawPageTo(LVDrawBuf * drawbuf, LVRendPageInfo & page,
 						-fstart,  // doc_y
 						m_dy,     // page_height
 						&m_markRanges);
-				edge += is_vert ? -fheight : fheight;
+				edge += step * fheight;
 			}
 			// Blaze: a note can fill a page of its own. There is no body
 			// to separate and the rule would fall outside the text area.
@@ -2776,7 +2790,9 @@ bool LVDocView::windowToDocPoint(lvPoint & pt, bool pullInPageArea) {
 				// adv >= page->height, i.e. a position on the NEXT page; clamp it
 				// under pullInPageArea and reject it otherwise, mirroring the
 				// horizontal branch below instead of returning true unconditionally.
-				int adv = page_right - screen_x;
+				int adv = m_pages[page]->writing_mode == css_wm_vertical_lr
+				        ? screen_x - m_pageRects[page_rect_idx].left - m_pageMargins.left - m_pages[page]->columnShift
+				        : page_right - screen_x;
 				if ( pullInPageArea ) {
 					if ( adv < 0 )
 						adv = 0;
@@ -2864,7 +2880,9 @@ bool LVDocView::docToWindowPoint(lvPoint & pt, bool isRectBottom, bool fitToPage
                         int page_y_val  = m_pages[page + index]->start;
                         int doc_x = pt.x;
                         int doc_y = pt.y;
-                        int screen_x = page_right - (doc_y - page_y_val);
+                        int screen_x = m_pages[page + index]->writing_mode == css_wm_vertical_lr
+                                ? page_left + m_pages[page + index]->columnShift + doc_y - page_y_val
+                                : page_right - (doc_y - page_y_val);
                         // Reject positions outside the visible page area. Ruby annotations
                         // in vertical-rl can produce large doc_x values (their internal
                         // frmline->x + word->x overflows the column height) making screen_y

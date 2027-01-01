@@ -650,11 +650,20 @@ QJsonObject EngineDocument::mainTextHintRecord() const
     return source_ ? source_->boundaries.record : QJsonObject{};
 }
 
+// Only books that selected a fallback can have different chapter text with
+// the same fingerprint and number of spine items. Older readers must also
+// ignore those boundaries if they open the original chapter again.
+static int hintVersion(const EngineDocument &book)
+{
+    return book.spineItems() == book.spineLocationNames() ? 1 : 2;
+}
+
 void EngineDocument::restoreMainTextHints(const QJsonObject &record)
 {
-    if (cacheFingerprint_.isEmpty() || source_->markdown() || record.value("version").toInt() != 1
+    if (cacheFingerprint_.isEmpty() || source_->markdown()
         || record.value("fingerprint").toString().toLatin1() != cacheFingerprint_
-        || record.value("spine_items").toInt(-1) != spineItemCount_)
+        || record.value("spine_items").toInt(-1) != spineItemCount_
+        || record.value("version").toInt() != hintVersion(*this))
         return;
     ReaderSource::Boundaries restored;
     const auto load = [&](const char *key, QString &position) {
@@ -805,7 +814,7 @@ QPair<QString, QString> EngineDocument::mainTextHints(bool forFrame) const
             const auto order = [&](const QString &position) {
                 return index.elementOrder.value(ReaderSource::Boundaries::orderKey(position), -1);
             };
-            index.record = qt::object({ { "version", 1 },
+            index.record = qt::object({ { "version", hintVersion(*this) },
                                         { "fingerprint", QString::fromLatin1(cacheFingerprint_) },
                                         { "spine_items", spineItemCount_ },
                                         { "start", index.hints.first },

@@ -60,6 +60,7 @@ The reader checks the selected book again before closing. If it is unavailable o
   - A book in progress has a thin outlined bar under its cover that shows how far it is read. A finished book has a full bar with a check mark. Cover size, in the sort and filter choices, sets a target width: Small, Medium (the default) or Large.
   - The grid uses the nearest whole number of columns and rows for that width, and covers shrink a little to fill the page both ways. Medium shows 4 by 3 covers on the 6- and 7-inch previews.
   - Long-press a cover to see its title and author.
+- The Library and reader header use the EPUB package direction for titles and authors. Each title or creator can override the direction. An automatic direction follows the first strong character. This does not change the order of pages.
 
 - Sort by Recently opened, Recently added, Title, Author or Series.
   - The series comes from the book's EPUB 3 collection metadata or Calibre's series tags. Titles and authors sort without case or accents, and numbers in titles sort by value.

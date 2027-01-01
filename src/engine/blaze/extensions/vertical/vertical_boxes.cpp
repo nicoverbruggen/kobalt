@@ -270,7 +270,8 @@ static lvRect verticalBoxRect(LVDrawBuf &drawbuf, int x0, int y0, int doc_x, int
     drawbuf.GetClipRect(&clip);
     draw_extra_info_t *info = (draw_extra_info_t *)drawbuf.GetDrawExtraInfo();
     const int anchor = info && info->vert_column_clip_right ? info->vert_column_clip_right : clip.right;
-    const int right = anchor - (y0 + doc_y);
+    const int right = info && info->writing_mode == css_wm_vertical_lr
+            ? info->vert_column_clip_left + y0 + doc_y + block_size : anchor - (y0 + doc_y);
     const int top = x0 + doc_x;
     return lvRect(right - block_size, top, right, top + inline_size);
 }

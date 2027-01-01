@@ -4,6 +4,7 @@
 #include "storage/reader_storage.h"
 #include <QCryptographicHash>
 #include <QFile>
+#include <QJsonDocument>
 #include <QSet>
 #include <QSqlQuery>
 #include <QSqlError>
@@ -65,8 +66,75 @@ bool saveFolders(QSqlDatabase &db, const QVector<Folder> &folders)
     return true;
 }
 
+bool readInformation(const QSqlQuery &query, QJsonObject &information)
+{
+    const auto payload = query.value(1).toByteArray();
+    if (query.value(0).toInt() != 1 || payload.size() > 16384)
+        return false;
+    const auto parsed = storage::parseJsonObject(payload);
+    if (parsed.status != storage::ReadStatus::Ok)
+        return false;
+    information = parsed.object;
+    return true;
+}
+
+// Keep optional fields out of the fixed library_books schema. Check the
+// stored record before an edit, even if a scan has replaced the Book.
+bool saveInformation(QSqlDatabase &db, const QMap<QString, Book> &books,
+                     const QList<QByteArray> &removed)
+{
+    QSqlQuery read(db), write(db);
+    if (!read.prepare(
+                "SELECT format,CAST(payload AS BLOB) FROM profile_state WHERE name=CAST(? AS TEXT)"))
+        return false;
+    const auto save = [&](const QByteArray &key, const Book *book) {
+        const auto name = "library-info:" + key;
+        read.bindValue(0, name);
+        if (!read.exec())
+            return false;
+        QJsonObject old;
+        const bool exists = read.next();
+        if (read.lastError().isValid() || (exists && !readInformation(read, old)))
+            return false;
+        read.finish();
+        auto next = book ? book->information : QJsonObject();
+        if (book) {
+            for (auto it = old.constBegin(); it != old.constEnd(); ++it) {
+                const auto key = it.key();
+                if (key != "titleDirection" && key != "authorText")
+                    next.insert(key, it.value());
+            }
+        }
+        if (next == old && (book || !exists))
+            return true;
+        if (next.isEmpty()) {
+            if (!write.prepare("DELETE FROM profile_state WHERE name=CAST(? AS TEXT)"))
+                return false;
+        } else {
+            const auto payload = QJsonDocument(next).toJson(QJsonDocument::Compact);
+            if (payload.size() > 16384
+                || !write.prepare(
+                        exists ? "UPDATE profile_state SET payload=CAST(? AS TEXT) WHERE name=CAST(? AS TEXT)"
+                               : "INSERT INTO profile_state(payload,format,name) VALUES(CAST(? AS TEXT),1,CAST(? AS TEXT))"))
+                return false;
+            write.addBindValue(payload);
+        }
+        write.addBindValue(name);
+        return write.exec();
+    };
+    for (const auto &key : removed)
+        if (!save(key, nullptr))
+            return false;
+    for (const auto &book : books)
+        if (!save(storage::profileBytes(book.key), &book))
+            return false;
+    return true;
+}
+
 bool saveBooks(QSqlDatabase &db, const QMap<QString, Book> &books, const QList<QByteArray> &removed)
 {
+    if (!saveInformation(db, books, removed))
+        return false;
     QSqlQuery query(db);
     if (!removed.isEmpty() && !query.prepare("DELETE FROM library_books WHERE key=CAST(? AS TEXT)"))
         return false;
@@ -240,6 +308,17 @@ bool Index::loadDatabase(const QString &directory)
                     || (!book.folder.isEmpty() && !folderKeys.contains(book.folder)))
                     return false;
                 loaded.books.insert(book.key, book);
+            }
+            if (query.lastError().isValid()
+                || !query.exec(
+                        "SELECT format,CAST(payload AS BLOB),CAST(name AS BLOB) FROM profile_state "
+                        "WHERE name>='library-info:' AND name<'library-info;'"))
+                return false;
+            while (query.next()) {
+                const auto key = storage::profileText(query.value(2)).mid(qstrlen("library-info:"));
+                auto book = loaded.books.find(key);
+                if (book != loaded.books.end() && !readInformation(query, book->information))
+                    return false;
             }
             if (query.lastError().isValid())
                 return false;

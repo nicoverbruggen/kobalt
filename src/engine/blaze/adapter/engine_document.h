@@ -499,6 +499,7 @@ private:
     bool layoutInterrupted_ = false;
     // The spine items that have their text, or -1 for the whole book.
     mutable QStringList spineNames_, spineLocations_;
+    mutable QVector<int> spineOccurrences_;
     mutable QVector<ChapterLink> printedPages_, landmarks_;
     mutable QMap<int, QVector<int>> printedBySpine_;
     mutable QHash<int, QVector<int>> orderedPrintedMarkers_;
@@ -826,6 +827,7 @@ private:
     // The first page of each spine item from `first` to `last`. A spine
     // item without pages starts where the next one starts. Empty when
     // `current` stops it, which it asks between groups of spine items.
+    Location spineStart(int item) const;
     QVector<int> spineItemStarts(int first, int last,
                                  const std::function<bool()> &current = {}) const;
     // Finds where each spine item starts in this layout of the whole book,

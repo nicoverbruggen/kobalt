@@ -200,8 +200,8 @@ ui::ActionMenuHeader BookPages::menuHeader(const Book &book, QImage image, const
         const auto &colors = ui::themeColors(theme);
         paintPlainCover(painter, header.image.rect(), book, colors.ink, colors.paper);
     }
-    header.title = book.displayTitle();
-    header.detail = book.author;
+    header.title = book.titleText();
+    header.detail = book.authorText();
     QStringList caption{ statusText(book) };
     const auto detail = detailText(book);
     if (!detail.isEmpty())
@@ -520,7 +520,7 @@ void BookPages::paintPlainCover(QPainter &painter, const QRect &rect, const Book
     const QRect title(rect.left() + inset, top + inset / 2, rect.width() - 2 * inset,
                       bottom - top - inset);
     ui::drawWrappedInterfaceText(
-            painter, title, book.displayTitle(), Qt::AlignLeft | Qt::AlignTop,
+            painter, title, book.titleText(), Qt::AlignLeft | Qt::AlignTop,
             qMax(1, title.height() / qMax(1, ui::interfaceLineHeight(painter.font()))));
 }
 
@@ -592,7 +592,7 @@ void BookPages::paintList(QPainter &painter, const QColor &ink, const QRect &dir
         const int textWidth = qMax(1, right - left);
         // Center the lines the row has: title, then author and caption when present.
         const auto caption_ = detailText(book);
-        const auto text = book.displayTitle();
+        const auto text = book.titleText();
         const int details = (book.author.isEmpty() ? 0 : gap + authorHeight)
                 + (caption_.isEmpty() ? 0 : gap + captionHeight);
         const bool wrap = caption_.isEmpty() && 2 * titleHeight + details <= area.height()
@@ -613,9 +613,10 @@ void BookPages::paintList(QPainter &painter, const QColor &ink, const QRect &dir
         if (!book.author.isEmpty()) {
             painter.setFont(author);
             painter.setPen(note);
-            ui::drawInterfaceText(painter, QRect(left, y, textWidth, authorHeight),
-                                  ui::elideInterfaceText(book.author, painter.font(), textWidth),
-                                  Qt::AlignLeft | Qt::AlignVCenter);
+            ui::drawInterfaceText(
+                    painter, QRect(left, y, textWidth, authorHeight),
+                    ui::elideInterfaceText(book.authorText(), painter.font(), textWidth),
+                    Qt::AlignLeft | Qt::AlignVCenter);
             y += authorHeight + gap;
         }
         if (!caption_.isEmpty())

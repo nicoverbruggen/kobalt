@@ -243,10 +243,11 @@ TextLangCfg * TextLangMan::getTextLangCfg() {
 }
 
 TextLangCfg * TextLangMan::getTextLangCfg( ldomNode * node ) {
-    if ( !_embedded_langs_enabled || !node ) {
-        // No need to look at nodes: return main lang one
+    if ( !_embedded_langs_enabled )
         return TextLangMan::getTextLangCfg( _main_lang );
-    }
+    // Blaze: no inherited language is different from the package language.
+    if ( !node )
+        return TextLangMan::getTextLangCfg(lString32::empty_str);
     if ( node->isText() )
         node = node->getParentNode();
     // We are usually called from renderFinalBlock() with a node that
@@ -256,12 +257,10 @@ TextLangCfg * TextLangMan::getTextLangCfg( ldomNode * node ) {
     for ( ; !node->isRoot(); node = node->getParentNode() ) {
         if ( node->hasAttribute( attr_lang ) ) {
             lString32 lang_tag = node->getAttributeValue( attr_lang );
-            if ( !lang_tag.empty() )
-                return TextLangMan::getTextLangCfg( lang_tag );
+            return TextLangMan::getTextLangCfg( lang_tag );
         }
     }
-    // No parent with lang= attribute: return main lang one
-    return TextLangMan::getTextLangCfg( _main_lang );
+    return TextLangMan::getTextLangCfg(lString32::empty_str);
 }
 
 int TextLangMan::getLangNodeIndex( ldomNode * node ) {
@@ -1013,6 +1012,10 @@ static const cjk_width_adjustment_table_t japanese_cjk_width_adjustment_table = 
 // Blaze: the hyphenation method is resolved on first use, not in the constructor.
 // Not thread-safe for the first use of a language.
 HyphMethod * TextLangCfg::getDefaultHyphMethod() const {
+    // Blaze: keep the package dictionary as a fallback for untagged text.
+    // The same neutral configuration can be used by several books.
+    if ( _lang_tag.empty() && !TextLangMan::getMainLang().empty() )
+        return TextLangMan::getTextLangCfg()->getDefaultHyphMethod();
     if ( !_hyph_method ) {
         lString32 tag = _lang_tag;
         _hyph_method = TextLangMan::getHyphMethodForLang(tag.lowercase());
@@ -1038,7 +1041,7 @@ TextLangCfg::TextLangCfg( lString32 lang_tag ) {
     _lang_tag = lang_tag;
     // Harfbuzz may know more than us about exotic/complex lang tags,
     // so let it deal the the provided one as-is.
-    lString32 hb_lang_tag = lang_tag;
+    lString32 hb_lang_tag = lang_tag.empty() ? lString32(U"und") : lang_tag;
     // Lowercase it for our tests
     lang_tag.lowercase(); // (used by langStartsWith(…) macros)
     // Blaze: upstream resolves _hyph_method here. It is now resolved by getDefaultHyphMethod().

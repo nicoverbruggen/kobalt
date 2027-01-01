@@ -619,7 +619,8 @@ int main(int argc, char **argv)
     {
         QMap<QString, QImage> pages;
         const auto directory = QFileInfo(QString::fromLocal8Bit(argv[1])).absoluteDir();
-        for (const auto *language : { "ja", "ko", "zh-Hans", "zh-Hant", "zh-HK", "inline" }) {
+        for (const auto *language :
+             { "ja", "ko", "zh-Hans", "zh-Hant", "zh-HK", "inline", "untagged" }) {
             kobalt::EngineDocument model(kobalt::test::readerFonts());
             const auto path =
                     directory.filePath(QString("cjk-%1.epub").arg(language)).toLocal8Bit();
@@ -646,6 +647,8 @@ int main(int argc, char **argv)
                         "CJK dark mode changed the original page");
             }
         }
+        require(pages["untagged"] == pages["ja"],
+                "Package language changed the default glyphs of untagged text");
         require(pages["ja"] != pages["zh-Hans"], "CJK fallback ignored regional glyph forms");
         require(pages["zh-Hans"] != pages["zh-Hant"],
                 "Chinese simplified and traditional glyph forms are identical");

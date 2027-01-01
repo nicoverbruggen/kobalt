@@ -2208,6 +2208,8 @@ int initVerticalDrawSetup(
     x_inout = y_inout;
     y_inout = tmp;
     draw_extra_info_t * dei = (draw_extra_info_t*)buf->GetDrawExtraInfo();
+    if (dei && dei->writing_mode == css_wm_vertical_lr)
+        return dei->vert_column_clip_left + x_inout;
     int vert_anchor = (dei && dei->vert_column_clip_right)
         ? dei->vert_column_clip_right : clip.right;
     return vert_anchor - x_inout;
@@ -2759,12 +2761,7 @@ void applyVerticalLatinPostDraw(
 }
 
 // =============================================================================
-// drawVerticalEmphasisMarks
-//
-// Draws kenten / bouten (text-emphasis marks, JLReq §3.3.10) in vertical-rl
-// mode.  Each char in the word gets one mark in the inter-column space
-// to the right of the column (= x_mark = line_x).  CSS text-emphasis-style
-// values are mapped to Unicode characters per the CSS3 Text Decoration spec.
+// Emphasis marks use the same glyphs in horizontal and vertical text.
 // =============================================================================
 // Spaces and punctuation get no emphasis mark (JLReq 3.3.9).
 static bool isEmphasisSkipped(lChar32 ch, JLReqVertClass cls)
@@ -2785,10 +2782,10 @@ static bool isEmphasisSkipped(lChar32 ch, JLReqVertClass cls)
     }
 }
 
-void drawVerticalEmphasisMarks(
+void drawEmphasisMarks(
     LVDrawBuf * buf, formatted_line_t * frmline,
     src_text_fragment_t * srcline, formatted_word_t * word,
-    LVFont * font, int strut, int y, int line_x, const lvRect & clip)
+    LVFont * font, int strut, bool vertical, int x, int y, const lvRect & clip)
 {
     if ( !(srcline->flags & LTEXT_HAS_EXTRA) )
         return;
@@ -2805,6 +2802,7 @@ void drawVerticalEmphasisMarks(
     lChar32 mark;
     switch ( em_style ) {
         case css_tes_open_dot:      mark = 0x25E6; break; // ◦
+        case css_tes_filled_circle: mark = 0x25CF; break;
         case css_tes_open_circle:   mark = 0x25CB; break; // ○
         case css_tes_filled_sesame: mark = 0xFE45; break; // ﹅
         case css_tes_open_sesame:   mark = 0xFE46; break; // ﹆
@@ -2814,22 +2812,32 @@ void drawVerticalEmphasisMarks(
         case css_tes_open_tri:      mark = 0x25B3; break; // △
         default:                    mark = 0x2022; break; // • filled dot (initial)
     }
+    if (em_style >= css_tes_character)
+        mark = em_style - css_tes_character;
     const int em = font->getSize();
     const lChar32 * text = srcline->t.text + word->t.start;
-    const bool tcy = word->flags & LTEXT_WORD_IS_TCY;
-    const bool sideways = !tcy && !(word->flags & (LTEXT_WORD_IS_CJK | LTEXT_WORD_IS_FLEXIBLE_WIDTH_CJK))
-            && (isVerticalSidewaysText(srcline) || !isWordAllVerticalUprightChars(text, (int)word->t.len));
+    const bool tcy = vertical && (word->flags & LTEXT_WORD_IS_TCY);
+    const bool sideways = !vertical || (!tcy && !(word->flags & (LTEXT_WORD_IS_CJK | LTEXT_WORD_IS_FLEXIBLE_WIDTH_CJK))
+            && (isVerticalSidewaysText(srcline) || !isWordAllVerticalUprightChars(text, (int)word->t.len)));
     // CSS draws the marks at half the size of the text.
     const int mark_em = em / 2 > 0 ? em / 2 : 1;
     LVFontRef mark_font = getFontWithSize(srcline, font, mark_em);
     LVFont::glyph_info_t glyph;
     if ( mark_font.isNull() || !mark_font->getGlyphInfo(mark, &glyph, '?') )
         return;
-    // The text is in the middle of its column, or on the left if ruby made the
-    // column wider. The marks touch its right side.
+    auto *node = (ldomNode *)srcline->object;
+    if (node->isEffectiveText())
+        node = node->getParentNode();
+    const auto style = node->getStyle();
+    const auto oldColor = buf->GetTextColor();
+    if (style->emphasis_color.type == css_val_color)
+        buf->SetTextColor(style->emphasis_color.value);
     const int height = frmline->height;
-    const int text_right = line_x - height + (height <= strut && em < strut ? (strut + em) / 2 : em);
-    const int x_mark = text_right + (mark_em - glyph.blackBoxX) / 2 - glyph.originX;
+    const int text_right = x - height + (height <= strut && em < strut ? (strut + em) / 2 : em);
+    const int mark_left = (style->emphasis_position & css_style_rec_t::side_left)
+            ? text_right - em - mark_em : text_right;
+    const int mark_top = (style->emphasis_position & css_style_rec_t::side_under)
+            ? y + font->getHeight() : y - mark_em;
     int slot_start = 0;
     for ( int i = 0; i < (int)word->t.len; i++ ) {
         const lChar32 ch = text[i];
@@ -2841,7 +2849,10 @@ void drawVerticalEmphasisMarks(
         const int slot = tcy ? em
                 : sideways ? font->getCharWidth(ch)
                 : em * getJLReqVertLayout(getVerticalClass(srcline, ch)).width_halves / 2;
-        const int y_ink = y + frmline->x + word->x + slot_start + (slot - glyph.blackBoxY) / 2;
+        const int x_mark = (vertical ? mark_left + (mark_em - glyph.blackBoxX) / 2
+                : x + slot_start + (slot - glyph.blackBoxX) / 2) - glyph.originX;
+        const int y_ink = vertical ? y + frmline->x + word->x + slot_start + (slot - glyph.blackBoxY) / 2
+                : mark_top + (mark_em - glyph.blackBoxY) / 2;
         slot_start += slot;
         const bool skip = !tcy && isEmphasisSkipped(ch, cls);
         // Draw when the slot starts in the clip band. The glyph drawer clips a
@@ -2852,6 +2863,7 @@ void drawVerticalEmphasisMarks(
         if ( tcy )
             break;
     }
+    buf->SetTextColor(oldColor);
 }
 
 // =============================================================================

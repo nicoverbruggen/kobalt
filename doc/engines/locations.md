@@ -10,6 +10,7 @@ Saved data still stores engine positions (CREngine XPointers). No store writes a
 | --- | --- |
 | `version` | The format version, now 1. A location with another version is not valid. |
 | `href` | The spine item, as its path in the publication. |
+| `occurrence` | Number of earlier spine items with this href. Defaults to zero. |
 | `path` | Element indexes from `<body>`, one for each level. |
 | `offset` | Counted code points of the element's text before the position. Negative means the element itself. |
 | `after` | Which side of a gap of uncounted characters: the start of the text that follows, or the end of the text before. |

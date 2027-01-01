@@ -2220,7 +2220,7 @@ void pageFormattingWarnings()
         { "p{writing-mode:sideways-rl}", "<p>Unsupported text.</p>", true },
         { "p{writing-mode:sideways-lr}", "<p>Unsupported text.</p>", true },
         { "p{writing-mode:tb-rl}", "<p>Unsupported text.</p>", true },
-        { "p{writing-mode:vertical-lr}", "<p>Unsupported text.</p>", true },
+        { "p{writing-mode:vertical-lr}", "<p>Supported text.</p>", false },
         { "p{writing-mode:vertical-rl}", "<p>Supported text.</p>", false },
         { "p{writing-mode:vertical-lr}p{writing-mode:horizontal-tb}", "<p>Override.</p>", false },
         { "body{writing-mode:sideways-rl}p{writing-mode:horizontal-tb}", "<p>Override.</p>",

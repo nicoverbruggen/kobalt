@@ -3847,6 +3847,50 @@ void LVReplacePathSeparator( lString32 & pathName, lChar32 separator )
 }
 
 // resolve relative links
+// Blaze: remove URL dot segments within the archive. A parent at the
+// root consumes no directory. Query and fragment text are not path segments.
+lString32 LVCombineEpubPaths(const lString32 &base, const lString32 &relative)
+{
+    if (relative.startsWith("/") || relative.pos(":") >= 0 || relative.pos("\\") >= 0
+            || relative.pos("..") < 0)
+        return LVCombinePaths(base, relative);
+    lString32 path = base;
+    if (!path.empty())
+        LVAppendPathDelimiter(path);
+    // The base is a decoded archive directory. Only the reference can
+    // introduce a query or fragment, even if a directory contains '#' or '?'.
+    const int referenceStart = path.length();
+    path += relative;
+    lString32 result;
+    result.reserve(path.length());
+    int i = 0;
+    while (i < path.length()) {
+        const int start = i;
+        while (i < path.length() && path[i] != '/'
+                && (i < referenceStart || (path[i] != '?' && path[i] != '#')))
+            ++i;
+        const int length = i - start;
+        if (length == 2 && path[start] == '.' && path[start + 1] == '.') {
+            int end = result.length() - 1;
+            while (end > 0 && result[end - 1] != '/')
+                --end;
+            if (end >= 0)
+                result.erase(end, result.length() - end);
+        }
+        else if (length && !(length == 1 && path[start] == '.')) {
+            result.append(path.c_str() + start, length);
+            if (i < path.length() && path[i] == '/')
+                result << '/';
+        }
+        if (i < path.length() && path[i] != '/') {
+            result += path.substr(i);
+            break;
+        }
+        ++i;
+    }
+    return result;
+}
+
 lString32 LVCombinePaths( lString32 basePath, lString32 newPath )
 {
     if ( newPath[0]=='/' || newPath[0]=='\\' || (newPath.length()>0 && newPath[1]==':' && newPath[2]=='\\') )

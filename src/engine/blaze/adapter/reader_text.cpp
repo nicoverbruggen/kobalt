@@ -311,12 +311,8 @@ bool EngineDocument::inWindow(ldomNode *node) const
         node = node->getParentNode();
     if (!node)
         return false;
-    const auto href = enginelocation::spineHref(node);
-    const auto names = spineLocationNames();
-    for (int item = windowFirst_; item <= windowLast_ && item < names.size(); ++item)
-        if (names[item] == href)
-            return true;
-    return false;
+    const int item = node->getNodeIndex();
+    return item >= windowFirst_ && item <= windowLast_;
 }
 
 QVector<int> EngineDocument::pagesOf(const QStringList &positions, bool rangeEndpoints,

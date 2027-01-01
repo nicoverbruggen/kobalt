@@ -292,7 +292,7 @@ These rules decide which lines get a rule:
   - Noto Emoji draws emoji in one color, including joined emoji and flags. It comes after CJK, so a symbol that another bundled font has, such as `♥` or `☎`, keeps that form. The font picker does not list it.
   - Non-CJK text uses bundled bold faces where available. Noto Serif and Noto Serif Tamil also include italic and bold italic faces. CJK and math keep their regular faces. Automatic fallback applies these families for all reading-font choices.
 
-- Noto Serif CJK uses the book's language and inline `lang` attributes to select regional glyph forms. Text without a recognized CJK language uses Japanese forms. The bundled Regular collection includes Japanese, Korean, Simplified Chinese, Traditional Chinese and Hong Kong Chinese faces. Font coverage does not enable vertical layout.
+- Noto Serif CJK uses the inherited XHTML language to select regional glyph forms. Text without a recognized CJK language uses Japanese forms. The bundled Regular collection includes Japanese, Korean, Simplified Chinese, Traditional Chinese and Hong Kong Chinese faces. Font coverage does not enable vertical layout.
 
 - Chapter lists, chapter headers and single-line interface controls use the bundled Noto fallback fonts for characters missing from the interface font.
   - Kobalt shapes and draws this fallback text with its own font libraries. It loads fallback font bytes when text first needs them and shares the CJK collection between its regional faces.
@@ -305,8 +305,9 @@ These rules decide which lines get a rule:
 
 - Word selection in Thai, Lao, Khmer and Myanmar text follows Qt’s Unicode boundaries. A lookup or highlight can select a letter with its vowel marks even when Qt does not identify a complete word.
 
-- The book's `dc:language` sets the text language, and `lang` attributes set it for parts of the text.
-  - The language selects the hyphenation dictionary and the line-breaking rules. CREngine uses libunibreak for Unicode line breaking and its supported CSS `line-break` and `word-break` rules.
+- The nearest XHTML `lang` or `xml:lang` attribute sets the language for quotes, glyphs, CSS language matching and line breaking. Untagged text uses the default rules.
+  - The text language selects the hyphenation dictionary. Untagged text uses the package’s `dc:language` for dictionary selection. CREngine uses libunibreak for Unicode line breaking and its supported CSS `line-break` and `word-break` rules.
+  - When the publisher controls hyphenation, `hyphens: manual` limits breaks within words to supplied soft hyphens. The reader can force automatic hyphenation or turn it off.
   - Kobalt bundles every dictionary in the engine’s [hyphenation pattern list](../../src/engine/blaze/data/hyphenation-patterns.txt), including Swedish, classical and liturgical Latin, and the Russian dictionaries with English patterns.
   - Books without a language declaration default to US English patterns. An unrecognized language tag also selects US English patterns. The hyphenation setting still decides whether text is hyphenated.
 

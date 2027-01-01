@@ -892,7 +892,7 @@ int main(int argc, char **argv)
                 "A cache that merged EPUB head stylesheets still matches");
         require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, 25),
                 "A cache that treated a whole Vellum chapter as a heading still matches");
-        for (int format : { 26, 27 })
+        for (int format : { 26, 27, 28 })
             require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, format),
                     "An EPUB cache with dropped attributes and incorrect Western text still matches");
         require(kobalt::documentCacheChecksum(policy, 1, 16)
@@ -916,7 +916,7 @@ int main(int argc, char **argv)
                     "A book without a cache directory used the cache");
         }
         // Old pages can be rebuilt in place only if the parsed book is still valid.
-        for (int format : { 26, 27, kobalt::epubCacheFormat }) {
+        for (int format : { 26, 27, 28, kobalt::epubCacheFormat }) {
             const bool compatible = format == kobalt::epubCacheFormat;
             QTemporaryDir directory;
             require(directory.isValid(), "Cannot create an upgrade cache directory");

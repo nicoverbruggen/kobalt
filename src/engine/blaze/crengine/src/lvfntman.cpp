@@ -5144,18 +5144,13 @@ public:
             // measureText() may have changed it since the last DrawTextString call —
             // but only when the vertical state actually differs (this is a hot path).
             bool is_vert_mark     = (flags & LFNT_HINT_VERTICAL_MARK) != 0;
-            // render+rotate mode: draw horizontally into temp buffer, then rotate 90° CW
+            // Blaze: reserve the visible part of the measured word. Grow it
+            // to fit overhangs while preserving overlapping glyphs' alpha.
             bool is_render_rotate = (flags & LFNT_HINT_RENDER_ROTATE_FOR_VERTICAL) != 0;
-            int rr_word_w = width;  // horizontal pixel width of the word (passed via width param)
-            int rr_font_h = _height;
-            // Blaze: an accent on its own has no width, and its ink can start left of x0.
-            const int rr_lead = is_render_rotate && width == 0 ? _size : 0;
-            if (rr_lead > 0)
-                rr_word_w = 2 * rr_lead;
-            lUInt8 * rr_buf = NULL;
-            if (is_render_rotate && rr_word_w > 0 && rr_font_h > 0) {
-                rr_buf = new lUInt8[(size_t)rr_word_w * rr_font_h]();
-            }
+            VerticalRotationBuffer rotation;
+            if (is_render_rotate)
+                rotation.include(std::max(x, clip.left), std::max(y, clip.top),
+                                 std::min(x + _height, clip.right), std::min(y + width, clip.bottom));
             if ( _hb_features_is_vertical != (is_vertical_draw ? 1 : 0) )
                 setupHBFeatures(is_vertical_draw);
 
@@ -5754,26 +5749,13 @@ public:
                                     }
                                 }
                                 if (!did_rotate) {
-                                    if (rr_buf) {
-                                        // render+rotate mode: composite glyph alpha into temp buffer
-                                        // x0=x (word start, const), y=y_param (top of em-box, const in horizontal mode)
-                                        int tx = gx - x0 + rr_lead;  // relative x in temp buffer
-                                        int ty = gy - y;   // relative y (0 = top of em-box)
-                                        int bw = item->bmp_width;
-                                        int bh = item->bmp_height;
-                                        int pitch = item->bmp_pitch > 0 ? item->bmp_pitch : bw;
-                                        ensureVerticalRotationBufferWidth(rr_buf, rr_word_w, rr_font_h, tx + bw);
-                                        for (int py = 0; py < bh; py++) {
-                                            int by = ty + py;
-                                            if (by < 0 || by >= rr_font_h) continue;
-                                            for (int px = 0; px < bw; px++) {
-                                                int bx = tx + px;
-                                                if (bx < 0 || bx >= rr_word_w) continue;
-                                                lUInt8 a = item->bmp[py * pitch + px];
-                                                lUInt8 & dst = rr_buf[by * rr_word_w + bx];
-                                                if (a > dst) dst = a;
-                                            }
-                                        }
+                                    if (is_render_rotate) {
+                                        // Blaze: rotate each bitmap around the same baseline,
+                                        // including descenders and negative side bearings.
+                                        const int bw = item->bmp_width, bh = item->bmp_height;
+                                        rotation.add(item->bmp, item->bmp_pitch > 0 ? item->bmp_pitch : bw,
+                                                     bw, bh, x0 + _height - (gy - y) - bh, y + gx - x0,
+                                                     clip.left, clip.top, clip.right, clip.bottom);
                                     } else {
                                         if (flags & LFNT_HINT_EXACT_HANGING_DIAG) {
                                             ltext_vert_exact_hanging_draw_count++;
@@ -5867,32 +5849,8 @@ public:
                 }
             }
 
-            // render+rotate: rotate the temp alpha buffer 90° CW and blit to main buf
-            if (rr_buf) {
-                int rot_w = rr_font_h;
-                // Use the actual horizontal extent drawn (x - x0) instead of rr_word_w
-                // (= word->width = TTB y_advance).  For fonts with vmtx (e.g. NotoSerifJP),
-                // y_advance = full em per glyph so rr_word_w > actual x_advance.  Drawing
-                // only fills the first (x - x0) columns; blitting the full rr_word_w
-                // would append a blank strip after the last glyph, making 'r' appear as a
-                // tiny stub at the edge of the block rather than as a full glyph within it.
-                int actual_w = x - x0;
-                if (actual_w <= 0) actual_w = rr_word_w;  // fallback (empty word, degenerate)
-                int rot_h = actual_w;
-                // Drawing can advance further than measurement, notably with
-                // synthetic bold. Preserve glyphs and zero-fill extra spacing.
-                ensureVerticalRotationBufferWidth(rr_buf, rr_word_w, rr_font_h, rot_h);
-                lUInt8 * rot_buf = new lUInt8[(size_t)rot_w * rot_h]();
-                for (int ny = 0; ny < rot_h; ny++) {
-                    for (int nx = 0; nx < rot_w; nx++) {
-                        rot_buf[ny * rot_w + nx] = rr_buf[(rr_font_h - 1 - nx) * rr_word_w + ny];
-                    }
-                }
-                buf->Draw(x0, y - rr_lead, rot_buf, rot_w, rot_h, palette);
-                delete[] rot_buf;
-                delete[] rr_buf;
-                rr_buf = NULL;
-            }
+            if (rotation.width > 0)
+                buf->Draw(rotation.left, rotation.top, rotation.data(), rotation.width, rotation.height, palette);
         } // _kerningMode == KERNING_MODE_HARFBUZZ
         else if (_kerningMode == KERNING_MODE_HARFBUZZ_LIGHT) {
             struct LVCharTriplet triplet;

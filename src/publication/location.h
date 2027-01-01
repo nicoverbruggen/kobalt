@@ -21,13 +21,15 @@ struct Location
     // Which side of a gap of uncounted characters: the start of the text that follows
     // (true) or the end of the text before (false).
     bool after = true;
+    // Zero-based occurrence of this path in the reading order.
+    int occurrence = 0;
 
-    bool valid() const { return version == currentVersion && !href.isEmpty(); }
+    bool valid() const { return version == currentVersion && !href.isEmpty() && occurrence >= 0; }
 
     bool operator==(const Location &other) const
     {
         return version == other.version && href == other.href && path == other.path
-                && offset == other.offset && after == other.after;
+                && offset == other.offset && after == other.after && occurrence == other.occurrence;
     }
 
     bool operator!=(const Location &other) const { return !(*this == other); }

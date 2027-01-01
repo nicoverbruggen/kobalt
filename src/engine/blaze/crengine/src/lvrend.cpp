@@ -3984,7 +3984,7 @@ bool renderAsListStylePositionInside( const css_style_ref_t style, bool is_rtl=f
 static inline bool shouldApplyVerticalRlDefaultInterline( ldomNode *enode,
                                                            css_style_ref_t style )
 {
-    return blaze::resolveEffectiveWritingMode(enode) == css_wm_vertical_rl
+    return css_wm_is_vertical(blaze::resolveEffectiveWritingMode(enode))
         && style->line_height.type == css_val_unspecified
         && style->line_height.value == css_generic_normal;
 }
@@ -4410,6 +4410,8 @@ void renderFinalBlock( ldomNode * enode, LFormattedText * txform, RenderRectAcce
         if ( style->text_orientation >= css_to_upright ) { // upright or sideways
             flags |= LTEXT_HAS_EXTRA;
         }
+        if (style->underline_position > css_style_rec_t::side_default)
+            flags |= LTEXT_HAS_EXTRA;
         if ( style->text_emphasis_style != css_tes_none
                 && style->text_emphasis_style != css_tes_inherit ) { // kenten/bouten
             // css_tes_inherit is the unresolved initial value (root has no parent
@@ -4589,7 +4591,12 @@ void renderFinalBlock( ldomNode * enode, LFormattedText * txform, RenderRectAcce
         if ( style->text_decoration & css_td_line_through ) {
             flags |= LTEXT_TD_LINE_THROUGH;
         }
+        // Blaze: an inner auto or none cancels an inherited manual restriction.
+        flags &= ~LTEXT_HYPHENATE_MANUAL;
         switch ( style->hyphenate ) {
+            case css_hyph_manual:
+                flags |= LTEXT_HYPHENATE | LTEXT_HYPHENATE_MANUAL;
+                break;
             case css_hyph_auto:
                 flags |= LTEXT_HYPHENATE;
                 break;
@@ -5068,7 +5075,7 @@ void renderFinalBlock( ldomNode * enode, LFormattedText * txform, RenderRectAcce
                             case css_tt_uppercase: content.uppercase(); break;
                             case css_tt_lowercase: content.lowercase(); break;
                             case css_tt_capitalize: content.capitalize(); break;
-                            case css_tt_full_width: break;
+                            case css_tt_full_width: content.fullWidthChars(); break;
                             case css_tt_none: break;
                             case css_tt_inherit: break;
                         }
@@ -5093,7 +5100,7 @@ void renderFinalBlock( ldomNode * enode, LFormattedText * txform, RenderRectAcce
                                     case css_tt_uppercase: firstLetterTxt.uppercase(); break;
                                     case css_tt_lowercase: firstLetterTxt.lowercase(); break;
                                     case css_tt_capitalize: firstLetterTxt.capitalize(); break;
-                                    case css_tt_full_width: break;
+                                    case css_tt_full_width: firstLetterTxt.fullWidthChars(); break;
                                     case css_tt_none: break;
                                     case css_tt_inherit: break;
                                 }
@@ -5357,7 +5364,7 @@ void renderFinalBlock( ldomNode * enode, LFormattedText * txform, RenderRectAcce
                 txt.capitalize();
                 break;
             case css_tt_full_width:
-                // txt.fullWidthChars(); // disabled for now (may change CJK rendering)
+                txt.fullWidthChars(); // Blaze: transform the layout copy only.
                 break;
             case css_tt_none:
             case css_tt_inherit:
@@ -5577,6 +5584,9 @@ void copystyle( css_style_ref_t source, css_style_ref_t dest )
     dest->text_orientation = source->text_orientation;
     dest->text_combine_upright = source->text_combine_upright;
     dest->text_emphasis_style = source->text_emphasis_style;
+    dest->emphasis_color = source->emphasis_color;
+    dest->emphasis_position = source->emphasis_position;
+    dest->underline_position = source->underline_position;
     dest->visibility = source->visibility;
     dest->line_break = source->line_break;
     dest->word_break = source->word_break;
@@ -9742,7 +9752,9 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
             ? enode->getDocument()->koblazeChapterWritingMode(enode) : style->writing_mode;
     if ( (m == erm_block || m == erm_final || m == erm_table)
             && block_writing_mode != css_wm_inherit
-            && css_wm_is_vertical(block_writing_mode) != flow->isVertical() ) {
+            // Blaze: vertical chapters can share an axis and advance in opposite directions.
+            && (css_wm_is_vertical(block_writing_mode) != flow->isVertical()
+                || (flow->isVertical() && block_writing_mode != flow->getWritingMode())) ) {
         flow->switchWritingMode( block_writing_mode );
         break_before = RN_SPLIT_ALWAYS;
         break_after = RN_SPLIT_ALWAYS;
@@ -12266,6 +12278,10 @@ static void setNodeStyleWithMode( ldomNode * enode, css_style_ref_t parent_style
     // text-emphasis-style inherits per CSS Text Decoration L3; without this a
     // <span> child of an emphasised <p> would lose its kenten/bouten marks.
     UPDATE_STYLE_FIELD( text_emphasis_style, css_tes_inherit );
+    UPDATE_STYLE_FIELD( emphasis_position, css_style_rec_t::side_inherit );
+    UPDATE_STYLE_FIELD( underline_position, css_style_rec_t::side_inherit );
+    if (pstyle->emphasis_color.type == css_val_inherited)
+        pstyle->emphasis_color = parent_style->emphasis_color;
 
     // Firefox and Webkit/Chromium reset text-align: to 'start' for table if it originates from
     // the HTML align= attribute (eg: <center><table>):
@@ -13828,7 +13844,7 @@ void getRenderedWidths(ldomNode * node, int &maxWidth, int &minWidth, int direct
                 text.capitalize();
                 break;
             case css_tt_full_width:
-                // text.fullWidthChars(); // disabled for now (may change CJK rendering)
+                text.fullWidthChars(); // Blaze: measure the same text we paint.
                 break;
             case css_tt_none:
             case css_tt_inherit:

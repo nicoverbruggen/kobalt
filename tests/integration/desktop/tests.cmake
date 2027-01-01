@@ -189,7 +189,7 @@ register_desktop_tests(fast
     annotationTwoFingerTapConsumesWholeSequence annotationRightClickRejectsChords)
 register_desktop_tests(integration
     library libraryTextInheritance libraryGridRows libraryHold libraryScanningCaption
-    librarySearch libraryBookStatus libraryRemoveBook libraryMissingBook libraryFolderRescan
+    librarySearch libraryBookStatus libraryMetadataDirection libraryRemoveBook libraryMissingBook libraryFolderRescan
     libraryDrop libraryWordPassage
     libraryAtStart libraryScanWork)
 

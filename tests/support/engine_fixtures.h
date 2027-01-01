@@ -208,12 +208,16 @@ inline QMap<QString, BookFiles> publisherBooks(const QByteArray &font)
     for (auto it = hyphenation.cbegin(); it != hyphenation.cend(); ++it)
         oneChapter("hyphenation-" + it.key() + ".epub", it.key().toUtf8(), "Hyphenation",
                    "<p>" + (it.value() + ' ').repeated(80) + "</p>");
-    for (const QByteArray language : { "ja", "ko", "zh-Hans", "zh-Hant", "zh-HK", "inline" }) {
-        const bool inlined = language == "inline";
-        oneChapter("cjk-" + QString::fromUtf8(language) + ".epub",
-                   inlined ? QByteArray("ja") : language, "CJK fallback",
-                   inlined ? "<p style=\"text-indent:0\" lang=\"zh-Hans\">骨直令曜</p>"
-                           : "<p style=\"text-indent:0\">骨直令曜</p>");
+    for (const QByteArray language :
+         { "ja", "ko", "zh-Hans", "zh-Hant", "zh-HK", "inline", "untagged" }) {
+        const auto package = language == "inline" ? QByteArray("ja")
+                : language == "untagged"          ? QByteArray("zh-Hans")
+                                                  : language;
+        const auto tag = language == "untagged" ? QByteArray()
+                : language == "inline"          ? QByteArray(" lang='zh-Hans'")
+                                                : " xml:lang='" + language + "'";
+        oneChapter("cjk-" + QString::fromUtf8(language) + ".epub", package, "CJK fallback",
+                   "<p style='text-indent:0'" + tag + ">骨直令曜</p>");
     }
     books["equations.epub"] = publisherPackage(
             "en", "Equation rendering",

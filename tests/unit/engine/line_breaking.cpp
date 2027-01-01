@@ -493,6 +493,19 @@ static void checkJustificationSwitch()
     require(model.setHyphenation("on") && windowLines() == 2,
             "Forced hyphenation did not override the inline style");
     require(model.setHyphenation("off"), "Could not disable automatic hyphenation");
+    // At this width "window" straddles the break. Only a supplied soft
+    // hyphen allows the publisher's manual mode to split it.
+    auto manual = book;
+    manual.replace("hyphens:none", "-epub-hyphens:manual");
+    open(model, manual, size);
+    require(model.setHyphenation("auto") && !apply(true).isNull() && windowLines() == 1,
+            "Manual hyphenation used a dictionary break");
+    manual.replace("window", "win&#173;dow");
+    open(model, manual, size);
+    require(model.setHyphenation("auto") && !apply(true).isNull() && windowLines() == 2,
+            "Manual hyphenation ignored the soft hyphen");
+    require(model.setHyphenation("off") && windowLines() == 1,
+            "A manual break defeated the reader's override");
     // On left-aligned text, even a stylesheet conditional on the engine's
     // capabilities should see the same renderer in both modes.
     require(model.applyAppearance(kobalt::appearance::Patch({ { "text_alignment", "left" } })),

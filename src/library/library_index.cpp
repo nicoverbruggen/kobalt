@@ -1,4 +1,5 @@
 #include "library_index.h"
+#include "publication/metadata_direction.h"
 #include "support/qt_compat.h"
 #include "book_metadata.h"
 #include <QJsonArray>
@@ -32,6 +33,16 @@ QString Book::displayTitle() const
         if (base.endsWith(QLatin1String(suffix), Qt::CaseInsensitive))
             return base.left(base.size() - int(qstrlen(suffix)));
     return base;
+}
+
+QString Book::titleText() const
+{
+    return directedMetadata(displayTitle(), information.value("titleDirection").toString());
+}
+
+QString Book::authorText() const
+{
+    return information.value("authorText").toString(author);
 }
 
 Status Book::status() const

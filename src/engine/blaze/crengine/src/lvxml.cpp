@@ -3140,12 +3140,15 @@ bool LVXMLParser::Parse()
                 // Only HTML/XHTML and SVG use <style> for raw CSS. DOCX/ODT
                 // <*:style> elements have structured XML children; SVG names
                 // are case-sensitive, while HTML names are not.
-                else if ( (m_citags || m_svgOnly) && tagname.length() == 5 && ( (m_callback->getFlags() & TXTFLG_CASE_SENSITIVE_TAGS_ATTRS) ?
-                                tagname == U"style" : ( tagname[0] == U'S' || tagname[0] == U's') &&
+                // Blaze: in SVG let the XML parser consume CDATA delimiters.
+                // Treating them as CSS text breaks the first selector on serialization.
+                else if ( m_citags && !m_svgOnly && tagname.length() == 5
+                          && !(m_callback->getFlags() & TXTFLG_CASE_SENSITIVE_TAGS_ATTRS)
+                          && ( tagname[0] == U'S' || tagname[0] == U's') &&
                                                       ( tagname[1] == U'T' || tagname[1] == U't') &&
                                                       ( tagname[2] == U'Y' || tagname[2] == U'y') &&
                                                       ( tagname[3] == U'L' || tagname[3] == U'l') &&
-                                                      ( tagname[4] == U'E' || tagname[4] == U'e') ) ) {
+                                                      ( tagname[4] == U'E' || tagname[4] == U'e') ) {
                     // Handle content as text, but don't stop just at any '<',
                     // only at its matching closing tag, as <style> may contain comments
                     // (which can contain anything, so tags) and even tags

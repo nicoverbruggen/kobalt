@@ -23,6 +23,7 @@
 | `imports(source, digest, record)` | Completed JSON imports. |
 
 - On Kobo, Kobalt Library stores local entries in the Library tables. It adds shared books from Nickel to the visible shelf at scan time. Nickel keeps its own catalogue.
+- The Library keeps optional EPUB title direction and author display text in a `library-info:<source key>` record in `profile_state`. The record is absent by default. The Library limits the author display text to 1,024 UTF-16 code units. Metadata version 2 refreshes these fields on the next scan. Removing the book removes this record in the same transaction.
 - `book_state` and `profile_state` payloads are compact UTF-8 JSON, checked by the app without SQLite JSON extensions. Their record format is 1, apart from the schema version.
 - An unsupported record format, or a malformed or oversized payload, blocks updates.
 - Optional fields, nested values, Unicode and embedded NUL characters survive import and edits.

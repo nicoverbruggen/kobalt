@@ -479,7 +479,8 @@ struct OrthogonalDrawing
         const int width = fmt.getWidth();
         const int height = fmt.getHeight();
         if ( css_wm_is_vertical(blaze::resolveEffectiveWritingMode(node)) ) {
-            info.writing_mode = css_wm_vertical_rl;
+            info.writing_mode = blaze::resolveEffectiveWritingMode(node);
+            info.vert_column_clip_left = x0 + doc_x;
             info.vert_column_clip_right = x0 + doc_x + height;
             info.box_inline_size = width;
             x0 = y0 + doc_y;
@@ -490,7 +491,8 @@ struct OrthogonalDrawing
             buf.GetClipRect( &clip );
             const int right = info.vert_column_clip_right ? info.vert_column_clip_right : clip.right;
             const int top = x0 + doc_x;
-            x0 = right - (y0 + doc_y) - width;
+            x0 = info.writing_mode == css_wm_vertical_lr
+                    ? info.vert_column_clip_left + y0 + doc_y : right - (y0 + doc_y) - width;
             y0 = top;
             info.writing_mode = css_wm_horizontal_tb;
             info.vert_column_clip_right = 0;

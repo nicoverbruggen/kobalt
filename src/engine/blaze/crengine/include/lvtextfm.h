@@ -73,7 +73,7 @@ extern "C" {
 #define LTEXT_SRC_IS_OBJECT          0x00100000  // Source is not a text node
 #define LTEXT_HAS_TOP_BOTTOM_BORDER  0x00200000  // text should have top or bottom border (possibly from upper inline container nodes)
 #define LTEXT_IS_TCY                 0x00400000  // text-combine-upright: tate-chu-yoko
-#define LTEXT__AVAILABLE_BIT_24__    0x00800000
+#define LTEXT_HYPHENATE_MANUAL       0x00800000  // Blaze: soft hyphens only
 // "clear" handling
 #define LTEXT_SRC_IS_CLEAR_RIGHT     0x01000000  // text follows <BR style="clear: right">
 #define LTEXT_SRC_IS_CLEAR_LEFT      0x02000000  // text follows <BR style="clear: left">
@@ -108,6 +108,7 @@ enum ltext_extra_t {
     LTEXT_EXTRA_CSS_LINE_BREAK,         // line-break: anywhere, or loose/normal/strict (for lang=ja/zh)
     LTEXT_EXTRA_CSS_WORD_BREAK,         // word-break: break-all or keep-all
     LTEXT_EXTRA_CSS_TEXT_EMPHASIS,      // text-emphasis-style: kenten/bouten emphasis marks (value = css_text_emphasis_style_t)
+    LTEXT_EXTRA_CSS_UNDERLINE_POSITION, // Blaze: resolved decoration side
     LTEXT_EXTRA_CSS_TEXT_COMBINE_UPRIGHT, // text-combine-upright (value = css_text_combine_upright_t)
     LTEXT_EXTRA_CSS_TEXT_ORIENTATION,   // text-orientation: upright, sideways (value = css_text_orientation_t)
 };

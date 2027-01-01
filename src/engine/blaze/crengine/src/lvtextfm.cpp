@@ -565,6 +565,8 @@ int getLTextExtraProperty( src_text_fragment_t * srcline, ltext_extra_t extra_pr
     if ( extra_property == LTEXT_EXTRA_CSS_TEXT_EMPHASIS ) {
         return (int)style->text_emphasis_style; // css_text_emphasis_style_t value
     }
+    if (extra_property == LTEXT_EXTRA_CSS_UNDERLINE_POSITION)
+        return style->underline_position;
     if ( extra_property == LTEXT_EXTRA_CSS_TEXT_COMBINE_UPRIGHT ) {
         return (int)style->text_combine_upright; // css_text_combine_upright_t value
     }
@@ -5815,7 +5817,9 @@ static void tryHyphenBreak(
             }
         }
         // Use the hyph method of the source node that contains wordpos
-        if ( fmt->m_srcs[wordpos]->lang_cfg->getHyphMethod()->hyphenate(
+        // Blaze: Smart and ordinary wrapping share the same manual break rules.
+        const bool manual = (fmt->m_srcs[wordpos]->flags & LTEXT_HYPHENATE_MANUAL) != 0;
+        if ( fmt->m_srcs[wordpos]->lang_cfg->getHyphMethod(manual)->hyphenate(
                 fmt->m_text+wstart, len, widths, flags, _hyphen_width, max_extent, 2) ) {
             // We need to reset the flag for the multiple hyphenation
             // opportunities we will not be using (or they could cause
@@ -7233,11 +7237,17 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
     // pass it by reference to applyVerticalWordDraw() / inline-box draw.
     VerticalDrawState vstate;
 
+    // Blaze: word painters expect the right edge of their column.
+    // In vertical-lr advance to that edge before painting.
+    const bool left_to_right = is_vertical && draw_extra_info
+            && draw_extra_info->writing_mode == css_wm_vertical_lr;
     for (i=0; i<m_pbuffer->frmlinecount; i++)
     {
         if (is_vertical) {
-            if (line_x < clip.left && !ignore_clip)
+            if ((left_to_right ? line_x >= clip.right : line_x < clip.left) && !ignore_clip)
                 break;
+            if (left_to_right)
+                line_x += m_pbuffer->frmlines[i]->height;
         } else {
             if (line_y >= clip.bottom && !ignore_clip)
                 break;
@@ -8126,6 +8136,16 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                             */
                         }
                     }
+                    // Blaze: under clears descenders in horizontal text.
+                    const int underline = (drawFlags & LTEXT_TD_UNDERLINE)
+                            ? getLTextExtraProperty(srcline, LTEXT_EXTRA_CSS_UNDERLINE_POSITION) : 0;
+                    if (!is_vertical && (underline & css_style_rec_t::side_under)
+                            && !(drawFlags & LFNT_HINT_TRANSFORM_STRETCH)) {
+                        drawFlags &= ~LTEXT_TD_UNDERLINE;
+                        const int edge = y0 + font->getHeight();
+                        buf->FillRect(x0 - text_decoration_back_gap, edge, x0 + word->width,
+                                      edge + std::max(1, font->getUnderlineThickness()), buf->GetTextColor());
+                    }
                     // Resolve vertical text-decoration from the column edges,
                     // independent of a descendant's font size or glyph box.
                     if ( is_vertical && !(drawFlags & LFNT_HINT_TRANSFORM_STRETCH) ) {
@@ -8179,6 +8199,8 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                                     - metrics.inline_end_border_width
                                     + (script_shift > 0 ? script_shift : 0);
                         }
+                        if (underline & css_style_rec_t::side_left)
+                            h = metrics.inline_start + std::min(script_shift, 0);
                         if ( metrics.thickness > 0 ) {
                             if ( metrics.thickness > 0xFF )
                                 metrics.thickness = 0xFF;
@@ -8270,11 +8292,10 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
                             applyVerticalLatinPostDraw(_adv, (int)word->width, vstate, clip, y);
                         }
                     }
-                    // Blaze: extracted vertical-mode emphasis marks (kenten/bouten).
-                    if ( is_vertical && !vert_skip_draw ) {
-                        drawVerticalEmphasisMarks(buf, frmline, srcline, word, font,
-                            m_pbuffer->strut_height, y, line_x, clip);
-                    }
+                    // Blaze: paint marks after the text without changing its advance.
+                    if (!vert_skip_draw && (srcline->flags & LTEXT_HAS_EXTRA))
+                        drawEmphasisMarks(buf, frmline, srcline, word, font, m_pbuffer->strut_height,
+                                          is_vertical, is_vertical ? line_x : x0, is_vertical ? y : y0, clip);
                     /* To display the added letter spacing % at end of line
                     if (j == frmline->word_count-1 && word->added_letter_spacing ) {
                         // lString32 val = lString32::itoa(word->added_letter_spacing);
@@ -8343,7 +8364,8 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
         }
         if (is_vertical) {
             if (frmline->height == 0) break; // safety: prevent infinite loop
-            line_x -= frmline->height; // columns progress right-to-left
+            if (!left_to_right)
+                line_x -= frmline->height;
         } else {
             line_y += frmline->height;
         }
@@ -8416,8 +8438,10 @@ void LFormattedText::Draw( LVDrawBuf * buf, int x, int y, ldomMarkedRangeList * 
         const int block_pos = is_vertical ? x : y;
         const int anchor = draw_extra_info && draw_extra_info->vert_column_clip_right
                 ? draw_extra_info->vert_column_clip_right : clip.right;
-        const int block_start = is_vertical ? anchor - clip.right : clip.top;
-        const int block_end = is_vertical ? anchor - clip.left : clip.bottom;
+        const int block_start = left_to_right ? clip.left - draw_extra_info->vert_column_clip_left
+                : is_vertical ? anchor - clip.right : clip.top;
+        const int block_end = left_to_right ? clip.right - draw_extra_info->vert_column_clip_left
+                : is_vertical ? anchor - clip.left : clip.bottom;
         if (block_pos + flt->y - top_overflow < block_end && block_pos + flt->y + (int)flt->height + bottom_overflow > block_start) {
             // DrawDocument() parameters (y0 + doc_y must be equal to our y,
             // doc_y just shift the viewport, so anything outside is not drawn).

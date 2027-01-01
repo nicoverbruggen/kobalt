@@ -76,7 +76,7 @@ bool createBook(const QString &directory, const QString &filename)
             body = "<p>First supported page.</p>"
                    "<p style='page-break-before:always;writing-mode:sideways-rl;padding-top:25%'>This visible paragraph uses an unsupported writing mode. The warning applies to this page.</p>"
                    "<p style='page-break-before:always'>Last supported page.</p>";
-        const QString style = vertical ? " style=\"writing-mode:vertical-lr\"" : "";
+        const QString style = vertical ? " style=\"writing-mode:sideways-lr\"" : "";
         files[name] =
                 ("<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>Chapter</title></head><body"
                  + style + ">" + body + "</body></html>")

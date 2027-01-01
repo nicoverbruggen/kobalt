@@ -1390,22 +1390,19 @@ int main(int argc, char **argv)
     checkPageBalance();
     checkMixedBoxes();
     checkChapterDirections();
-    // A rotated run may draw wider than it measured. Growth must preserve
-    // every row and leave overflow spacing empty, including repeated growth.
-    int width = 57;
-    constexpr int height = 46;
-    auto *buffer = new unsigned char[width * height]();
-    buffer[(height - 1) * width + width - 1] = 127;
-    ensureVerticalRotationBufferWidth(buffer, width, height, 58);
-    require(width >= 58 && buffer[(height - 1) * width + 56] == 127
-                    && buffer[(height - 1) * width + 57] == 0,
-            "Rotated text growth lost a row or retained unrelated glyph pixels");
-    const int previousWidth = width;
-    buffer[width - 1] = 91;
-    ensureVerticalRotationBufferWidth(buffer, width, height, previousWidth + 1);
-    require(width > previousWidth && buffer[previousWidth - 1] == 91 && buffer[previousWidth] == 0,
-            "Repeated rotated text growth lost pixels or left spacing uninitialized");
-    delete[] buffer;
+    // A word with ink on every side of its advance. The last row and the
+    // negative bearing must survive repeated growth and clockwise rotation.
+    VerticalRotationBuffer buffer;
+    buffer.include(10, 10, 56, 67);
+    const unsigned char glyph[] = { 1, 2, 0, 3, 4, 0, 5, 6, 0 };
+    buffer.add(glyph, 3, 2, 3, 8, 66, 0, 0, 100, 100);
+    buffer.add(glyph, 3, 2, 3, 55, 9, 0, 0, 100, 100);
+    require(buffer.left == 8 && buffer.top == 9 && buffer.width == 50 && buffer.height == 59,
+            "Rotated glyph overhang was clipped");
+    const auto *pixels = buffer.data();
+    require(pixels[57 * 50] == 5 && pixels[58 * 50 + 2] == 2 && pixels[49] == 1
+                    && pixels[50 + 47] == 6 && pixels[51] == 0,
+            "Rotated glyph growth changed the bitmap or background");
 
     const auto chapter = [](const QByteArray &mode) {
         return QByteArray(
@@ -1475,6 +1472,18 @@ int main(int argc, char **argv)
             require(found, "Missing vertical note backlink");
         }
     }
+    {
+        // The W3C writing-mode book switches column direction in consecutive chapters.
+        QString error;
+        const auto horizontal = data["h.xhtml"];
+        data["h.xhtml"] = chapter("vertical-lr").replace("writing-mode:", "-epub-writing-mode:");
+        EngineDocument reader(test::readerFonts());
+        require(open(reader, &error), qPrintable(error));
+        require(reader.pages() == 2 && ink(reader.image(0)).left() > 300
+                        && ink(reader.image(1)).right() < 300,
+                "The next chapter kept the previous vertical column direction");
+        data["h.xhtml"] = horizontal;
+    }
     const auto checkLookup = [](EngineDocument &reader, const char *glyph) {
         const auto text = QString::fromUtf8(glyph);
         const auto hits = reader.searchPage(text, 0).hits;
@@ -1490,6 +1499,25 @@ int main(int argc, char **argv)
                 qPrintable("Cannot extract lookup query for vertical " + text));
     };
     QString error;
+    {
+        const auto originalChapter = data["v.xhtml"];
+        data["v.xhtml"] = chapter("vertical-lr");
+        data["v.xhtml"].replace("日本語縦書文章", "日</p><p>月");
+        EngineDocument reader(test::readerFonts());
+        require(open(reader, &error), qPrintable(error));
+        const auto page = reader.image(0);
+        const auto glyph = [&](const char *text) {
+            checkLookup(reader, text);
+            const auto hit = reader.searchPage(QString::fromUtf8(text), 0).hits.first();
+            const auto box = reader.rangeRects(hit.start, hit.end).first();
+            require(!ink(page.copy(box)).isEmpty(), "Vertical selection missed the painted glyph");
+            return box.center().x();
+        };
+        const int first = glyph("日");
+        require(first < page.width() / 2 && glyph("月") > first,
+                "Vertical-lr columns must start on the left and advance right");
+        data["v.xhtml"] = originalChapter;
+    }
     {
         const auto originalChapter = data["v.xhtml"];
         data["v.xhtml"].replace("Noto Serif CJK JP", "Instrument Serif");

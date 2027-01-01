@@ -183,7 +183,41 @@ bool sameBook(const Book &a, const Book &b)
             && a.seriesIndex == b.seriesIndex && a.size == b.size && a.modified == b.modified
             && a.added == b.added && a.opened == b.opened && a.metadata == b.metadata
             && a.percent == b.percent && a.finished == b.finished && a.mark == b.mark
-            && a.hidden == b.hidden;
+            && a.hidden == b.hidden && a.information == b.information;
+}
+
+void checkMetadataDirection()
+{
+    const auto package = [](QByteArray root, QByteArray field, QByteArray creator) {
+        const auto opf = "<package xmlns='http://www.idpf.org/2007/opf' version='3.0' " + root
+                + "><metadata xmlns:dc='http://purl.org/dc/elements/1.1/'><dc:title " + field
+                + ">CSS: הרפתקה חדשה!</dc:title><dc:creator " + creator
+                + ">Dave Cramer</dc:creator></metadata><manifest>"
+                  "<item id='t' href='text.xhtml' media-type='application/xhtml+xml'/>"
+                  "</manifest><spine><itemref idref='t'/></spine></package>";
+        const auto data = metadataOf(zip({ { "mimetype", "application/epub+zip" },
+                                           { "META-INF/container.xml", container },
+                                           { "OEBPS/content.opf", opf },
+                                           { "OEBPS/text.xhtml", "<html/>" } }));
+        require(data.title == QString::fromUtf8("CSS: הרפתקה חדשה!")
+                        && data.author == "Dave Cramer",
+                "Package direction changed searchable text");
+        auto entry = book("direction", data.title, data.author, 0);
+        entry.information = data.information;
+        return entry;
+    };
+    for (const auto &entry : { package("dir='ltr'", "dir='rtl'", {}), package({}, "dir='rtl'", {}),
+                               package("dir='rtl'", {}, {}) })
+        require(entry.titleText().isRightToLeft(), "The Library put the Latin prefix on the left");
+    for (const auto &entry : { package("dir='rtl'", "dir='auto'", {}),
+                               package({}, "dir='auto'", {}), package({}, {}, {}) })
+        require(entry.titleText() == entry.title, "The Library forced an automatic direction");
+    const auto creator = package({}, {}, "dir='rtl'");
+    require(creator.authorText().isRightToLeft() && creator.titleText() == creator.title,
+            "The Library lost a creator override or applied it to the title");
+    const auto automatic = package("dir='rtl'", "dir='ltr'", "dir='auto'");
+    require(automatic.authorText() == automatic.author && !automatic.titleText().isRightToLeft(),
+            "Field overrides did not cancel the package direction");
 }
 
 void checkFixedLibrary(const QTemporaryDir &root)
@@ -194,7 +228,8 @@ void checkFixedLibrary(const QTemporaryDir &root)
     const auto outside = device + "/Shelf/one.epub";
     const auto nested = preferred + "/Series/Vol 1/two.EPUB3";
     const auto direct = preferred + "/three.epub";
-    const auto sample = epub("One", "", true, { 40, 60 });
+    const auto sample =
+            epub("One", "", true, { 40, 60 }, {}, "<dc:creator dir='rtl'>Dave Cramer</dc:creator>");
     write(outside, sample);
     write(device + "/protected.epub", sample);
     write(device + "/.adds/other/four.epub", sample);
@@ -248,6 +283,9 @@ void checkFixedLibrary(const QTemporaryDir &root)
             return QVector<Scanner::HostBook>{ shared };
         });
         scan(store);
+        const auto first = store.index().books.value(outside);
+        require(first.title == "One" && first.authorText().isRightToLeft(),
+                "The host entry missed metadata from the first local scan");
         store.removeFromRecent(outside);
         excludeOutside = true;
         scan(store);
@@ -298,8 +336,8 @@ void checkFixedLibrary(const QTemporaryDir &root)
         scan(store);
         const auto shared = store.index().books.value(outside);
         require(store.index().visibleCount() == 2 && shared.nativeId == "shared-id"
-                        && shared.status() == Status::Reading && shared.percent == 62
-                        && store.coverPath(shared.cover) == cover
+                        && shared.authorText().isRightToLeft() && shared.status() == Status::Reading
+                        && shared.percent == 62 && store.coverPath(shared.cover) == cover
                         && store.index().books.value(providerKey).nativeId == "provider-id",
                 "The host owns the shared tile's progress, cover and opening");
         const auto revision = store.indexRevision();
@@ -605,6 +643,7 @@ int main(int argc, char **argv)
                 "A failed provider copy left a pending passage");
     }
 
+    checkMetadataDirection();
     // Metadata from EPUB 3 and EPUB 2 packages, with a percent-encoded cover path.
     {
         const auto three = metadataOf(epub("Persuasion", "Jane Austen", true));
@@ -1278,6 +1317,8 @@ int main(int argc, char **argv)
         entry.size = 4500000000LL;
         entry.modified = 987;
         entry.metadata = 4;
+        entry.information.insert("titleDirection", "r");
+        entry.information.insert("futureField", 7);
         entry.percent = 59;
         entry.mark = Book::Mark::Finished;
         entry.hidden = true;
@@ -1313,6 +1354,33 @@ int main(int argc, char **argv)
                         })
                         && saved.saveDatabase(directory),
                 "The second set of bindings did not match the stored row");
+        CatalogueChanges changes;
+        entry.information = {};
+        changes.books.insert(entry.key, entry);
+        require(changes.saveDatabase(directory) && saved.loadDatabase(directory),
+                "Could not reload a book after a scan");
+        const auto info = saved.books.value(entry.key).information;
+        require(info.size() == 1 && info.value("futureField").toInt() == 7,
+                "A rescan retained stale publisher information or lost an unknown field");
+        changes.books.clear();
+        changes.removedBooks.append(entry.key);
+        require(changes.saveDatabase(directory)
+                        && kobalt::storage::profileTransaction(
+                                directory,
+                                [](QSqlDatabase &db) {
+                                    QSqlQuery query(db);
+                                    return query.exec(
+                                                   "SELECT 1 FROM profile_state WHERE name>='library-info:' "
+                                                   "AND name<'library-info;'")
+                                            && !query.next()
+                                            && query.exec(
+                                                    "INSERT INTO profile_state(name,format,payload) "
+                                                    "VALUES('library-info:empty',2,'{}')");
+                                }),
+                "Removing a book left a stale information record");
+        changes.removedBooks = QStringList{ empty.key };
+        require(!changes.saveDatabase(directory),
+                "A book removal discarded an unsupported information record");
     }
     {
         const auto folder = root.filePath("folder-writes");

@@ -80,6 +80,8 @@ private slots:
     void libraryHold();
     void librarySearch();
     void libraryBookStatus();
+    void libraryMetadataDirection_data();
+    void libraryMetadataDirection();
     void libraryRemoveBook();
     void libraryMissingBook();
     void libraryFolderRescan();

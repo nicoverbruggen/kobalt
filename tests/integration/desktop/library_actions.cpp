@@ -262,6 +262,106 @@ void DesktopTests::librarySearch()
     }
 }
 
+void DesktopTests::libraryMetadataDirection_data()
+{
+    QTest::addColumn<QString>("input");
+    QTest::addColumn<bool>("titleRtl");
+    QTest::addColumn<bool>("authorRtl");
+    QTest::newRow("publisher") << QString() << true << false;
+    const auto directory = qEnvironmentVariable("KOBALT_W3C_PACKAGE_DIR");
+    if (directory.isEmpty())
+        return;
+    const auto add = [&](const char *name, bool title, bool author) {
+        QTest::newRow(name) << QDir(directory).filePath(QString::fromLatin1(name) + ".epub")
+                            << title << author;
+    };
+    add("pkg-dir_rtl-root-ltr", true, false);
+    add("pkg-dir_rtl-root-unset", true, false);
+    add("pkg-dir_unset-root-rtl", true, true);
+    add("pkg-dir-auto_root-rtl", false, true);
+    add("pkg-dir-auto_root-unset", false, false);
+    add("pkg-dir_unset-root-unset", false, false);
+    add("pkg-dir_creator-rtl", false, true);
+    add("pkg-dir_but_not_content", true, true);
+    add("pkg-title-order", false, false);
+}
+
+void DesktopTests::libraryMetadataDirection()
+{
+    using namespace headerfooter;
+    QFETCH(QString, input);
+    QFETCH(bool, titleRtl);
+    QFETCH(bool, authorRtl);
+    Fixture fixture;
+    QVERIFY(fixture.prepared);
+    auto layout = presetLayout(Preset::Default);
+    layout.slotFields = { Field::BookTitle, Field::Nothing, Field::Author,
+                          Field::Chapter,   Field::Nothing, Field::BookPage };
+    auto preferences = storage::readJson(fixture.paths.preferences());
+    preferences[presetKey] = presetValue(Preset::Custom);
+    preferences[customKey] = toJson(layout);
+    QVERIFY(storage::writeJson(fixture.paths.preferences(), preferences));
+    auto files = test::publisherPackage("en", "CSS: مغامرة جديدة!",
+                                        { { "text.xhtml", test::publisherHtml("<p>Text.</p>") } },
+                                        "<itemref idref='text.xhtml'/>");
+    auto &opf = files["book.opf"];
+    opf.replace("<package ", "<package dir='rtl' ");
+    opf.replace("</metadata>", "<dc:creator dir='auto'>Dave Cramer</dc:creator></metadata>");
+    const auto path = fixture.directory.filePath("metadata.epub");
+    if (input.isEmpty())
+        QVERIFY(writeBook(fixture.directory.path(), "metadata.epub", files));
+    else
+        QVERIFY2(QFile::copy(input, path), qPrintable(input));
+    QSignalSpy opened(&fixture.window, &desktop::Window::bookOpened);
+    fixture.window.openBook(path);
+    QTRY_COMPARE(opened.count(), 1);
+    QTRY_VERIFY(fixture.readingReady());
+    auto *page = static_cast<ReadingPage *>(fixture.widget("readingPage"));
+    QVERIFY(page);
+    QTRY_VERIFY(!page->slotContents[0].text.isEmpty() && !page->slotContents[2].text.isEmpty());
+    const auto checkTitle = [&](const QString &title) {
+        QCOMPARE(title.isRightToLeft(), titleRtl);
+        const int start = title.indexOf("CSS: ");
+        if (start < 0)
+            return;
+        // Check the glyph positions in the interface font. A Latin prefix
+        // still reads left to right on the right of a right-to-left title.
+        const auto font = ui::interfaceFont(ui::metrics::chrome::labelText);
+        const auto prefix = ui::privateTextRangeBounds(title, font, start, start + 3,
+                                                       Qt::LayoutDirectionAuto, {});
+        const auto name = ui::privateTextRangeBounds(title, font, start + 5, title.size() - 1,
+                                                     Qt::LayoutDirectionAuto, {});
+        QVERIFY(!prefix.isEmpty() && !name.isEmpty());
+        QCOMPARE(prefix.center().x() > name.center().x(), titleRtl);
+    };
+    checkTitle(page->slotContents[0].text);
+    QCOMPARE(page->slotContents[2].text.isRightToLeft(), authorRtl);
+    if (input.endsWith("pkg-title-order.epub"))
+        QCOMPARE(page->slotContents[0].text.toLower(), "pkg-title-order");
+    // On a single-page book the first screen is also the last. Closing it
+    // can ask whether to mark it finished before returning to the Library.
+    QVERIFY(fixture.press("readingPage"));
+    QTRY_VERIFY(fixture.visible("readingMenuReturn"));
+    QVERIFY(fixture.press("readingMenuReturn"));
+    QTRY_VERIFY(fixture.window.idle() || fixture.visible("stillReading"));
+    if (!fixture.window.idle())
+        QVERIFY(fixture.press("stillReading"));
+    QTRY_VERIFY(fixture.window.idle());
+    auto *start = fixture.window.findChild<shell::StartScreen *>();
+    QVERIFY(start);
+    LibraryCanvas library(start);
+    QTRY_VERIFY(library.visible("libraryPages"));
+    QVERIFY(library.firstBook(true));
+    auto *header = library.visible("actionMenuHeader");
+    QVERIFY(header);
+    QCOMPARE(header->accessibleName().isRightToLeft(), titleRtl);
+    if (input.isEmpty()) {
+        const auto text = header->accessibleName();
+        QVERIFY(text.contains("Dave Cramer"));
+        checkTitle(text.left(text.indexOf("Dave Cramer")).trimmed());
+    }
+}
+
 // The finished filter hides only finished books. Marking unread resets progress but keeps bookmarks.
 void DesktopTests::libraryBookStatus()
 {

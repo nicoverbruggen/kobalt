@@ -2,6 +2,7 @@
 #include "publication_endpoint.h"
 #include <QImage>
 #include <QIODevice>
+#include <QJsonObject>
 #include <deque>
 #include <functional>
 
@@ -31,6 +32,7 @@ struct BookPreview
     double seriesIndex = 0;
     QImage cover;
     QByteArray fingerprint;
+    QJsonObject information{};
 };
 
 struct BookProvider

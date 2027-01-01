@@ -63,15 +63,17 @@ ldomNode *fragmentOf(ldomNode *node)
     return node;
 }
 
-ldomNode *fragmentFor(ldomDocument *doc, const QString &href)
+ldomNode *fragmentFor(ldomDocument *doc, const Location &location)
 {
     auto *root = doc->nodeFromXPath(U"/body");
     if (!root)
         return nullptr;
+    int occurrence = 0;
     for (int i = 0; i < root->getChildCount(); ++i) {
         auto *node = root->getChildNode(i);
         if (node->isElement() && node->isNodeName("DocFragment")
-            && enginelocation::spineHref(node) == href)
+            && enginelocation::spineHref(node) == location.href
+            && occurrence++ == location.occurrence)
             return node;
     }
     return nullptr;
@@ -190,6 +192,12 @@ QStringList EngineDocument::spineItems() const
                 spineLocations_.append(original.empty() ? items.last() : qstring(original));
         }
     }
+    // Count copies once when building the spine, outside the page-turn path.
+    QHash<QString, int> counts;
+    const auto &locations = spineLocations_.isEmpty() ? items : spineLocations_;
+    spineOccurrences_.resize(locations.size());
+    for (int i = 0; i < locations.size(); ++i)
+        spineOccurrences_[i] = counts[locations.at(i)]++;
     spineNames_ = items;
     return items;
 }
@@ -295,7 +303,16 @@ bool EngineDocument::validMainTextRange(const QString &first, const QString &aft
 int EngineDocument::spineItemOf(const QString &position) const
 {
     Location location;
-    return locationOf(position, &location) ? int(spineLocationNames().indexOf(location.href)) : -1;
+    return locationOf(position, &location) ? spineItemIndex(position) : -1;
+}
+
+Location EngineDocument::spineStart(int item) const
+{
+    const auto names = spineLocationNames();
+    Location start;
+    start.href = names.value(item);
+    start.occurrence = spineOccurrences_.value(item);
+    return start;
 }
 
 bool EngineDocument::locationOf(const QString &position, Location *location, bool *exact) const
@@ -310,8 +327,7 @@ bool EngineDocument::locationOf(const QString &position, Location *location, boo
     auto *fragment = fragmentOf(node);
     if (!fragment)
         return false;
-    Location result;
-    result.href = spineHref(fragment);
+    Location result = spineStart(fragment->getNodeIndex());
     if (result.href.isEmpty())
         return false;
     auto *root = body(fragment);
@@ -371,7 +387,7 @@ QString EngineDocument::positionOf(const Location &location, Restoration *restor
     };
     if (!engine_ || !location.valid())
         return finish(Restoration::Unresolved, {});
-    auto *fragment = fragmentFor(engine_->getDocument(), location.href);
+    auto *fragment = fragmentFor(engine_->getDocument(), location);
     auto *root = fragment ? body(fragment) : nullptr;
     if (!root)
         return finish(Restoration::Unresolved, {});

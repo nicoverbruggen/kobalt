@@ -138,6 +138,13 @@ lUInt32 calcHash(css_style_rec_t & rec)
     v = v * 31 + (lUInt32)rec.text_orientation;
     v = v * 31 + (lUInt32)rec.text_combine_upright;
     v = v * 31 + (lUInt32)rec.text_emphasis_style;
+    if (rec.hasPaintDetails()) {
+        for (const auto &paint : rec.svg_paint)
+            v = v * 31 + paint.getHash();
+        v = v * 31 + rec.emphasis_position;
+        v = v * 31 + rec.underline_position;
+        v = v * 31 + rec.emphasis_color.pack();
+    }
     v = v * 31 + (lUInt32)rec.visibility;
     v = v * 31 + (lUInt32)rec.line_break;
     v = v * 31 + (lUInt32)rec.word_break;
@@ -242,7 +249,13 @@ bool operator == (const css_style_rec_t & r1, const css_style_rec_t & r2)
            r1.writing_mode_warning == r2.writing_mode_warning&&
            r1.text_orientation == r2.text_orientation&&
            r1.text_combine_upright == r2.text_combine_upright&&
-           r1.text_emphasis_style == r2.text_emphasis_style&&
+           r1.text_emphasis_style == r2.text_emphasis_style &&
+           r1.emphasis_position == r2.emphasis_position &&
+           r1.underline_position == r2.underline_position &&
+           r1.emphasis_color == r2.emphasis_color &&
+           r1.svg_paint[0] == r2.svg_paint[0] &&
+           r1.svg_paint[1] == r2.svg_paint[1] &&
+           r1.svg_paint[2] == r2.svg_paint[2] &&
            r1.visibility == r2.visibility&&
            r1.line_break == r2.line_break&&
            r1.word_break == r2.word_break&&
@@ -466,7 +479,18 @@ bool css_style_rec_t::serialize( SerialBuf & buf )
     ST_PUT_ENUM(writing_mode_warning);
     ST_PUT_ENUM(text_orientation);
     ST_PUT_ENUM(text_combine_upright);
-    ST_PUT_ENUM(text_emphasis_style);
+    // Blaze: preserve the old single-byte record for styles without decorations.
+    if (hasPaintDetails()) {
+        buf << (lUInt8)0xff << (lUInt32)text_emphasis_style;
+        ST_PUT_ENUM(emphasis_position);
+        ST_PUT_ENUM(underline_position);
+        ST_PUT_LEN(emphasis_color);
+        for (const auto &paint : svg_paint)
+            buf << paint;
+    }
+    else {
+        ST_PUT_ENUM(text_emphasis_style);
+    }
     ST_PUT_ENUM(visibility);
     ST_PUT_ENUM(line_break);
     ST_PUT_ENUM(word_break);
@@ -559,6 +583,18 @@ bool css_style_rec_t::deserialize( SerialBuf & buf )
     ST_GET_ENUM(css_text_orientation_t, text_orientation);
     ST_GET_ENUM(css_text_combine_upright_t, text_combine_upright);
     ST_GET_ENUM(css_text_emphasis_style_t, text_emphasis_style);
+    if ((int)text_emphasis_style == 0xff) {
+        lUInt32 mark = 0;
+        buf >> mark;
+        if (mark > css_tes_max)
+            return false;
+        text_emphasis_style = (css_text_emphasis_style_t)mark;
+        ST_GET_ENUM(int, emphasis_position);
+        ST_GET_ENUM(int, underline_position);
+        ST_GET_LEN(emphasis_color);
+        for (auto &paint : svg_paint)
+            buf >> paint;
+    }
     ST_GET_ENUM(css_visibility_t, visibility);
     ST_GET_ENUM(css_line_break_t, line_break);
     ST_GET_ENUM(css_word_break_t, word_break);

@@ -576,7 +576,7 @@ struct Fixture
                                   { "cover", cover },
                                   { "size", run.megabytes * (1 + i % 3) * 1024 * 1024 },
                                   { "added", double(1700000000000LL + number * 1000) },
-                                  { "metadata", 1 } };
+                                  { "metadata", library::metadataVersion } };
                 if (*run.series) {
                     book["series"] = run.series;
                     book["series_index"] = i + 1;

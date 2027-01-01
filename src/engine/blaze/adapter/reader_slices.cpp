@@ -390,15 +390,13 @@ QVector<int> EngineDocument::spineItemStarts(int first, int last,
         return {};
     // The fragment of each spine item, from one walk over the fragments.
     // positionOf() would walk them again for every spine item.
-    QHash<QString, ldomNode *> fragments;
+    QVector<ldomNode *> fragments;
     if (auto *root = engine_->getDocument()->nodeFromXPath(U"/body")) {
         for (int i = 0; i < root->getChildCount(); ++i) {
             auto *node = root->getChildNode(i);
             if (!node->isElement() || !node->isNodeName("DocFragment"))
                 continue;
-            const auto href = enginelocation::spineHref(node);
-            if (!fragments.contains(href))
-                fragments.insert(href, node);
+            fragments.append(node);
         }
     }
     // The fragments are already resolved. Making a path for each and looking
@@ -410,7 +408,7 @@ QVector<int> EngineDocument::spineItemStarts(int first, int last,
             if (current && !current())
                 return {};
         }
-        auto *fragment = items[i].isEmpty() ? nullptr : fragments.value(items[i]);
+        auto *fragment = items[i].isEmpty() ? nullptr : fragments.value(i);
         if (!fragment || !enginelocation::body(fragment))
             continue;
         int page = engine_->placedPage(ldomXPointer(fragment, 0));
@@ -790,14 +788,11 @@ EngineDocument::RoughPlace EngineDocument::roughPlace(int page) const
         }
         return place;
     }
-    const auto items = spineLocationNames();
     if (windowFirst_ != windowLast_)
         place.item = qBound(windowFirst_, spineItemOf(position()), windowLast_);
     QStringList starts;
     for (const int index : { place.item, place.item + 1 }) {
-        Location start;
-        start.href = items.value(index);
-        starts.append(index <= windowLast_ ? positionOf(start) : QString());
+        starts.append(index <= windowLast_ ? positionOf(spineStart(index)) : QString());
     }
     const auto bounds = pagesOf(starts);
     const int start = qMax(0, bounds.value(0, 0));
@@ -1059,7 +1054,7 @@ int EngineDocument::estimatedBookPage(const QString &position) const
     const int before = textBefore(pointer);
     if (!body || before < 0)
         return -1;
-    const int item = int(spineLocationNames().indexOf(enginelocation::spineHref(fragment)));
+    const int item = spineItemIndex(position);
     // The characters of the item end with its last text.
     auto *last = body;
     while (last && last->isElement() && last->getChildCount() > 0)
@@ -2089,15 +2084,12 @@ QVector<int> EngineDocument::chapterBookPages(const QStringList &positions,
         }
     }
     const int last = qMax(1, qRound(map.total()));
-    const auto items = spineLocationNames();
     // The pages of the spine items of the window, for a unit of several.
     QVector<int> itemStarts;
     if (!slices()) {
         QStringList starts;
         for (int item = windowFirst_; item <= windowLast_ + 1; ++item) {
-            Location start;
-            start.href = items.value(item);
-            starts.append(item <= windowLast_ ? positionOf(start) : QString());
+            starts.append(item <= windowLast_ ? positionOf(spineStart(item)) : QString());
         }
         itemStarts = pagesOf(starts);
         if (itemStarts.size() == starts.size())
@@ -2252,9 +2244,8 @@ bool EngineDocument::goToFraction(double fraction)
         }
         return go(page);
     }
-    Location start, next;
-    start.href = spineLocationNames().value(item);
-    next.href = spineLocationNames().value(item + 1);
+    const auto start = spineStart(item);
+    const auto next = spineStart(item + 1);
     const auto bounds =
             pagesOf({ positionOf(start), item < windowLast_ ? positionOf(next) : QString() });
     const int first = qMax(0, bounds.value(0, 0));

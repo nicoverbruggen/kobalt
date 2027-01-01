@@ -124,7 +124,11 @@ void twoColumnAnnotationPages()
         OpenRequest request{
             identity, path, landscape, saved, {}, lease, localResourceFactory(path, lease)
         };
-        request.appearanceDefaults = { { "two_columns_landscape", true }, { "font_pixels", 28 } };
+        // Hybrid can group short chapters to measure body text. This test needs
+        // separate chapter windows before the whole-book spread map arrives.
+        request.appearanceDefaults = { { "two_columns_landscape", true },
+                                       { "font_pixels", 28 },
+                                       { "normalize_body_font_size", false } };
         bool ready = false;
         reader.open(std::move(request), [&](OpeningResult result) {
             require(result.ready(), "Cannot open two-column annotation book");

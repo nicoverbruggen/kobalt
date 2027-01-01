@@ -7,6 +7,7 @@ New books start with the text style of the last book read.
 - Left alignment and justification preserve publisher-centered text, headings and illustrations. Auto keeps all publisher alignment and is the last option in the alignment control.
 - [Justification mode](#justification-mode) controls where lines break in justified text. Basic is the default.
 - Text size ranges from 6 to 48 pt.
+  - After a page turn, changing text size tries to keep the first visible text on screen. It may move down the page as lines reflow. Further size changes keep that same passage in view until you navigate again. If you followed a link or reopened a saved position, Kobalt keeps that location in view.
   - Dragging snaps to evenly spaced marks at 6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 40 and 48 pt.
   - The plus and minus buttons change size by half a point when the current size is below 32 pt, and by one point at 32 pt or above. One-point steps preserve half-point offsets in existing books.
   - A book stores its size in whole device pixels. The label shows the whole, half or quarter point that gives those pixels.

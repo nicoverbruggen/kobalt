@@ -444,6 +444,7 @@ private:
     // A replacement reads fresh resources but belongs to the same book.
     // Consumed by openSource(), before it touches the embedded font cache.
     std::shared_ptr<OpenBook> openingBook_;
+    int openingBodyFontSize_ = -1;
     QJsonObject openingTimes_;
     std::unique_ptr<ColumnView> engine_;
     struct SearchText;
@@ -498,6 +499,10 @@ private:
     bool twoColumnsLandscape_ = false, chapterStartsSpread_ = false;
     QSize size_;
     QString anchor_;
+    // A turn follows the displayed page. A jump or restored bookmark follows
+    // the requested passage, even when it is halfway down that page.
+    bool pageAnchor_ = false;
+    QString fontResizePosition() const;
     std::function<bool()> interrupt_;
     bool layoutInterrupted_ = false;
     // The spine items that have their text, or -1 for the whole book.
@@ -884,7 +889,8 @@ private:
     // How long the last window took to load and lay out.
     qint64 windowLoadMs_ = -1;
     // Loads the window that holds `position` when it is outside the window.
-    bool adoptLayout(EngineDocument &next, const std::function<bool()> &current);
+    bool adoptLayout(EngineDocument &next, const QString &place,
+                     const std::function<bool()> &current);
     bool hasPageAt(const QString &position) const;
     bool showSpineItemOf(const QString &position);
     // Lays out the book. False when the layout was interrupted.
@@ -1056,6 +1062,7 @@ private:
     // The engine's root font size. Normalize body text size sets it so that
     // the book's body text has the reader's font size.
     int rootFontPixels() const;
+    int bodyFontForReplacement() const;
     // Finds the body text size while Normalize body text size is on, and sets
     // the engine's root font and relative font sizes from it.
     void applyBodyFont();

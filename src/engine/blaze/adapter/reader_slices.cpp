@@ -1574,6 +1574,7 @@ bool EngineDocument::replaceSlice(const std::function<bool()> &current,
     // reader may have jumped to a word halfway down that page. Keep that
     // exact position on both acceptance and cancellation.
     const QScopedValueRollback<QString> position(anchor_);
+    const QScopedValueRollback<bool> pageAnchor(pageAnchor_);
     const QScopedValueRollback<int> turned(lastTurn_);
     const QString start = pageStart(shown);
     const auto relocate = [&] {

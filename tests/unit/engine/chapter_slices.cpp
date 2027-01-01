@@ -576,6 +576,48 @@ QByteArray prose(int seed, int sentences)
     return text;
 }
 
+void fontChangeContinuity()
+{
+    QByteArray body;
+    for (int i = 0; i < 80; ++i)
+        body += "<p>" + prose(i, 4) + "</p>";
+    const auto files = styledBook("p { hyphens: none }", body);
+    enum class Mode { Whole, Sliced, Hybrid, Spread };
+    for (auto mode : { Mode::Whole, Mode::Sliced, Mode::Hybrid, Mode::Spread }) {
+        EngineDocument model(test::readerFonts());
+        const bool spread = mode == Mode::Spread;
+        open(model, files, spread ? QSize(1200, 800) : QSize(600, 800), spread ? 2 : 1);
+        if (mode == Mode::Sliced) {
+            model.setChapterSlices(8);
+            require(model.showSpineItems(0, 0), "Cannot open the chapter");
+        }
+        // A previous reflow put text above the last turn's anchor.
+        require(model.go(4)
+                        && model.applyAppearance({}, spread ? QSize(1220, 740) : QSize(620, 740)),
+                "Cannot reflow the test page");
+        const auto word = model.annotationPageEdges().first;
+        const auto original = pageRecord(model);
+        require(!word.text.isEmpty() && !word.rectangles.isEmpty()
+                        && word.start != model.position(),
+                "The old turn must be inside the displayed page");
+        EngineDocument preview(test::readerFonts());
+        QString error;
+        require(preview.openPreview(model, model.viewport(), &error), qPrintable(error));
+        for (int pixels : { 42, 26, 36, 28 }) {
+            const appearance::Patch edit(QJsonObject{ { "font_pixels", pixels } });
+            require(preview.applyAppearance(edit) && preview.position() == word.start,
+                    "The preview lost the opening word");
+            const bool switchMode = mode == Mode::Hybrid && pixels == 42;
+            require(switchMode ? model.setChapterMode(true, edit, {}) : model.applyAppearance(edit),
+                    "Cannot resize the font");
+            require(model.position() == word.start
+                            && !model.rangeRects(word.start, word.end).isEmpty(),
+                    "Changing the font size hid the original opening word");
+        }
+        require(pageRecord(model) == original, "Restoring the font moved the page");
+    }
+}
+
 // One layout reaches a place far in a long spine item. The pages there, and
 // the pages before and after it, are those of the whole book, with and
 // without the work that idle time does ahead. The page counts of the parts
@@ -1268,6 +1310,7 @@ int main(int argc, char **argv)
     }
 
     if (argc == 1 || group == "continuity") {
+        fontChangeContinuity();
         interruptedStyleWrite(
                 "table { border-collapse: collapse; border: solid } td { border: solid }",
                 "<table id='writer'><tr><td>First</td><td>Last</td></tr></table>");

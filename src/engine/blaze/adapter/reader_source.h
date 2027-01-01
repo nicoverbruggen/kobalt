@@ -30,10 +30,9 @@ struct ReaderSource
     int embeddedFonts = -1;
     // -1 before checking the spine for in-page note bodies.
     int hasLinkedPageNotes = -1;
-    // The body text size of the open book in 256ths of the root font, 0 until
-    // a document of the book finds one. Chapters, the whole book and previews
-    // share it, so they lay out the body text at the same size.
-    int bodyFontSize = 0;
+    // In 256ths of the root font. -1 allows a chapter to measure it.
+    // An inherited zero keeps publisher sizes when no size dominates.
+    int bodyFontSize = -1;
     QByteArray bytes;
     std::shared_ptr<ResourceCache> resources;
     QMap<QString, qint64> sizes;

@@ -91,6 +91,7 @@ QVector<QImage> paintedRows(kobalt::EngineDocument &model)
 void floatingInitialLineHeight()
 {
     kobalt::readingPpi.store(96);
+
     struct Example
     {
         const char *description;
@@ -100,9 +101,11 @@ void floatingInitialLineHeight()
         const char *bookLineHeight;
         const char *lineHeightSelector = nullptr;
     };
+
     const Example examples[] = {
         { "First letter with negative margins and first-line styling", "<p class='prose'>E",
-          ".prose:first-letter", "float:left;font-size:2.98em;margin:-.21em .1em -.3em 0;text-shadow:1.5px 1.5px 4px #808080",
+          ".prose:first-letter",
+          "float:left;font-size:2.98em;margin:-.21em .1em -.3em 0;text-shadow:1.5px 1.5px 4px #808080",
           "normal" },
         { "Nested floated span inherits the book's unitless line height",
           "<p class='prose'><em><span class='initial'>E</span></em>", ".initial",
@@ -110,9 +113,8 @@ void floatingInitialLineHeight()
         { "Right float inherits the book's percentage as a computed length",
           "<p class='prose' dir='rtl'><span class='initial'>E</span>", ".initial",
           "float:inline-start;font-size:3em;margin-left:.1em", "125%" },
-        { "Block element floats beside prose",
-          "<div class='prose'><div class='initial'>E</div>", ".initial",
-          "float:left;font-size:3em;margin-right:.1em", "normal" },
+        { "Block element floats beside prose", "<div class='prose'><div class='initial'>E</div>",
+          ".initial", "float:left;font-size:3em;margin-right:.1em", "normal" },
         { "Paragraph inside a floated wrapper keeps the book's line height",
           "<div class='prose'><div class='initial'><p>E</p></div>", ".initial",
           "float:left;font-size:3em;margin-right:.1em", "normal", ".initial > p" },
@@ -128,12 +130,13 @@ void floatingInitialLineHeight()
                 + (opening.startsWith("<p") ? "</p>" : "</div>");
         const QByteArray authorLineHeight(example.bookLineHeight);
         const QByteArray css = ".prose{line-height:" + authorLineHeight
-                + "}.prose:first-line{font-variant:small-caps;text-shadow:.5px .5px 1px #808080} " + example.selector + "{"
-                + example.style + ";color:red}";
-        const QByteArray referenceLineHeight = authorLineHeight.endsWith('%')
-                ? QByteArray("40px") : authorLineHeight;
+                + "}.prose:first-line{font-variant:small-caps;text-shadow:.5px .5px 1px #808080} "
+                + example.selector + "{" + example.style + ";color:red}";
+        const QByteArray referenceLineHeight =
+                authorLineHeight.endsWith('%') ? QByteArray("40px") : authorLineHeight;
         for (const int spacing : { 100, 150, 200 }) {
-            const QJsonObject settings{ { "line_spacing", spacing }, { "line_spacing_version", 1 },
+            const QJsonObject settings{ { "line_spacing", spacing },
+                                        { "line_spacing_version", 1 },
                                         { "reduce_chapter_spacing", false } };
             auto paint = [&](const QByteArray &rules, const QByteArray &userRules = {}) {
                 kobalt::EngineDocument model(kobalt::test::readerFonts());
@@ -145,8 +148,11 @@ void floatingInitialLineHeight()
             const bool explicitLineHeight = QByteArray(example.style).contains("line-height:");
             const QByteArray selector(example.lineHeightSelector ? example.lineHeightSelector
                                                                  : example.selector);
-            const auto reference = paint(css, selector + "{line-height:"
-                    + (explicitLineHeight ? QByteArray(".8") : referenceLineHeight) + " !important}");
+            const auto reference =
+                    paint(css,
+                          selector + "{line-height:"
+                                  + (explicitLineHeight ? QByteArray(".8") : referenceLineHeight)
+                                  + " !important}");
             const auto initial = ink(actual, true);
             require(!initial.isEmpty(), "Test initial did not render");
             const bool right = QByteArray(example.style).contains("inline-start");
@@ -172,7 +178,9 @@ void chapterOpeningInitial()
     const auto example = [&](const QByteArray &body, const QByteArray &css, bool reduceSpacing) {
         kobalt::EngineDocument model(kobalt::test::readerFonts());
         open(model, body, css,
-             { { "line_spacing", 150 }, { "line_spacing_version", 1 }, { "font_pixels", 44 },
+             { { "line_spacing", 150 },
+               { "line_spacing_version", 1 },
+               { "font_pixels", 44 },
                { "reduce_chapter_spacing", reduceSpacing } },
              { 1072, 1448 }, true);
         const auto wholePage = model.image(1);
@@ -184,9 +192,12 @@ void chapterOpeningInitial()
                 qPrintable(QString("The chapter slice changed the opening float (reduced=%1, "
                                    "whole float y=%2, slice float y=%3, whole prose y=%4, "
                                    "slice prose y=%5): %6")
-                           .arg(reduceSpacing).arg(ink(wholePage, true).top())
-                           .arg(ink(sliced, true).top()).arg(ink(wholePage).top())
-                           .arg(ink(sliced).top()).arg(QString::fromLatin1(css))));
+                                   .arg(reduceSpacing)
+                                   .arg(ink(wholePage, true).top())
+                                   .arg(ink(sliced, true).top())
+                                   .arg(ink(wholePage).top())
+                                   .arg(ink(sliced).top())
+                                   .arg(QString::fromLatin1(css))));
         return wholePage;
     };
     const QByteArray chapterMargin = ".prose{margin-top:2em}";
@@ -198,10 +209,8 @@ void chapterOpeningInitial()
           chapterMargin + ".prose:first-letter" + floatStyle },
         { blockOpening + blockInitial, blockStyle },
         { blockOpening + blockInitial, blockStyle + ".prose p{margin-top:1em}" },
-        { blockOpening + blockInitial,
-          blockStyle + ".initial{margin-top:0}.prose p{clear:left}" },
-        { blockOpening + blockInitial,
-          blockStyle + ".prose p{margin-top:1em;clear:right}" },
+        { blockOpening + blockInitial, blockStyle + ".initial{margin-top:0}.prose p{clear:left}" },
+        { blockOpening + blockInitial, blockStyle + ".prose p{margin-top:1em;clear:right}" },
         { blockOpening + "<div class='ornament'>*</div>" + blockInitial,
           blockStyle + ".ornament{float:right;color:blue}" },
     };
@@ -214,7 +223,8 @@ void chapterOpeningInitial()
         const auto reduced = ink(reducedPage, true);
         require(!full.isEmpty(), "Test float did not render on the chapter's first page");
         require(reduced.size() == full.size(), "Reducing chapter-start spacing clipped the float");
-        require(reduced.top() < full.top(), "Chapter-start spacing kept the entire publisher margin");
+        require(reduced.top() < full.top(),
+                "Chapter-start spacing kept the entire publisher margin");
         require(reduced.top() - ink(reducedPage).top() == full.top() - ink(fullPage).top(),
                 "Reducing chapter-start spacing moved the prose relative to the float");
     }
@@ -224,14 +234,16 @@ void nonFloatingInitials()
 {
     kobalt::readingPpi.store(96);
     const QByteArray body = "<h2>Chapter</h2><p class='prose'>Every afternoon the reader opens "
-            "the book to the same chapter. "
+                            "the book to the same chapter. "
             + QByteArray("The second and third lines wrap around the initial. ").repeated(5)
             + "</p>";
     auto paint = [&](const QByteArray &style, bool normalize = false) {
         kobalt::EngineDocument model(kobalt::test::readerFonts());
         open(model, body, ".prose::first-letter{color:red;" + style + "}",
-             { { "line_spacing", 150 }, { "line_spacing_version", 1 },
-               { "beautifier_initials", normalize } }, { 420, 800 });
+             { { "line_spacing", 150 },
+               { "line_spacing_version", 1 },
+               { "beautifier_initials", normalize } },
+             { 420, 800 });
         const auto image = model.image(0);
         const auto initial = ink(image, true);
         const auto bodyTop = ink(image.copy(220, 0, image.width() - 220, image.height())).top();
@@ -779,6 +791,165 @@ void pageExcerptsKeepTheirLastLine()
     require(expected == 121, "Page excerpts left out the last line of a page");
 }
 
+void hybridBodySize()
+{
+    using namespace kobalt;
+    const QByteArray paragraph =
+            "<p>A morning walk along the river takes us past the old bridge and into the woods.</p>";
+    const QJsonObject settings{ { "normalize_body_font_size", true }, { "font_pixels", 36 } };
+    const QSize viewport(600, 800);
+    const QByteArray style = "p{font-size:1.5em}";
+    const appearance::Patch edit(QJsonObject{ { "font_pixels", 40 } });
+    // One opening is too short to measure. The other has enough text but
+    // uses a different size from the main chapter.
+    for (int count : { 6, 25 }) {
+        const auto first = paragraph.repeated(count);
+        const auto body = paragraph.repeated(80);
+        auto spaced = settings;
+        spaced["column_spacing_percent"] = 150;
+        EngineDocument reader(test::readerFonts()), whole(test::readerFonts());
+        setChapterModeOverride(2);
+        open(reader, body, style, spaced, viewport, true, false, first);
+        setChapterModeOverride(0);
+        open(whole, body, style, spaced, viewport, true, false, first);
+        setChapterModeOverride(-1);
+        require(reader.partOfBook() && reader.image(0) == whole.image(0),
+                "Hybrid opened at the wrong body size");
+        EngineDocument preview(test::readerFonts());
+        QString error;
+        require(preview.openPreview(reader, viewport, &error, edit), qPrintable(error));
+        require(reader.applyAppearance(edit) && whole.applyAppearance(edit), "Cannot resize text");
+        const auto expected = whole.image(0);
+        require(preview.image(0) == expected && reader.image(0) == expected,
+                "The preview and chapter must use the reading size");
+        require(reader.prepareFullDocument({}) == Engine::FullDocument::Ready,
+                "Cannot paginate the styled book");
+        reader.prepareFullDocumentTurn();
+        bool continues = false;
+        reader.preparedSpreadTurn(1, &continues);
+        require(continues && reader.setChapterMode(false, {}, {}) && reader.image(0) == expected
+                        && reader.image(1) == whole.image(1),
+                "Adopting the whole book changed the body size");
+        // After adoption, Apply switches back to a single chapter with
+        // the complete appearance, while the preview edits just one field.
+        const QJsonObject change = count == 6
+                ? QJsonObject{ { "font_pixels", 42 } }
+                : QJsonObject{ { "font_face", test::alternateReadingFace() } };
+        EngineDocument after(test::readerFonts());
+        const appearance::Patch patch(change);
+        require(after.openPreview(reader, viewport, &error, patch), qPrintable(error));
+        if (count == 6)
+            require(reader.settingsState()["column_spacing"].toInt() == 60
+                            && after.settingsState()["column_spacing"].toInt() == 63,
+                    "The preview did not recalculate the percentage column gap");
+        require(whole.applyAppearance(patch)
+                        && reader.setChapterMode(true, appearance::Patch(after.settingsState()),
+                                                 viewport),
+                "Cannot edit the adopted book");
+        require(after.image(0) == whole.image(0) && reader.image(0) == whole.image(0),
+                "Applying the preview lost the whole book's body size");
+    }
+
+    // No size dominates the group. A preview of the first section alone
+    // must not normalize it or change the reader's decision.
+    {
+        const auto text = paragraph.repeated(20);
+        EngineDocument reader(test::readerFonts()), preview(test::readerFonts());
+        setChapterModeOverride(2);
+        open(reader, text + "<div style='font-size:0.8em'>" + text + "</div>", {}, settings,
+             viewport, true, false, "<div style='font-size:1.5em'>" + text + "</div>");
+        setChapterModeOverride(-1);
+        const auto original = reader.image(0);
+        QString error;
+        require(preview.openPreview(reader, viewport, &error), qPrintable(error));
+        require(preview.image(0) == original && reader.applyAppearance(edit)
+                        && reader.applyAppearance(appearance::Patch(settings))
+                        && reader.image(0) == original,
+                "A section preview imposed its own scale on mixed-size prose");
+    }
+
+    // The main chapter exceeds the opening window. Switch at its first
+    // page, never in the middle of the differently sized preface.
+    const auto body = paragraph.repeated(500);
+    {
+        auto hidden = settings;
+        hidden["hide_nonlinear_fragments"] = true;
+        const auto chapter =
+                QByteArray("<aside xmlns:epub='http://www.idpf.org/2007/ops' epub:type='footnote'>"
+                           "<p id='note'>Rivernote explains the bridge.</p></aside>"
+                           "<p>Riverchapter begins by the bridge.</p>")
+                + body;
+        const auto preface =
+                paragraph.repeated(24) + "<p>See <a href='page.xhtml#note'>the river note</a>.</p>";
+        setChapterModeOverride(2);
+        EngineDocument reader(test::readerFonts());
+        open(reader, chapter, style, hidden, viewport, true, false, preface);
+        require(reader.partOfBook() && reader.pages() > 1
+                        && reader.prepareFullDocument({}) == Engine::FullDocument::Ready
+                        && reader.go(reader.pages() - 1),
+                "Reach the last preface page before switching layouts");
+        bool swap = false;
+        const int next = reader.preparedSpreadTurn(1, &swap);
+        require(swap && next > 0 && reader.setChapterMode(false, {}, {}),
+                "Adopt the prepared layout at the chapter boundary");
+        int note = -1, prose = -1;
+        for (int p = 0; p < reader.pages() && prose < 0; ++p) {
+            const auto words = reader.pageExcerpt(p);
+            if (words.contains("Rivernote"))
+                note = p;
+            if (words.contains("Riverchapter"))
+                prose = p;
+        }
+        require(note > 0 && prose > note && reader.turnTarget(note - 1, 1) == prose,
+                "The whole-book turn must skip the leading note");
+        require(next == prose, "Hybrid turn opened a hidden footnote");
+        setChapterModeOverride(-1);
+    }
+
+    for (const auto &[columns, pixels] :
+         { std::pair{ 1, 32 }, std::pair{ 1, 36 }, std::pair{ 2, 36 } }) {
+        QTemporaryDir cache;
+        require(cache.isValid(), "Cannot create a parsed book cache");
+        auto sized = settings;
+        sized["font_pixels"] = pixels;
+        sized["columns"] = columns;
+        sized["chapter_starts_spread"] = true;
+        EngineDocument whole(test::readerFonts()), plain(test::readerFonts());
+        setChapterModeOverride(0);
+        open(whole, body, style, sized, viewport);
+        // At 1.5em the nearest integer roots for 32 draw 31 or 33 pixels.
+        // Blaze chooses the smaller root on a tie. 36 is exact.
+        auto reference = sized;
+        reference["font_pixels"] = pixels == 32 ? 31 : 36;
+        open(plain, body, {}, reference, viewport);
+        require(whole.image(0) == plain.image(0), "Unexpected rounding of the main text");
+        setChapterModeOverride(2);
+        for (bool warm : { false, true }) {
+            EngineDocument reader(test::readerFonts());
+            reader.setDocumentCache(cache.path(), QByteArray(64, 'a'), "font-size", 1024 * 1024);
+            open(reader, body, style, sized, viewport, true, false, paragraph.repeated(25));
+            require(reader.partOfBook() && reader.pages() > 1, "Missing preface pages");
+            require(reader.prepareFullDocument({}) == Engine::FullDocument::Ready,
+                    "Cannot prepare the long chapter");
+            bool continues = true;
+            reader.preparedSpreadTurn(1, &continues);
+            require(!continues && !reader.prepareMatchingSpread(),
+                    "Reflowed the preface on a turn");
+            require(reader.go(reader.pages() - 1), "Cannot reach the end of the preface");
+            const int next = reader.preparedSpreadTurn(1, &continues);
+            require(continues && next > 0, "Missing first page of main text");
+            require(reader.setChapterMode(false, {}, {}) && reader.go(next),
+                    "Cannot adopt main text");
+            require(reader.image(next) == whole.image(0),
+                    "The main text did not start at the requested size");
+            require(reader.openedFromCache() == warm, "Unexpected parsed book cache status");
+            if (!warm)
+                require(reader.saveDocumentCache(), "Cannot save the styled book");
+        }
+    }
+    setChapterModeOverride(-1);
+}
+
 // Normalize body text size draws the body text at the reading size, whatever
 // size the publisher gives it, and keeps other text in proportion: a book
 // whose body is 80% of the root, and a book with fixed px sizes, look the same
@@ -1108,6 +1279,7 @@ void wrapperMargins()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
+    hybridBodySize();
     reportedOpeningInitials();
     floatingInitialLineHeight();
     chapterOpeningInitial();

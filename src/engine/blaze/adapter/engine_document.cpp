@@ -8,6 +8,7 @@
 #include "engine_document.h"
 #include "reader_locations.h"
 #include <QDir>
+#include <QScopedValueRollback>
 #include "engine/engine_worker.h"
 #include "engine/chapter_cache.h"
 #include "engine/interface_fonts.h"
@@ -1398,6 +1399,7 @@ void EngineDocument::configure(QSize size, const QJsonObject &settings)
     layoutPpi_ = readingPpi.load();
     layoutCss_ = userStyleSheet_;
     anchor_.clear();
+    pageAnchor_ = false;
     contents_.clear();
     graph_.clear();
     externalChapters_ = false;
@@ -1708,8 +1710,10 @@ bool EngineDocument::go(int page)
     const bool moved = engine_->goToPage(page, false, false);
     auto bookmark = engine_->getBookmark();
     engine_->setBookmark(bookmark);
-    if (moved)
+    if (moved) {
         anchor_ = qstring(bookmark.toString());
+        pageAnchor_ = true;
+    }
     trim();
     return moved;
 }
@@ -1813,6 +1817,7 @@ bool EngineDocument::goTo(const QString &requested)
     }
     engine_->goToBookmark(pointer);
     anchor_ = position;
+    pageAnchor_ = false;
     trim();
     return true;
 }
@@ -1836,6 +1841,20 @@ bool EngineDocument::style(int pixels, int spacing, const QString &face, int mar
                                                            { "font_face", face },
                                                            { "margin_pixels", margin },
                                                            { "text_alignment", alignment } })));
+}
+
+QString EngineDocument::fontResizePosition() const
+{
+    // A previous rotation or spacing change may have put earlier text on
+    // this page. Never replace an explicit destination or use a neighbouring
+    // page's fallback bookmark on a page without text.
+    if (pageAnchor_ && engine_ && !layoutInterrupted_) {
+        const int shown = page();
+        auto first = engine_->readingBookmark(shown);
+        if (!first.isNull() && first.isText() && engine_->placedPage(first) == shown)
+            return qstring(first.toString());
+    }
+    return position();
 }
 
 bool EngineDocument::applyAppearance(const appearance::Patch &patch, QSize size,
@@ -1988,6 +2007,8 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             return setChapterMode(false, patch, size, std::move(progress),
                                   [this] { return !interrupt_ || !interrupt_(); });
     }
+    const bool fontResize = pixels != pixels_;
+    const QString anchor = fontResize ? fontResizePosition() : position();
     // A part of a book is loaded without what the settings of that moment
     // did not need: the publisher's fonts while a reading font replaces
     // them, and the beautifier's marks while every beautifier setting is
@@ -1997,12 +2018,14 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             beautifierSkipped_ && (beautifierInitials || beautifierSpacing || beautifierIndent);
     if ((needsFonts || needsBeautifier) && source_ && windowFirst_ >= 0) {
         auto saved = windowSettings(windowFirst_, windowLast_);
+        saved["position"] = anchor;
         saved["font_face"] = face;
         saved["beautifier_initials"] = beautifierInitials;
         saved["beautifier_spacing"] = beautifierSpacing;
         saved["beautifier_indent"] = beautifierIndent;
         dropSideDocuments();
         QString error;
+        const QScopedValueRollback<bool> keepPageAnchor(pageAnchor_);
         if (!openSource(source_, size_, saved, &error))
             return false;
     }
@@ -2050,7 +2073,6 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
         searchText_.reset();
         sourceIndex_.reset();
     }
-    const QString anchor = position();
     auto *document = engine_->getDocument();
     // Snapshots belong to this live publication and parser instance. Invalidate
     // before any setting or stylesheet edit; only geometry can swap layouts.
@@ -2079,6 +2101,13 @@ bool EngineDocument::updateAppearance(const appearance::Patch &patch, QSize size
             alternateViewport_ = {};
         }
     }
+    // Pin one opening for the whole series of size changes. Following the
+    // new top line at every step would walk backwards through the book.
+    if (fontResize) {
+        anchor_ = anchor;
+        pageAnchor_ = false;
+    }
+    const QScopedValueRollback<bool> keepPageAnchor(pageAnchor_);
     OpeningCallback callback(engine_, std::move(progress), interrupt_);
     pixels_ = pixels;
     spacing_ = spacing;
@@ -2260,6 +2289,7 @@ bool EngineDocument::resumeLayout()
         return false;
     if (!layoutInterrupted_)
         return true;
+    const QScopedValueRollback<bool> keepPageAnchor(pageAnchor_);
     const auto anchor = anchor_;
     OpeningCallback callback(engine_, {}, interrupt_);
     engine_->requestRender();

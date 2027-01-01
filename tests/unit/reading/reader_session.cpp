@@ -546,7 +546,10 @@ static void mixedSpreadHandoff(const QDir &fixtures)
     const QString path =
             QStringLiteral(KOBALT_TEST_FIXTURES) + "/trevelyans-type-tester.kepub.epub";
     const QSize landscape(1072, 758), portrait(758, 1072);
-    const QJsonObject settings{ { "two_columns_landscape", true }, { "font_pixels", 28 } };
+    // This handoff needs separate windows for the cover and title.
+    const QJsonObject settings{ { "normalize_body_font_size", false },
+                                { "two_columns_landscape", true },
+                                { "font_pixels", 28 } };
     QEventLoop frame;
     openedEngine = nullptr;
     const auto open = [&](ReaderSession &reader, bool hybrid, const QString &book) {
@@ -927,7 +930,7 @@ static void appearancePageEnds(const QString &path)
 
 // A cover-only chapter needs its neighbour before the first turn. Preparing
 // it must not change the displayed page or start whole-book pagination.
-static void prepareCoverTurn()
+static void prepareCoverTurn(bool separateCover)
 {
     const auto path = QStringLiteral(KOBALT_TEST_FIXTURES) + "/trevelyans-type-tester.kepub.epub";
     renderingMode::setOverride(2);
@@ -936,6 +939,8 @@ static void prepareCoverTurn()
     OpenRequest request{
         path, path, QSize(758, 1072), {}, {}, lease, localResourceFactory(path, lease)
     };
+    if (separateCover)
+        request.saved["normalize_body_font_size"] = false;
     request.waitForFirstPaint = true;
     QEventLoop loop;
     reader.open(std::move(request), [&](OpeningResult result) {
@@ -945,6 +950,10 @@ static void prepareCoverTurn()
     loop.exec();
     const auto cover = reader.image();
     const auto position = reader.state().value("position");
+    require(!cover.isNull() && !position.toString().isEmpty()
+                    && (separateCover ? reader.pages() == 1 : reader.pages() > 1),
+            "Expected the cover alone or grouped with the title");
+    const int expectedLoads = separateCover ? 1 : 0;
     std::atomic_int loads{ 0 };
     setDiagnosticObserver([&](const QJsonObject &event) {
         if (event.value("event") == "operation-start" && event.value("operation") == "chapter-load")
@@ -953,9 +962,10 @@ static void prepareCoverTurn()
     reader.prepareFirstTurn();
     ReaderSession::drain([&] { loop.quit(); });
     loop.exec();
-    require(loads == 1 && reader.image() == cover && reader.state().value("position") == position
+    require(loads == expectedLoads && reader.image() == cover
+                    && reader.state().value("position") == position
                     && !reader.state().contains("main_text_hints"),
-            "Cover preparation must load only the adjacent chapter and keep the opening frame");
+            "Keep the cover and prepare the next chapter only when it is outside the window");
     reader.updated = [&] {
         if (!reader.busy())
             loop.quit();
@@ -964,7 +974,8 @@ static void prepareCoverTurn()
     loop.exec();
     reader.updated = {};
     setDiagnosticObserver({});
-    require(loads == 1 && reader.image() != cover && reader.state().value("position") != position,
+    require(loads == expectedLoads && reader.image() != cover
+                    && reader.state().value("position") != position,
             "First turn did not reuse the prepared chapter");
     reader.cancelSource();
     ReaderSession::drain([&] { loop.quit(); });
@@ -1903,7 +1914,8 @@ int run(int argc, char **argv)
             retainedWarning->cancelSource();
             ReaderSession::drain([&] { opened.quit(); });
             opened.exec();
-            prepareCoverTurn();
+            prepareCoverTurn(false);
+            prepareCoverTurn(true);
             servedPath = path;
         }
         mixedSpreadHandoff(QFileInfo(path).dir());

@@ -877,6 +877,14 @@ int EngineDocument::rootFontPixels() const
     return normalizeBodyFontSize_ ? kobalt::rootFontPixels(pixels_, bodyFontSize_) : pixels_;
 }
 
+int EngineDocument::bodyFontForReplacement() const
+{
+    return normalizeBodyFontSize_ && layoutCss_ == userStyleSheet_
+                    && layoutPpi_ == readingPpi.load()
+            ? bodyFontSize_
+            : -1;
+}
+
 void EngineDocument::applyBodyFont()
 {
     // The parsed-book property makes this cheap after the first measurement.
@@ -893,14 +901,10 @@ void EngineDocument::measureBodyFont(bool relativeStylesReady)
     bodyFontSize_ = 0;
     if (!normalizeBodyFontSize_)
         return;
-    // The first document of the open book that finds a body size decides it
-    // for the chapters, the whole book and previews, so that they all lay out
-    // the body text at the same size. A short chapter that finds none leaves
-    // the choice to a later document.
+    // A chapter with too little text leaves the choice to a later chapter.
+    // A preview or replacement can inherit an explicit decision not to scale.
     auto *book = source_.get();
-    while (book && book->parent)
-        book = book->parent.get();
-    if (book && book->bodyFontSize > 0) {
+    if (book && book->bodyFontSize >= 0) {
         bodyFontSize_ = book->bodyFontSize;
         return;
     }
@@ -1081,8 +1085,10 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         source->contentContainer = true;
     }
     OpeningCallback callback(engine_, progress, openInterrupt_, normalizeBodyFontSize_);
-    if (openingBook_)
+    if (openingBook_) {
         source->book = std::move(openingBook_);
+        source->bodyFontSize = std::exchange(openingBodyFontSize_, -1);
+    }
     if (!source->book)
         source->book = std::make_shared<OpenBook>(source->identity);
     source_ = std::move(source);
@@ -1184,6 +1190,29 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
     }
     if (coverReady)
         coverReady();
+    // Measure short front matter with the prose that follows it before
+    // drawing the first page. Stay within the normal chapter window budget.
+    // Explicit windows (including this retry) must keep their exact bounds.
+    if (mode == 2 && wholeBookAllowed && normalizeBodyFontSize_ && slices() && !source_->parent
+        && !saved.contains("koblaze_first_spine_item")) {
+        const auto unit = unitFrom(firstSpineItem);
+        if (unit.second > firstSpineItem) {
+            auto grouped = saved;
+            grouped["koblaze_first_spine_item"] = firstSpineItem;
+            grouped["koblaze_last_spine_item"] = unit.second;
+            if (openSource(source_, size, grouped, error, progress, result))
+                return true;
+            // An unreadable neighbour must not block a readable opening.
+            if (resourceError().isEmpty() || !source_->resources
+                || source_->resources->failure() == ResourceCache::Failure::Cancelled)
+                return false;
+            source_->bodyFontSize = -1;
+            grouped["koblaze_last_spine_item"] = firstSpineItem;
+            if (error)
+                error->clear();
+            return openSource(source_, size, grouped, error, std::move(progress), result);
+        }
+    }
     source_->embeddedFonts = source_->parent ? source_->parent->embeddedFonts : embeddedFontCount();
     applyPublisherFontFallbacks();
     auto *document = engine_->getDocument();
@@ -1412,12 +1441,13 @@ bool EngineDocument::hasPageAt(const QString &position) const
 
 // Both prepared and freshly opened layouts must prove they can display the
 // current passage before taking ownership of the reading document.
-bool EngineDocument::adoptLayout(EngineDocument &next, const std::function<bool()> &current)
+bool EngineDocument::adoptLayout(EngineDocument &next, const QString &place,
+                                 const std::function<bool()> &current)
 {
-    const auto place = position();
     if ((current && !current()) || !next.hasPageAt(place)
         || (next.position() != place && !next.goTo(place)) || (current && !current()))
         return false;
+    next.pageAnchor_ = pageAnchor_ && pixels_ == next.pixels_;
     auto old = std::make_unique<EngineDocument>(fonts_);
     *old = std::move(*this);
     *this = std::move(next);
@@ -1526,7 +1556,7 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
         full->interrupt_ = interrupt_;
         full->nativeLocation_ = nativeLocation_;
         carryTextKnowledge(*full);
-        if (adoptLayout(*full, current))
+        if (adoptLayout(*full, position(), current))
             return true;
         if (!current || current()) {
             fullFailed_ = fullKey_;
@@ -1596,14 +1626,29 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
         }
     }
     auto saved = state();
-    for (auto it = patch.fields().begin(); it != patch.fields().end(); ++it)
-        saved[it.key()] = it.value();
+    // Apply sends the resolved preview. A percentage gap follows the font
+    // size and a new face can clamp its axes. Neither changes the body scale.
+    bool keepScale = fast && windowFirst_ < 0;
+    const bool newFace = patch.fields().value("font_face").toString(face_) != face_;
+    for (auto it = patch.fields().begin(); it != patch.fields().end(); ++it) {
+        const auto key = it.key();
+        if (saved.value(key) != it.value() && key != "font_face" && key != "font_pixels"
+            && !(columnSpacingPercent_ && key == "column_spacing")
+            && !(newFace && (key == "font_weight" || key == "font_optical_size")))
+            keepScale = false;
+        saved[key] = it.value();
+    }
     saved.remove("page_estimate");
-    const int item = fast ? qMax(0, spineItemIndex(position())) : -1;
+    const auto place = saved.value("font_pixels").toInt(pixels_) != pixels_ ? fontResizePosition()
+                                                                            : position();
+    saved["position"] = place;
+    const int item = fast ? qMax(0, spineItemIndex(place)) : -1;
     saved["koblaze_first_spine_item"] = item;
     saved["koblaze_last_spine_item"] = item;
     EngineDocument next(fonts_);
     next.openingBook_ = source_->book;
+    if (keepScale)
+        next.openingBodyFontSize_ = bodyFontForReplacement();
     // The same slices as an opening, so that the saved page estimate fits.
     next.slicePages_ = fast ? qMax(1, chapterSlicePages()) : 0;
     next.userStyleSheet_ = userStyleSheet_;
@@ -1648,7 +1693,7 @@ bool EngineDocument::setChapterMode(bool fast, const appearance::Patch &patch, Q
         return false;
     }
 #endif
-    if (!adoptLayout(next, current))
+    if (!adoptLayout(next, place, current))
         return false;
     if (resizeOnly && !retired_.empty()) {
         // The whole book of the old page size is laid out for the new one
@@ -2218,6 +2263,8 @@ bool EngineDocument::makeRoomForBuild(bool starting)
 
 bool EngineDocument::prepareMatchingSpread()
 {
+    if (full_ && normalizeBodyFontSize_ && bodyFontSize_ != full_->bodyFontSize_)
+        return false;
     if (columns_ != 2)
         return true;
     if (!full_)
@@ -2247,7 +2294,44 @@ int EngineDocument::preparedSpreadTurn(int direction, bool *continues) const
 {
     if (continues)
         *continues = true;
-    if ((direction != 1 && direction != -1) || columns_ != 2 || !fullDocumentReady())
+    if ((direction != 1 && direction != -1) || !full_)
+        return -1;
+    // A bounded window can miss the dominant text size. Keep its page
+    // breaks until the next chapter, whose first page is already indexed.
+    if (normalizeBodyFontSize_ && bodyFontSize_ != full_->bodyFontSize_) {
+        int target = -1;
+        if (direction == 1 && page() == pages() - 1 && (!slices() || sliceEnd_ >= spineItemText())
+            && fullDocumentReady()) {
+            const int item = adjacentSpineItem(1);
+            if (item >= 0)
+                target = full_->source_->pageEstimate.wholeStarts.value(item, -1);
+            if (target >= full_->pages())
+                target = -1;
+            // The index gives a screen number. Its first column must not
+            // contain the end of the chapter that was just read.
+            if (target >= 0 && columns_ == 2) {
+                auto &whole = *full_->engine_;
+                auto *root = whole.getDocument()->nodeFromXPath(U"/body");
+                auto *fragment =
+                        root && item < root->getChildCount() ? root->getChildNode(item) : nullptr;
+                if (!fragment || !fragment->isNodeName("DocFragment")
+                    || whole.placedColumn(ldomXPointer(fragment, 0)) != whole.firstColumn(target))
+                    target = -1;
+            }
+            // The chapter boundary can point to an in-page note. A turn
+            // from linear text must land on the next visible screen.
+            if (target >= 0 && hideNonlinearFragments_ && engine_->getPageFlow(page()) == 0) {
+                while (target < full_->pages() && full_->engine_->getPageFlow(target) != 0)
+                    ++target;
+                if (target == full_->pages())
+                    target = -1;
+            }
+        }
+        if (continues)
+            *continues = target >= 0;
+        return target;
+    }
+    if (columns_ != 2 || !fullDocumentReady())
         return -1;
     const int screen = page();
     const int first = engine_->firstColumn(screen);
@@ -3036,8 +3120,11 @@ bool EngineDocument::openPreview(Engine &other, QSize size, QString *error,
         return fail(strings::get("error.the_section_resources_are_unavailable"));
     auto preview = std::make_shared<ReaderSource>();
     preview->parent = source.source_;
+    preview->bodyFontSize = source.bodyFontForReplacement();
     preview->resources = source.source_->resources;
     auto settings = source.state();
+    auto anchor = source.fontResizePosition();
+    settings["position"] = anchor;
     if (!fields.isEmpty())
         settings.insert(fields.begin().key(), fields.begin().value());
     userStyleSheet_ = source.userStyleSheet_;
@@ -3049,7 +3136,7 @@ bool EngineDocument::openPreview(Engine &other, QSize size, QString *error,
         return openSource(std::move(preview), size, settings, error);
     }
     auto *document = source.engine_->getDocument();
-    auto pointer = document->createXPointer(cre(source.position()));
+    auto pointer = document->createXPointer(cre(anchor));
     auto *fragment = pointer.isNull() ? nullptr : pointer.getNode();
     while (fragment && !fragment->isNodeName("DocFragment"))
         fragment = fragment->getParentNode();
@@ -3058,7 +3145,7 @@ bool EngineDocument::openPreview(Engine &other, QSize size, QString *error,
     // A fallback supplies the text, but only the original item is in the spine.
     const auto spineHref = enginelocation::spineHref(fragment);
     const auto section = qstring(fragment->getAttributeValue("Source"));
-    const int item = spineItemIndex(source.position());
+    const int item = spineItemIndex(anchor);
     if (item >= 0 && !section.isEmpty() && source.spineItems().value(item) == section) {
         preview->previewItem = source.source_->bookItem(item);
         preview->book = source.source_->book;
@@ -3163,7 +3250,6 @@ bool EngineDocument::openPreview(Engine &other, QSize size, QString *error,
     // container, so opening a preview never copies the book's assets.
     preview->container = LVContainerRef(
             new SectionContainer(container, cre(packagePath), std::move(previewPackage)));
-    QString anchor = source.position();
     anchor.replace(QRegularExpression("/DocFragment(?:\\[\\d+\\])?"), "/DocFragment[1]");
     settings["position"] = anchor;
     return openSource(std::move(preview), size, settings, error);

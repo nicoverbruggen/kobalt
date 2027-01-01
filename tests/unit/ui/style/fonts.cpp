@@ -6,6 +6,7 @@
 #include "ui/style/theme.h"
 #include "assets/assets.h"
 #include "assets/font_catalog.h"
+#include "font_fixtures.h"
 #include "reader_inputs.h"
 #include "app/reader/settings/appearance_preview.h"
 #include "ui/style/qt_font.h"
@@ -35,12 +36,62 @@ bool drawsWithFile(const QFont &font, const QString &path, const QString &name)
     const auto drawn = renderPrivateText("iiiiWWWW", font).image;
     return !drawn.isNull() && drawn == renderPrivateText("iiiiWWWW", reference).image;
 }
+
+void checkSharedFamilyName()
+{
+    using namespace kobalt::ui;
+    // Model two catalog widths with the same FreeType family and distinct glyphs.
+    QTemporaryDir folder;
+    require(folder.isValid(), "Cannot create shared font family fixture");
+    const auto &assets = kobalt::test::readerAssets();
+    const auto family = QStringLiteral("Side Font");
+    const auto narrow = family + " Condensed";
+    const auto regular = folder.filePath("Regular.ttf");
+    const auto condensed = folder.filePath("Condensed.ttf");
+    const auto bold = folder.filePath("Condensed-Bold.ttf");
+    require(kobalt::test::renamedFontFixture(assets.file("fonts/ebook-core/NV_Charis-Regular.ttf"),
+                                             regular, "NV Charis", family)
+                    && kobalt::test::renamedFontFixture(
+                            assets.file("fonts/ebook-supplemental/NV_Bitter-Regular.ttf"),
+                            condensed, "NV Bitter", family)
+                    && kobalt::test::renamedFontFixture(
+                            assets.file("fonts/ebook-supplemental/NV_Bitter-Bold.ttf"), bold,
+                            "NV Bitter", family),
+            "Cannot prepare fonts with a shared family name");
+    const auto draw = [](const QString &name) {
+        QFont font(name);
+        font.setPixelSize(36);
+        return renderPrivateText("Hamburgefonts", font);
+    };
+    require(registerPrivateInterfaceFont(regular, family), "Cannot register regular control");
+    const auto control = draw(family);
+    forgetPrivateInterfaceFonts(folder.path());
+    require(registerPrivateInterfaceFont(condensed, narrow)
+                    && registerPrivateInterfaceFont(bold, narrow),
+            "Cannot register condensed family");
+    const auto first = draw(narrow);
+    require(!first.image.isNull() && !control.image.isNull() && first.image != control.image
+                    && draw(family).image == first.image,
+            "The shared family name must still work before Regular is selected");
+    require(registerPrivateInterfaceFont(regular, family), "Cannot switch to Regular");
+    const auto switched = draw(family);
+    require(switched.image == control.image && switched.advance == control.advance
+                    && draw(narrow).image == first.image,
+            "Switching from Condensed to Regular must keep both faces distinct");
+    QFont emphasis(family);
+    emphasis.setPixelSize(36);
+    emphasis.setBold(true);
+    require(drawsWithFile(emphasis, bold, "Bold control"),
+            "A matching bold style must still win over a regular face");
+    forgetPrivateInterfaceFonts(folder.path());
+}
 } // namespace
 
 void checkFonts()
 {
     {
         using namespace kobalt::ui;
+        checkSharedFamilyName();
         // A selected folder can replace a same-path face between book openings.
         for (bool loaded : { false, true }) {
             QTemporaryDir folder;

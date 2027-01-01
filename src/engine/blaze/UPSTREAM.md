@@ -391,6 +391,8 @@ Kobalt discovers families for the picker, then registers the selected files in f
 
 Hosts that ship a fixed set of fonts can use [LVFontMetadata](crengine/include/lvfontmetadata.h) to record the same properties ahead of time. `describeFontFace` borrows the typeface name from the inspected face. `makeFontFace` copies the name and supplies the installed file path. This applies to global, single-face files at index zero. Kobalt uses the compiled data only when the verified file digest matches. Device and user fonts still use FreeType discovery.
 
+Blaze exposes the existing `familyName` calculation to hosts through the same header. A static condensed font can have the same FreeType family as its regular face. Grouping by that name before registration hid the condensed option in Kobalt's picker. Discovery and registration now use the same width suffix. By inspection the recorded upstream revision also derives width suffixes in [lvfntman.cpp](crengine/src/lvfntman.cpp). The picker mismatch was specific to Kobalt.
+
 **Code:** `InspectOpenFont` and `RegisterInspectedFont` in [lvfntman.cpp](crengine/src/lvfntman.cpp), used by [engine_document.cpp](adapter/engine_document.cpp).
 
 ### Font faces can register without opening their file

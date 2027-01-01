@@ -14,5 +14,7 @@ struct LVFontMetadata {
     Axis weight, opticalSize, italicAxis, slant, width;
 };
 
+// Name used when registering a static width variant or a variable family.
+lString8 familyName(FT_FaceRec_ *face);
 LVFontMetadata describeFontFace(const LVFontFace &face);
 std::shared_ptr<const LVFontFace> makeFontFace(const lString8 &path, const LVFontMetadata &info);

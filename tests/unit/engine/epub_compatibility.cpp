@@ -65,6 +65,39 @@ std::shared_ptr<ResourceCache> openPublication(EngineDocument &model, const test
     return source;
 }
 
+void checkCondensedFamily()
+{
+    QFile file(test::readerAssets().file("fonts/InstrumentSerif-Regular.ttf"));
+    require(file.open(QIODevice::ReadOnly), "Missing static font");
+    const auto regular = file.readAll();
+    // Static condensed faces can share the regular family name. Set usWidthClass
+    // to Condensed without changing the name records.
+    auto condensed = regular;
+    const auto table = condensed.indexOf("OS/2");
+    require(table > 0, "Missing font width table");
+    const auto offset = qFromBigEndian<quint32>(condensed.constData() + table + 8);
+    require(offset + 8 < quint32(condensed.size()), "Invalid font width table");
+    qToBigEndian<quint16>(3, condensed.data() + offset + 6);
+    QTemporaryDir directory;
+    require(directory.isValid(), "Cannot create font directory");
+    const auto path = directory.filePath("Condensed.ttf");
+    for (bool both : { false, true }) {
+        QFile output(both ? directory.filePath("Regular.ttf") : path);
+        const auto &bytes = both ? regular : condensed;
+        require(output.open(QIODevice::WriteOnly) && output.write(bytes) == bytes.size(),
+                "Cannot write sideloaded font");
+        output.close();
+        auto inputs = test::readerFonts();
+        inputs.sources.sideloadDirectories.prepend(directory.path());
+        EngineDocument model(inputs);
+        bool found = false;
+        for (const auto &font : model.fontCatalog())
+            if (font.files == QStringList{ path } && font.family.endsWith(" Condensed"))
+                found = model.fontFaces().contains(font.family);
+        require(found, "Missing sideloaded condensed family");
+    }
+}
+
 void checkPackageDirection()
 {
     // W3C pkg-dir: a Latin prefix precedes a Hebrew or Arabic title. Neither
@@ -2346,6 +2379,7 @@ int main(int argc, char **argv)
         checkNestingDepth();
         return 0;
     }
+    checkCondensedFamily();
     checkRepeatedBodyMatter();
     checkNarrativeBoundaries();
     require(!entitiesRefused(

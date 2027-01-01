@@ -1006,12 +1006,20 @@ std::unique_ptr<Engine> createEngine(EngineFontInputs fonts)
     return std::make_unique<EngineDocument>(std::move(fonts));
 }
 
+static QString registeredFamily(FT_FaceRec_ *face)
+{
+    return QString::fromUtf8(familyName(face).c_str());
+}
+
 QVector<ReadingFont> discoverInterfaceFonts(const EngineFontInputs &inputs)
 {
-    return discoverReadingFonts(inputs.sources, {}, [&](const QString &file) {
-        const auto *face = bundledFace(inputs.verifiedFontDigests.value(file));
-        return face ? face->description() : FontDescription{};
-    });
+    return discoverReadingFonts(
+            inputs.sources, {},
+            [&](const QString &file) {
+                const auto *face = bundledFace(inputs.verifiedFontDigests.value(file));
+                return face ? face->description() : FontDescription{};
+            },
+            registeredFamily);
 }
 
 EngineDocument::EngineDocument(EngineFontInputs fonts) : fonts_(std::move(fonts))
@@ -1077,7 +1085,7 @@ bool EngineDocument::initializeFonts()
                     if (metadata)
                         lastDiscovery.metadata.insert(file, std::move(metadata));
                 },
-                lookup);
+                lookup, registeredFamily);
         if (!lastDiscovery.fonts.isEmpty())
             lastDiscovery.stamp = stamp;
     }

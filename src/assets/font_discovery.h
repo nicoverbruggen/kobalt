@@ -15,5 +15,6 @@ struct FontDescription
 using FontLookup = std::function<FontDescription(const QString &)>;
 QVector<ReadingFont> discoverReadingFonts(const FontSources &sources,
                                           const ReadingFontInspector &inspect,
-                                          const FontLookup &lookup);
+                                          const FontLookup &lookup,
+                                          QString (*registeredFamily)(FT_FaceRec_ *) = nullptr);
 } // namespace kobalt

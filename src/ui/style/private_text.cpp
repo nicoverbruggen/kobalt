@@ -115,6 +115,7 @@ struct RegisteredFace
     QString file;
     int index;
     bool bold, italic;
+    bool familyFallback = false;
 };
 
 struct Fonts
@@ -515,7 +516,10 @@ const RegisteredFace *registeredFace(const QFont &font)
     for (const auto &face : found.value()) {
         const int score = (face.bold == (font.weight() >= QFont::Bold) ? 1 : 0)
                 + (face.italic == font.italic() ? 2 : 0);
-        if (score > bestScore) {
+        // A condensed face can also answer to the regular family's name.
+        // Prefer the catalog family on a style tie, then keep source order.
+        if (score > bestScore
+            || (score == bestScore && best->familyFallback && !face.familyFallback)) {
             best = &face;
             bestScore = score;
         }
@@ -900,12 +904,14 @@ bool registerPrivateInterfaceFont(const QString &path, const QString &expectedFa
         if (FT_New_Face(state.library, QFile::encodeName(path).constData(), index, &face))
             return failed();
         const QString family = QString::fromUtf8(face->family_name);
-        const RegisteredFace entry{ key, index, bool(face->style_flags & FT_STYLE_FLAG_BOLD),
-                                    bool(face->style_flags & FT_STYLE_FLAG_ITALIC) };
+        RegisteredFace entry{ key, index, bool(face->style_flags & FT_STYLE_FLAG_BOLD),
+                              bool(face->style_flags & FT_STYLE_FLAG_ITALIC) };
         FT_Done_Face(face);
-        pending.append({ family, entry });
-        if (!expectedFamily.isEmpty() && expectedFamily != family && count == 1)
+        if (!expectedFamily.isEmpty() && expectedFamily != family && count == 1) {
             pending.append({ expectedFamily, entry });
+            entry.familyFallback = true;
+        }
+        pending.append({ family, entry });
     }
     if (!state.pending.contains(key)) {
         state.sizes.insert(key, size);
@@ -922,8 +928,10 @@ bool registerPrivateInterfaceFont(const QString &path, const QString &expectedFa
     for (const auto &value : pending) {
         auto &entries = state.registered[value.first];
         bool present = false;
-        for (const auto &entry : entries) {
+        for (auto &entry : entries) {
             if (entry.file == value.second.file && entry.index == value.second.index) {
+                if (!value.second.familyFallback)
+                    entry.familyFallback = false;
                 present = true;
                 break;
             }

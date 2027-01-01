@@ -55,11 +55,6 @@ QString Paths::readingSpeed() const
     return child(directory, "reading-speed.json");
 }
 
-QString Paths::selection() const
-{
-    return child(directory, "config.json");
-}
-
 QString Paths::annotations() const
 {
     return child(directory, "annotations");

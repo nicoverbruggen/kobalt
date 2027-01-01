@@ -287,6 +287,9 @@ static void lastSuccessfulBoot()
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    require(QString::fromLatin1(kobalt::nickel::selectionPath)
+                    == QString::fromLatin1(kobalt::nickel::configDir) + "/config.json",
+            "Kobo selection filename changed");
     sharedBatteryNotification();
     lastSuccessfulBoot();
     QTemporaryDir root;

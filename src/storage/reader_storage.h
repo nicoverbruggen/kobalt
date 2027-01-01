@@ -18,7 +18,6 @@ struct Paths
     QString preferences() const;
     QString syncAccount() const;
     QString readingSpeed() const;
-    QString selection() const;
     QString annotations() const;
     QString customPins() const;
     QString database() const;

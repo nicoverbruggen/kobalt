@@ -53,8 +53,6 @@ int main(int argc, char **argv)
     storage::Paths paths{ temporary.path() + "/state" };
     expect(paths.preferences() == paths.directory + "/reader-settings.json",
            "settings filename compatibility");
-    expect(paths.selection() == paths.directory + "/config.json",
-           "selection filename compatibility");
     expect(paths.annotations() == paths.directory + "/annotations",
            "annotations directory compatibility");
     expect(paths.database() == paths.directory + "/kobalt.sqlite",

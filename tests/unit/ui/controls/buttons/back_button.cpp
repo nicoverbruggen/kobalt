@@ -15,7 +15,7 @@ void checkExitButton(QApplication &app)
         styleRoot(&host);
         BackButton back("Exit Kobalt", &host);
         back.setObjectName("readingMenuReturn");
-        back.setContentsMargins(0, 0, metrics::panel::exitLabelExtraRight, 0);
+        back.setContentsMargins(0, 0, px(6), 0);
         // A late font change must not retain the width measured at construction.
         for (int pixels : { 40, 52 }) {
             setLook(&back, looks::brand(pixels));

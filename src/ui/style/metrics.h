@@ -60,7 +60,6 @@ inline constexpr PxMargins contentMargins{ margins.left() + rowsMargins.left(), 
                                            margins.right() + rowsMargins.right(),
                                            spacing::section };
 inline constexpr Px gap{ 8 }, toolbarGap{ 18 }, toolbarHeight{ 152 };
-inline constexpr Px exitLabelExtraRight{ 6 };
 inline constexpr PxMargins statusMargins{ 12, 0, 15, 0 };
 // The status line's text and the boxes around it grow with large text. The
 // battery's slot follows the icon scale; the battery glyph keeps its size.
@@ -155,7 +154,6 @@ inline constexpr Px labelLeft{ 64 }, labelRight{ 8 };
 namespace choices {
 inline constexpr Px pickerHeader{ 112 }, pickerRow{ 144 };
 inline constexpr Px fontArrowSize{ 40 };
-inline constexpr Px fontRowHeight{ 72 };
 inline constexpr Px fontButtonHeight{ 72 };
 inline constexpr Px fontButtonLeft{ 24 }, fontButtonWidthReserve{ 104 }, fontArrowRight{ 38 };
 inline constexpr Px sampleBase{ 34 }, sampleInkHeight{ 25 }, sampleMinimum{ 28 },

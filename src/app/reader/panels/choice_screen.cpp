@@ -4,7 +4,6 @@
 #include "ui/controls/labels/interface_label.h"
 #include "ui/controls/labels/sample_label.h"
 #include "ui/controls/text.h"
-#include "ui/controls/rows/list_row.h"
 #include "ui/controls/paging.h"
 #include "ui/controls/widget_traits.h"
 #include "ui/controls/panel.h"
@@ -329,11 +328,8 @@ void ChoiceScreen::showChoices(const QString &heading, QVector<Choice> choices,
             changed();
         return;
     }
-    // The selector supplies the shared top edge of its dropdown.
-    setEdges(mode == Mode::Fonts
-                     ? ui::Edges()
-                     : ui::Edges(Qt::LeftEdge) | Qt::RightEdge | Qt::BottomEdge | Qt::TopEdge);
-    setEdgeWidth(mode == Mode::Sizes ? 2 : 1);
+    setEdges({});
+    setEdgeWidth(1);
     items = std::move(choices);
     selectedValue = current;
     page = 0;
@@ -399,29 +395,22 @@ void ChoiceScreen::resizeEvent(QResizeEvent *)
 
 int ChoiceScreen::pageCount() const
 {
-    return mode == Mode::Fonts ? qMax(1, int(fontPages.size()))
-                               : qMax(1, (int(items.size()) + pageSize - 1) / pageSize);
+    return qMax(1, int(fontPages.size()));
 }
 
 int ChoiceScreen::itemIndex(int row) const
 {
-    if (mode == Mode::Fonts) {
-        if (page < 0 || page >= fontPages.size() || row < 0 || row >= fontPages[page].size())
-            return -1;
-        return fontPages[page][row];
-    }
-    return page * pageSize + row;
+    if (page < 0 || page >= fontPages.size() || row < 0 || row >= fontPages[page].size())
+        return -1;
+    return fontPages[page][row];
 }
 
 int ChoiceScreen::pageForIndex(int index) const
 {
-    if (mode == Mode::Fonts) {
-        for (int i = 0; i < fontPages.size(); ++i)
-            if (fontPages[i].contains(index))
-                return i;
-        return 0;
-    }
-    return index / pageSize;
+    for (int i = 0; i < fontPages.size(); ++i)
+        if (fontPages[i].contains(index))
+            return i;
+    return 0;
 }
 
 void ChoiceScreen::layoutChoices()
@@ -430,41 +419,33 @@ void ChoiceScreen::layoutChoices()
         contents->setGeometry(rect());
         return;
     }
-    if (mode == Mode::Fonts) {
-        pageSize = parentWidget() && isPhoneScreen(parentWidget()->size(), ui::density()) ? 6 : 12;
-        fontPages.clear();
-        QStringList sections;
-        for (const auto &item : items)
-            if (!sections.contains(item.section))
-                sections.append(item.section);
-        for (const auto &section : sections) {
-            QVector<int> indices;
-            int help = -1;
-            for (int i = 0; i < items.size(); ++i) {
-                if (items[i].section != section)
-                    continue;
-                if (items[i].placeholder)
-                    help = i;
-                else
-                    indices.append(i);
-            }
-            // Reserve the last cell of the first recommended page for default-font help.
-            if (help >= 0)
-                indices.insert(qMin(pageSize - 1, int(indices.size())), help);
-            for (int first = 0; first < indices.size(); first += pageSize)
-                fontPages.append(indices.mid(first, pageSize));
+    pageSize = parentWidget() && isPhoneScreen(parentWidget()->size(), ui::density()) ? 6 : 12;
+    fontPages.clear();
+    QStringList sections;
+    for (const auto &item : items)
+        if (!sections.contains(item.section))
+            sections.append(item.section);
+    for (const auto &section : sections) {
+        QVector<int> indices;
+        int help = -1;
+        for (int i = 0; i < items.size(); ++i) {
+            if (items[i].section != section)
+                continue;
+            if (items[i].placeholder)
+                help = i;
+            else
+                indices.append(i);
         }
-        return;
+        // Reserve the last cell of the first recommended page for default-font help.
+        if (help >= 0)
+            indices.insert(qMin(pageSize - 1, int(indices.size())), help);
+        for (int first = 0; first < indices.size(); first += pageSize)
+            fontPages.append(indices.mid(first, pageSize));
     }
-    pageSize = qMax(1, int(items.size()));
-    page = 0;
 }
 
 void ChoiceScreen::redraw()
 {
-    if (mode != Mode::Sizes)
-        for (auto *row : sizeRows)
-            row->hide();
     if (mode == Mode::Fonts) {
         redrawFonts();
         return;
@@ -472,46 +453,9 @@ void ChoiceScreen::redraw()
     fontHeader->hide();
     fontPager->hide();
     fontSectionBar->hide();
-    if (mode == Mode::Chapters) {
-        for (auto *button : buttons)
-            button->hide();
-        contents->show();
-        return;
-    }
-    contents->hide();
     for (auto *button : buttons)
         button->hide();
-    while (sizeRows.size() < items.size()) {
-        const int index = sizeRows.size();
-        auto *row = new ui::ListRow(this);
-        row->setCheckable(true);
-        sizeRows.append(row);
-        row->setTitlePixels(metrics::text::body);
-        connect(row, &QPushButton::clicked, this, [this, index] {
-            if (index < items.size() && selected)
-                selected(items[index].value);
-        });
-    }
-    for (int index = 0; index < sizeRows.size(); ++index) {
-        auto *row = sizeRows[index];
-        if (index >= items.size()) {
-            row->hide();
-            continue;
-        }
-        row->setGeometry(2, 2 + index * metrics::list::oneLine, width() - 4,
-                         metrics::list::oneLine);
-        row->setObjectName(items[index].name);
-        row->titleLabel()->setObjectName(items[index].name + "Title");
-        const bool current = items[index].value == selectedValue;
-        row->setTitle(items[index].label);
-        row->setChecked(current);
-        row->setAccessory(current ? ui::ListRow::Accessory{ ui::ListRow::Check{} }
-                                  : ui::ListRow::Accessory{ ui::ListRow::None{} });
-        row->show();
-    }
-
-    if (changed && isVisible())
-        changed();
+    contents->show();
 }
 
 int ChoiceScreen::fontPanelHeight() const

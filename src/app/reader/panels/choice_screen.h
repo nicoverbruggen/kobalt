@@ -4,7 +4,6 @@
 #include "ui/controls/buttons/cell_button.h"
 #include "ui/controls/labels/sample_label.h"
 #include "ui/controls/text.h"
-#include "ui/controls/rows/list_row.h"
 #include "ui/controls/rows/list_header.h"
 #include "ui/controls/paging.h"
 #include "ui/controls/panel.h"
@@ -23,7 +22,7 @@ namespace kobalt {
 class ChoiceScreen : public kobalt::ui::Panel
 {
 public:
-    enum class Mode { Chapters, Fonts, Sizes };
+    enum class Mode { Chapters, Fonts };
     std::function<void(int)> boundaryRequested;
     std::function<QString(int)> pageLabel, printedLabel;
 
@@ -90,7 +89,6 @@ private:
     QVector<QVector<int>> fontPages;
     QVector<QPushButton *> buttons;
     QVector<kobalt::ui::SampleLabel *> labels;
-    QVector<ui::ListRow *> sizeRows;
     QString selectedValue;
     Mode mode = Mode::Chapters;
     int page = 0, pageSize = 1;

@@ -3,7 +3,6 @@
 #include "ui/controls/icons.h"
 #include "ui/controls/labels/sample_label.h"
 #include "ui/controls/text.h"
-#include "ui/controls/rows/list_row.h"
 #include "ui/dialogs/notice_modal.h"
 #include "ui/dialogs/choice_modal.h"
 #include "ui/style/theme.h"
@@ -188,48 +187,15 @@ void checkChoiceScreen(QApplication &app)
             previousInk = ink;
         }
         require(nameBands == 2, "The font grid leaves insufficient height for a two-line name");
+        choices.resize(3);
         choices[2].placeholder = true;
         picker.showChoices("Font", choices, {}, ChoiceScreen::Mode::Fonts);
-        require(!picker.findChild<QLabel *>("font2Title")->isVisible(),
-                "Placeholder label covers its circle");
-        picker.showChoices("Header size",
-                           { { "Off", "off", "sizeOff" },
-                             { "Small", "small", "sizeSmall" },
-                             { "Large", "large", "sizeLarge" } },
-                           "small", ChoiceScreen::Mode::Sizes);
-        require(picker.findChild<QLabel *>("sizeLargeTitle")->isVisible(),
-                "Reused placeholder cell hid a size label");
-    }
-    {
-        using namespace kobalt;
-        using namespace kobalt::ui;
-        QWidget host;
-        host.resize(1072, 1448);
-        host.show();
-        ChoiceScreen picker(&host);
-        picker.setGeometry(20, 20, 600, 4 * metrics::choices::fontRowHeight);
-        const QVector<Choice> choices{ { "Off", "off", "headerOff" },
-                                       { "Small", "small", "headerSmall" },
-                                       { "Medium", "medium", "headerMedium" },
-                                       { "Large", "large", "headerLarge" } };
-        picker.showChoices("Header size", choices, "large", ChoiceScreen::Mode::Sizes);
-        app.processEvents();
-        // The size dropdown has a two-pixel outline above its first choice.
-        int bottom = 2;
-        for (const auto &choice : choices) {
-            auto *button = picker.findChild<QPushButton *>(choice.name);
-            require(button && button->isVisible(), "Size selector hid an available choice");
-            require(button->geometry().top() == bottom, "Size selector left a gap between choices");
-            bottom = button->geometry().bottom() + 1;
-        }
-        require(picker.findChild<QPushButton *>("headerLarge")->isChecked(),
-                "Size selector lost its selected value");
-        auto *current = dynamic_cast<ListRow *>(picker.findChild<QWidget *>("headerLarge"));
-        require(current && current->titleLabel()->font().pixelSize() == int(metrics::text::body),
-                "Size selector text is smaller than its control");
-        const auto selectedImage = current->grab().toImage();
-        current->setAccessory(ListRow::None{});
-        require(current->grab().toImage() != selectedImage,
-                "Size selector has no checkmark on its current choice");
+        auto *title = picker.findChild<QLabel *>("font2Title");
+        require(title && !title->isVisible(), "Placeholder label covers its circle");
+        choices[2].placeholder = false;
+        picker.showChoices("Font", choices, {}, ChoiceScreen::Mode::Fonts);
+        require(picker.findChild<QLabel *>("font2Title") == title && title->isVisible()
+                        && title->text() == choices[2].label,
+                "Reused placeholder cell hid the font name");
     }
 }

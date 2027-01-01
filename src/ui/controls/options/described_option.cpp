@@ -64,11 +64,6 @@ void DescribedOption::setPresentation(const Presentation &value)
     update();
 }
 
-void DescribedOption::setValue(const QString &next)
-{
-    setValue(next, ValueStyle());
-}
-
 void DescribedOption::setDescription(const QString &text)
 {
     if (description == text)

@@ -71,7 +71,6 @@ public:
         }
     };
 
-    void setValue(const QString &value);
     void setValue(const QString &value, const ValueStyle &style);
     // A non-interactive thumbnail shares the row's click target.
     void setPreview(QWidget *widget, QSize size);

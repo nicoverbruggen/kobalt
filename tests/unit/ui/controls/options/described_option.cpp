@@ -166,7 +166,7 @@ void checkDescribedOption(QApplication &app)
         // raised, so values line up whatever their labels' descenders.
         const auto valueBelowCircle = [&optionsHost, &app](const QString &label) {
             kobalt::ui::RadioList list(&optionsHost);
-            list.add("radioValue", label)->setValue("VALUE");
+            list.add("radioValue", label)->setValue("VALUE", {});
             list.resize(700, list.heightForWidth(700));
             list.show();
             app.processEvents();

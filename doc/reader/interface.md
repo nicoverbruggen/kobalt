@@ -137,7 +137,7 @@ The reader centers the arrow in the return button. It aligns the caption using 7
   - Dictionary removal and restoring appearance defaults open over the settings sheet. A notice has one action. A choice has two actions. The primary action is filled and the secondary action is outlined.
   - Actions share padding and stack vertically with the primary first when their labels do not fit in one row. Long labels wrap inside the buttons. The font selector points up toward its picker panel.
 
-- Chapters, bookmarks, dictionary choices, reading header and footer size choices, and acknowledgments share list rows and caption strips.
+- Chapters, bookmarks, dictionary choices, and acknowledgments share list rows and caption strips.
   - One, two and three text lines use shared row heights. Bookmark and annotation rows use the selected reading font for excerpts. The annotation list reserves two excerpt lines per row so it can paginate before requesting text.
   - It fetches only the current page of excerpts and releases those details when the list closes. Bookmarks retain their content-dependent row height. Current rows are inverted, pressed rows use the existing gray highlight, and long titles end with an ellipsis.
   - Moving a pointer over reader controls does not highlight or repaint them. Row press feedback ends on release, including when a list reopens with keyboard focus on that row. Search results also use book-font excerpts and the shared list spacing and dividers.

@@ -40,6 +40,7 @@ public:
         for (auto *option : { automatic, showLibrary }) {
             auto look = option->presentation();
             look.wrapLabel = true;
+            look.balanceDescription = true;
             option->setPresentation(look);
             option->setFocusPolicy(Qt::StrongFocus);
             panel->rows()->addWidget(option);

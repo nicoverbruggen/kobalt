@@ -7,6 +7,11 @@ inline const QString userExtensions = QStringLiteral("/mnt/ext1/system/config/ex
 inline const QString firmwareExtensions = QStringLiteral("/ebrmain/config/extensions.cfg");
 QString associationRecord();
 
+bool hasPriorProfile(const QString &profile);
+bool takeIntegrationOffer(const QString &profile, bool firstLauncherStart,
+                          const QString &extensionsPath, const QString &recordPath,
+                          const QString &firmwarePath = firmwareExtensions);
+
 struct IntegrationChoices
 {
     bool automatic;

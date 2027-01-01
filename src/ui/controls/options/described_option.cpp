@@ -50,7 +50,8 @@ bool DescribedOption::Presentation::operator==(const Presentation &other) const
             && descriptionPadding == other.descriptionPadding
             && indicatorSize == other.indicatorSize && pressedFill == other.pressedFill
             && leadingIndicator == other.leadingIndicator && opticalLabel == other.opticalLabel
-            && valueBelowLabel == other.valueBelowLabel && wrapLabel == other.wrapLabel;
+            && valueBelowLabel == other.valueBelowLabel && wrapLabel == other.wrapLabel
+            && balanceDescription == other.balanceDescription;
 }
 
 void DescribedOption::setPresentation(const Presentation &value)
@@ -469,6 +470,7 @@ void DescribedOption::paintEvent(QPaintEvent *)
             painter,
             QRect(textLeft, descriptionTop(textWidth) + valueHeight() + textOffset, textWidth,
                   height() - descriptionTop(textWidth) - valueHeight() - textOffset),
-            description);
+            appearance.balanceDescription ? balancedInterfaceText(description, labelFont, textWidth)
+                                          : description);
 }
 } // namespace kobalt::ui

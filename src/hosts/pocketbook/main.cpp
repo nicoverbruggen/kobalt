@@ -11,6 +11,7 @@
 #include "home_return.h"
 #include "instance_lock.h"
 #include "integration.h"
+#include "launcher.h"
 #include "associations.h"
 #include "network.h"
 #include "hosts/shared/updates/ota.h"
@@ -113,7 +114,8 @@ class Window final : public QStackedWidget
     Q_OBJECT
 public:
     Window(storage::Paths paths, EngineFontInputs fonts, QString placeholder, QString books,
-           bool launchedForBook, const readerota::Installation &running, const QUrl &feed)
+           bool launchedForBook, bool restarting, bool offerIntegration,
+           const readerota::Installation &running, const QUrl &feed)
         : external(launchedForBook),
           preferencesPath(paths.preferences()),
           bookFolder(std::move(books)),
@@ -319,7 +321,7 @@ public:
                 // Invalidate the queued progress read and its first-paint callback.
                 homeProgress.reset();
                 finishOpening();
-                if (!homeReturn.toLibrary(libraryEnabled))
+                if (!homeReturn.toLibrary(libraryEnabled || tryingLibrary))
                     homeReturn.request();
             }
             controller.close();
@@ -334,7 +336,7 @@ public:
             ++launch;
             backgrounded = false;
             // A launch during the reader's save already chose Applications.
-            if (!homeReturn.toLibrary(libraryEnabled) && !closing && !failed
+            if (!homeReturn.toLibrary(libraryEnabled || tryingLibrary) && !closing && !failed
                 && nextHomeBook.isEmpty())
                 homeReturn.request();
             // The e-ink panel already has the last frame. Do not copy it or
@@ -356,7 +358,12 @@ public:
             auto *reader = controller.window();
             opened = controller.path();
             homeReturn.setOrigin(HomeReturn::Origin::Reader);
-            reader->returnHome = [this] { backgroundBook(); };
+            reader->returnHome = [this] {
+                if (tryingLibrary)
+                    controller.window()->close();
+                else
+                    backgroundBook();
+            };
             markCurrentBook(opened, true);
             // A firmware launch can also have a tile in Kobalt Library.
             store.setOpened(opened);
@@ -434,7 +441,7 @@ public:
                 [this](const QString &error) {
                     failed = true;
                     releaseFrame();
-                    if (!homeReturn.toLibrary(libraryEnabled)) {
+                    if (!homeReturn.toLibrary(libraryEnabled || tryingLibrary)) {
                         showError(error);
                         return;
                     }
@@ -445,8 +452,10 @@ public:
                     setCurrentWidget(start);
                     start->showLibraryError(error);
                 });
-        if (!external)
-            showApplication();
+        if (offerIntegration && !preferences.contains("pocketbook_standalone_mode"))
+            showIntegration(false);
+        else if (!external)
+            showApplication(restarting);
     }
 
 #ifdef KOBALT_DEVICE_EVAL
@@ -875,18 +884,34 @@ private:
 
     void openExternalBook(const QString &path)
     {
+        tryingLibrary = false;
         external = true;
         finishOpening();
         start->setReaderPreferences(controller.preferences());
         openBook(path);
     }
 
-    void showApplication()
+    void showApplication(bool restarting = false)
     {
-        if (libraryEnabled)
+        // The launcher cannot start an update. A non-firmware restart resumes
+        // the shelf or a book opened there, even when the next launch uses the menu.
+        tryingLibrary = restarting && !libraryEnabled;
+        if (libraryEnabled || tryingLibrary) {
             showLibrary();
-        else
-            showIntegration(false);
+            return;
+        }
+        if (!launcher) {
+            launcher = new Launcher(
+                    this, start,
+                    [this] {
+                        tryingLibrary = true;
+                        showLibrary();
+                    },
+                    [this] { showIntegration(false); }, [this] { close(); });
+            addWidget(launcher);
+        }
+        setCurrentWidget(launcher);
+        launcher->setFocus();
     }
 
     void resumeApplication()
@@ -1165,7 +1190,7 @@ private:
             if (fromLibrary)
                 setCurrentWidget(start);
             else
-                close();
+                showApplication();
         };
         connect(notice->apply, &QPushButton::clicked, this, [this, notice, fromLibrary, initial] {
             saveIntegration(fromLibrary, initial, notice->choices());
@@ -1228,8 +1253,9 @@ private:
                                                     : "reader.settings_write_error_description");
                                 } else {
                                     libraryEnabled = selected.showLibrary;
+                                    tryingLibrary = false;
                                     if (!selected.showLibrary)
-                                        close();
+                                        showApplication();
                                     else if (fromLibrary)
                                         setCurrentWidget(start);
                                     else
@@ -1258,7 +1284,9 @@ private:
     bool layoutRepairPending = false;
     QTimer interactionTimer;
     storage::RecordWriter artworkWrites;
-    Integration *integrationNotice = nullptr;
+    Launcher *launcher = nullptr;
+    bool tryingLibrary = false;
+    QPointer<Integration> integrationNotice;
     bool libraryEnabled = false;
     storage::RecordWriter writes{ storage::RecordWriter::Delivery::All };
     std::shared_ptr<HomeProgress> homeProgress;
@@ -1546,6 +1574,9 @@ int main(int argc, char **argv)
     const auto profile = benchmark.directory + "/profile";
 #else
     const auto profile = installation.filePath("profile");
+    // Diagnostics and update confirmation can create profile evidence themselves.
+    const bool firstLauncherStart = owner && !external && !inherited && running.slot.isEmpty()
+            && !pocketbook::hasPriorProfile(profile);
 #endif
     std::future<bool> verification;
     if (owner && ui::initializeOpeningFonts(assets)) {
@@ -1615,8 +1646,12 @@ int main(int argc, char **argv)
         return 2;
     }
 #ifdef KOBALT_DEVICE_EVAL
+    const bool offerIntegration = false;
     const auto books = benchmark.directory + "/kobalt-eval";
 #else
+    const bool offerIntegration = pocketbook::takeIntegrationOffer(
+            profile, firstLauncherStart && !updated, pocketbook::userExtensions,
+            pocketbook::associationRecord());
     const QString books = QFileInfo(QStringLiteral("/mnt/ext1/books")).isDir()
             ? QStringLiteral("/mnt/ext1/books")
             : QStringLiteral("/mnt/ext1/Books");
@@ -1631,8 +1666,9 @@ int main(int argc, char **argv)
     fonts.sources.sideloadDirectories.append(QStringLiteral("/mnt/ext1/system/fonts"));
     const auto fontCount = int(fonts.sources.bundled.size());
     mark("engine_inputs");
-    auto host = std::make_unique<pocketbook::Window>(
-            paths, std::move(fonts), interfaceFont.family(), books, external, running, feed);
+    auto host = std::make_unique<pocketbook::Window>(paths, std::move(fonts),
+                                                     interfaceFont.family(), books, external,
+                                                     inherited, offerIntegration, running, feed);
     auto &window = *host;
     instance.handleRequests(
             window, [&window](const QString &path) { return window.openFromHome(path); },

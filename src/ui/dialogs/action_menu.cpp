@@ -244,7 +244,7 @@ ActionMenu::ActionMenu(QWidget *parent, const ActionMenuHeader &header,
         topLayout->addWidget(cell);
         const auto action = headerAction.triggered;
         connect(cell, &QPushButton::clicked, this, [this, action] {
-            if (dismissed)
+            if (dismissOnAction && dismissed)
                 dismissed();
             action();
         });
@@ -277,7 +277,7 @@ ActionMenu::ActionMenu(QWidget *parent, const ActionMenuHeader &header,
         rowsLayout->addWidget(row);
         const auto triggered = item.triggered;
         connect(row, &QPushButton::clicked, this, [this, triggered] {
-            if (dismissed)
+            if (dismissOnAction && dismissed)
                 dismissed();
             if (triggered)
                 triggered();

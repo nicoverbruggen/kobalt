@@ -129,11 +129,56 @@ static void inkViewLimits(const QTemporaryDir &directory)
 }
 
 // Restore both EPUB defaults and preserve changes made in PocketBook.
+static void firstLaunch()
+{
+    QTemporaryDir directory;
+    if (!directory.isValid())
+        qFatal("Could not create launcher profile");
+    const auto profile = directory.path();
+    const auto extensions = directory.filePath("extensions.cfg");
+    const auto record = directory.filePath("reader-associations.json");
+    const auto firmware = directory.filePath("firmware.cfg");
+    const QByteArray original = "epub:@EPUB_file:1:reader.app:ICON_EPUB\n";
+    put(extensions, original);
+    const auto offer = [&](bool launcher) {
+        return takeIntegrationOffer(profile, launcher && !hasPriorProfile(profile), extensions,
+                                    record, firmware);
+    };
+    if (!offer(true) || offer(true) || get(extensions) != original || QFile::exists(record))
+        qFatal("Offer integration once without changing defaults, even after dismissal");
+
+    const auto fresh = [&] {
+        if (!QFile::remove(directory.filePath(".launcher-started")))
+            qFatal("Missing first-launch marker");
+    };
+    fresh();
+    if (offer(false) || offer(true))
+        qFatal("Opening a book first must skip setup on both launches");
+    for (const auto *name : { "config", ".reader-build", "diagnostics" }) {
+        fresh();
+        put(directory.filePath(name), {});
+        if (offer(true) || !QFile::remove(directory.filePath(name)) || offer(true))
+            qFatal("An existing profile must never be treated as a first launch");
+    }
+    fresh();
+    put(record, "{}");
+    if (offer(true) || !QFile::remove(record) || offer(true))
+        qFatal("Respect previous reader choices");
+    fresh();
+    put(extensions, "epub:@EPUB_file:1:kobalt.app,reader.app:ICON_EPUB\n");
+    if (offer(true))
+        qFatal("Skip setup when Kobalt is already the default");
+    put(extensions, original);
+    if (offer(true))
+        qFatal("Changing defaults later must not trigger setup");
+}
+
 int main()
 {
     QTemporaryDir directory;
     if (!directory.isValid())
         qFatal("Could not create fixture directory");
+    firstLaunch();
     joinedPdfRow(directory);
     inkViewEntries(directory);
     inkViewLimits(directory);

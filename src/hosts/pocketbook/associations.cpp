@@ -94,6 +94,25 @@ QString associationRecord()
             : QStringLiteral("/mnt/ext1/applications/kobalt/installation/reader-associations.json");
 }
 
+bool hasPriorProfile(const QString &profile)
+{
+    return QFileInfo::exists(profile + "/config") || QFileInfo::exists(profile + "/.reader-build")
+            || QFileInfo::exists(profile + "/diagnostics");
+}
+
+bool takeIntegrationOffer(const QString &profile, bool firstLauncherStart,
+                          const QString &extensionsPath, const QString &recordPath,
+                          const QString &firmwarePath)
+{
+    // Count direct book opens too. Consume the offer before showing any UI,
+    // including when the user dismisses it without saving either preference.
+    QFile marker(profile + "/.launcher-started");
+    if (!marker.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+        return false;
+    return firstLauncherStart && !QFileInfo::exists(recordPath)
+            && !defaultForEpub(extensionsPath, firmwarePath);
+}
+
 bool defaultForEpub(const QString &extensionsPath, const QString &firmwarePath)
 {
     Handlers handlers;

@@ -41,6 +41,7 @@ public:
         // Narrow field lists keep the complete label above its sample value.
         bool valueBelowLabel = false;
         bool wrapLabel = false;
+        bool balanceDescription = false;
         bool operator==(const Presentation &other) const;
     };
 

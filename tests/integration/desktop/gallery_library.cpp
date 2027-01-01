@@ -7,6 +7,7 @@
 #include "ui/style/widget_theme.h"
 
 #include "fixture.h"
+#include "hosts/pocketbook/launcher.h"
 
 using namespace desktop_tests;
 
@@ -334,6 +335,29 @@ void ScreenshotTests::pocketbookIntegration()
     QCOMPARE(libraryHint->text(), strings::get("pocketbook.change_library"));
     QVERIFY(capture(fixture, name + "integration"));
     delete notice;
+    {
+        int trials = 0, settings = 0, exits = 0;
+        pocketbook::Launcher launcher(
+                &page, &pocketbookLibrary, [&] { ++trials; }, [&] { ++settings; },
+                [&] { ++exits; });
+        launcher.setGeometry(page.rect());
+        launcher.show();
+        launcher.raise();
+        auto *menu = launcher.findChild<QWidget *>("modalBackdrop");
+        QVERIFY(menu);
+        QVERIFY(capture(fixture, name + "launcher"));
+        launcher.findChild<QPushButton *>("pocketbookTryLibrary")->click();
+        launcher.findChild<QPushButton *>("pocketbookIntegration")->click();
+        QCOMPARE(trials, 1);
+        QCOMPARE(settings, 1);
+        QCOMPARE(exits, 0);
+        launcher.findChild<QPushButton *>("pocketbookExit")->click();
+        QCOMPARE(exits, 1);
+        QTest::keyClick(menu, Qt::Key_Escape);
+        QCOMPARE(exits, 2);
+        QTest::mouseClick(menu, Qt::LeftButton, Qt::NoModifier, QPoint(3, 3));
+        QCOMPARE(exits, 3);
+    }
     pocketbook::Integration firstLaunch(&page, &pocketbookLibrary, { false, false });
     firstLaunch.show();
     auto *defaultReader = firstLaunch.findChild<QCheckBox *>("pocketbookDefaultReader");

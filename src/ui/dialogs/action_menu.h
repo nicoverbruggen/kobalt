@@ -43,6 +43,9 @@ public:
     // right, such as Rename. Choosing it dismisses the menu first, as a row does.
     ActionMenu(QWidget *parent, const ActionMenuHeader &header,
                const QVector<ActionMenuItem> &items, const ActionMenuItem &headerAction = {});
+    // A persistent launcher only dismisses on Escape or a backdrop tap.
+    bool dismissOnAction = true;
+
     QPushButton *action(const QString &name) const;
 
     const QVector<QPushButton *> &actions() const { return rows; }

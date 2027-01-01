@@ -3,7 +3,7 @@
 The reader centers the arrow in the return button. It aligns the caption using 75% of the font’s cap height and 25% of its x-height. Back and Library share the same baseline.
 
 - The arrow and title share a pressed state, with a 6-point gap between the visible arrow and text and a divider after the label.
-  - On Kobo, Tolino and PocketBook, the top left button follows Show Kobalt Library, including for a book opened directly from the device. When enabled, Library closes the book and opens the shelf. When disabled, Back closes the book on Kobo and Tolino. On PocketBook, Back saves the page and backgrounds the live reader.
+  - On Kobo, Tolino and PocketBook, the top left button follows Show Kobalt Library, including for a book opened directly from the device. When enabled, Library closes the book and opens the shelf. When disabled, Back closes the book on Kobo and Tolino. On PocketBook, Back saves the page and backgrounds the live reader for a book opened from PocketBook. In a Try Library session, Back closes the book and returns to the shelf.
 
 - List rows use a slightly lighter shade for subtitles in the light theme. The dark theme uses its secondary text color. Selected rows keep the same contrast for the title and subtitle.
 

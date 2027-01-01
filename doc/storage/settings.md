@@ -15,7 +15,7 @@ The reader saves global preferences in `reader-settings.json` by default. On pac
 
 Every key below is optional and keeps settings schema 1. Missing or invalid values use the default. Older builds ignore keys they do not know, unless a row says otherwise.
 
-On PocketBook, `pocketbook_standalone_mode` holds Show Kobalt Library. This Boolean defaults to off. It controls whether the Applications tile opens Kobalt's Library. The firmware's EPUB associations are independent.
+On PocketBook, `pocketbook_standalone_mode` holds Show Kobalt Library. This Boolean defaults to off. It controls whether the Applications tile opens Kobalt's Library. The firmware's EPUB associations are independent. PocketBook creates an empty `profile/.launcher-started` marker on first use, including a direct book opening. This keeps System Integration from appearing again after dismissal. Existing settings directories, diagnostics, reader build markers and association records also suppress the offer on upgrade.
 
 Kobo and Android store the selected update channel in `update_channel`. Values are `stable`, `beta` and `nightly`. Missing or invalid values use Stable on release candidates and final builds and Beta on other builds. Before v1.0-RC.1, a stored Stable choice uses Beta without changing the saved value. `automatic_update_checks` is `true` when Daily is chosen. A missing value means off. `last_automatic_update_check` holds the local date of the last automatic check, so Kobalt checks at most once a day.
 

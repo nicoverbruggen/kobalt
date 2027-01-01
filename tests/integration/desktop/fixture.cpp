@@ -187,9 +187,143 @@ bool largeTextVariant()
     return tag && QByteArray(tag).endsWith("-large");
 }
 
+// Defines every word, so lookups reach My Words without an installed dictionary.
+class DefiningDictionary final : public DictionaryService
+{
+public:
+    QVector<DictionaryChoice> choices() const override
+    {
+        return { { "fixture", "English fixture", "en", true } };
+    }
+
+    bool select(const QString &, const QString &, QString *) override { return true; }
+
+    DictionaryResult lookup(const QString &, const QString &word) override
+    {
+        DictionaryResult result;
+        result.word = word;
+        result.received = result.restored = true;
+        result.dictionary = "English fixture";
+        result.dictionaryId = "fixture";
+        // A name from the book has no entry.
+        if (word != "Kaladin")
+            result.html = "<p><b>" + word.toHtmlEscaped()
+                    + "</b> A word the test dictionary defines.</p>";
+        return result;
+    }
+};
+
 void defineEveryWord(ReaderHostServices &services)
 {
     services.integrations.dictionary = [] { return std::make_unique<DefiningDictionary>(); };
+}
+
+// Invented books and authors exercise series, sorting and cover layouts.
+// The missing folder keeps the start-up check from rescanning the books.
+void Fixture::prepareLibrary(bool reading, bool recentBooks)
+{
+    struct Run
+    {
+        const char *series, *author;
+        QStringList titles;
+        QColor color;
+        double megabytes;
+    };
+
+    const QVector<Run> runs{
+        { "The Neralis Cycle",
+          "Aven Teral",
+          { "Lanterns over Neralis", "The Glass Orchard", "A Map of Quiet Rivers",
+            "The Seventh Weather", "When the Copper Moons Return" },
+          QColor("#1e3a5a"),
+          9 },
+        { "The Clockwork Marsh",
+          "Mira Vennik",
+          { "The Clockwork Marsh", "The Brass Heron", "An Invitation from the Tides",
+            "The Silent Ferry", "Twelve Keys for Winter", "The Cartographer's Bell",
+            "Where the Moss Remembers", "A Door beneath the Rain" },
+          QColor("#c04a6a"),
+          1.2 },
+        { "The Amber Compass",
+          "Oren Kelwick",
+          { "North of the Amber Compass", "A Crown of Paper Birds", "The Travelling Harbour",
+            "The Last Bridge to Velora", "The Compass Comes Home" },
+          QColor("#2a3a8a"),
+          0.8 },
+        { "Postcards from Tessel",
+          "Sela Dornet",
+          { "A Small Trouble in Tessel", "The Mayor's Missing Tuesday",
+            "Tea with the Weather Bureau", "The Unlicensed Comet", "A Parcel for Yesterday",
+            "The Museum of Almost Everything", "Three Unreasonable Umbrellas", "The Midnight Queue",
+            "The Borrowed Lighthouse", "A Very Local Eclipse", "The Committee for Lost Socks",
+            "Tessel at Closing Time" },
+          QColor("#3a6a2a"),
+          0.6 },
+        { "The Veylan Routes",
+          "Jorin Astrel",
+          { "Departure from Veylan", "The Empty Transit", "Signals through the Salt",
+            "The Long Way to Oravel", "All Routes Lead to Morning" },
+          QColor("#5a3a1a"),
+          3 },
+        { "",
+          "Aven Teral",
+          { "The Orchard beyond the Weather", "A House for Unwritten Letters" },
+          QColor("#6a2a2a"),
+          2 },
+    };
+    QDir().mkpath(directory.path() + "/library-covers");
+    QJsonArray books;
+    int number = 0;
+    for (const auto &run : runs)
+        for (int i = 0; i < run.titles.size(); ++i, ++number) {
+            const auto key = QString("/kobalt-fixture-library/%1.epub").arg(number);
+            const auto cover = QString("cover-%1.png").arg(number);
+            QImage image(240, 360, QImage::Format_RGB32);
+            image.fill(run.color.lighter(100 + 12 * (i % 4)));
+            QPainter painter(&image);
+            painter.setPen(Qt::white);
+            painter.setFont(QFont(ui::interfaceFont().family(), 22));
+            painter.drawText(image.rect().adjusted(16, 16, -16, -16),
+                             Qt::AlignTop | Qt::TextWordWrap, run.titles[i]);
+            painter.end();
+            image.save(directory.path() + "/library-covers/" + cover);
+            QJsonObject book{ { "key", key },
+                              { "folder", "/kobalt-fixture-library" },
+                              { "name", run.titles[i] + ".epub" },
+                              { "title", run.titles[i] },
+                              { "author", run.author },
+                              { "cover", cover },
+                              { "size", run.megabytes * (1 + i % 3) * 1024 * 1024 },
+                              { "added", double(1700000000000LL + number * 1000) },
+                              { "metadata", library::metadataVersion } };
+            if (*run.series) {
+                book["series"] = run.series;
+                book["series_index"] = i + 1;
+            }
+            // Reading the first series: two finished, the third in progress.
+            if (reading && number < 3) {
+                book["opened"] = double(1710000000000LL + number * 1000);
+                book["percent"] = number < 2 ? 100 : 38;
+                book["finished"] = number < 2;
+            }
+            if (recentBooks && number < 14) {
+                const auto path = directory.filePath(QString::number(number) + ".epub");
+                QVERIFY(QFile::copy(desktop_tests::book, path));
+                book["key"] = path;
+                // Keep the familiar five titles first, with more books for wide screens.
+                const int order = number < 3 || number == 5 || number == 13 ? number + 14 : number;
+                book["opened"] = double(1710000000000LL + order * 1000);
+                book["percent"] = (number * 17 + 12) % 100;
+                book["finished"] = false;
+            }
+            books.append(book);
+        }
+    storage::writeJson(directory.path() + "/library.json",
+                       QJsonObject{ { "schema", 1 },
+                                    { "folders",
+                                      QJsonArray{ QJsonObject{ { "key", "/kobalt-fixture-library" },
+                                                               { "label", "Books" } } } },
+                                    { "books", books } });
 }
 
 void variants()

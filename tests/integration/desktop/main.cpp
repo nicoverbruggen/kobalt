@@ -1,6 +1,8 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "support/screenshot_gallery.h"
+#include "support/screenshot_runner.h"
 #include "build_info.h"
 
 using namespace desktop_tests;

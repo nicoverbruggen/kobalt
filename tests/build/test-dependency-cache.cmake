@@ -37,8 +37,8 @@ expect("cache STREQUAL \"${TEST_ROOT}/export/build/dependency-cache\"" "A tree w
 kobalt_dependency_cache_root("${repository}" "/elsewhere/cache" cache)
 expect("cache STREQUAL \"/elsewhere/cache\"" "An explicit cache path was ignored")
 
-# A fixture dependency project. Each build counts itself, holds the lock for a
-# moment and fails while the FAIL file exists.
+# Record each attempted build, including the one that fails. Only the two
+# competing processes need time to overlap while one holds the lock.
 set(source "${TEST_ROOT}/recipes")
 set(cache "${TEST_ROOT}/cache")
 set(count "${TEST_ROOT}/builds")
@@ -50,8 +50,11 @@ add_custom_target(fixture ALL COMMAND "${CMAKE_COMMAND}" "-DENTRY=${KOBALT_DEPEN
     "-DCOUNT=${FIXTURE_COUNT}" "-DFAIL=${FIXTURE_FAIL}" -P "${CMAKE_CURRENT_SOURCE_DIR}/step.cmake")
 ]=])
 file(WRITE "${source}/step.cmake" [=[
-file(APPEND "${COUNT}" "build\n")
-execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 2)
+get_filename_component(key "${ENTRY}" NAME)
+file(APPEND "${COUNT}" "${key}\n")
+if(key STREQUAL "shared")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 2)
+endif()
 if(EXISTS "${FAIL}")
     message(FATAL_ERROR "Fixture build failed")
 endif()
@@ -74,10 +77,11 @@ function(build key output)
     set(${output} "${result}" PARENT_SCOPE)
     set(${output}_log "${log}" PARENT_SCOPE)
 endfunction()
-function(builds output)
-    file(STRINGS "${count}" lines)
-    list(LENGTH lines total)
-    set(${output} ${total} PARENT_SCOPE)
+function(expect_builds expected)
+    file(STRINGS "${count}" actual)
+    if(NOT actual STREQUAL expected)
+        message(FATAL_ERROR "Expected builds [${expected}], got [${actual}]")
+    endif()
 endfunction()
 
 # Two processes that need the same missing key: one builds, the other waits
@@ -87,12 +91,13 @@ execute_process(COMMAND sh -c [=[
     "$1" -DKEY=shared -P "$2/build.cmake" > "$2/first.log" 2>&1 & first=$!
     sleep 0.5
     "$1" -DKEY=shared -P "$2/build.cmake" > "$2/second.log" 2>&1 & second=$!
-    wait $first || exit 1
-    wait $second || exit 1
+    status=0
+    wait "$first" || status=1
+    wait "$second" || status=1
+    exit "$status"
 ]=] fixture "${CMAKE_COMMAND}" "${TEST_ROOT}" RESULT_VARIABLE result)
 expect("result EQUAL 0" "A concurrent dependency build failed")
-builds(total)
-expect("total EQUAL 1" "Two processes built the same dependency set: ${total} builds")
+expect_builds("shared")
 file(READ "${TEST_ROOT}/first.log" first)
 file(READ "${TEST_ROOT}/second.log" second)
 set(logs "${first}${second}")
@@ -100,21 +105,26 @@ expect("logs MATCHES \"Waiting for another build of dependency set shared\"" "Th
 expect("EXISTS \"${cache}/shared/complete\"" "A finished dependency set was not published")
 expect("EXISTS \"${cache}/shared/install/lib/libfixture.a\"" "The published dependency set is incomplete")
 build(shared result)
-builds(total)
-expect("result EQUAL 0 AND total EQUAL 1" "A published dependency set was built again")
+expect("result EQUAL 0" "A published dependency set could not be reused")
+expect_builds("shared")
 
 # A failed build is never published, and the next attempt builds it again.
 settings(failing)
 file(WRITE "${fail}" "")
 build(failing result)
 expect("NOT result EQUAL 0" "A failed dependency build reported success")
+expect_builds("shared;failing")
 expect("result_log MATCHES \"was not published\"" "A failed dependency build gave no reason: ${result_log}")
 expect("NOT EXISTS \"${cache}/failing/complete\"" "A failed dependency build was published")
+expect("NOT EXISTS \"${cache}/failing/install/lib/libfixture.a\"" "A failed dependency build installed the fixture")
 file(REMOVE "${fail}")
 file(WRITE "${cache}/failing/sentinel" "partial")
 build(failing result)
 expect("result EQUAL 0 AND EXISTS \"${cache}/failing/complete\"" "A failed dependency set was not rebuilt")
 expect("EXISTS \"${cache}/failing/sentinel\"" "A partial build from the same recipes was not resumed")
+expect_builds("shared;failing;failing")
+file(READ "${cache}/failing/install/lib/libfixture.a" library)
+expect("library STREQUAL \"fixture\"" "The resumed build did not install the fixture")
 
 # A partial build from another recipe directory starts again.
 settings(moved)
@@ -124,6 +134,9 @@ file(WRITE "${cache}/moved/sentinel" "foreign")
 build(moved result)
 expect("result EQUAL 0 AND EXISTS \"${cache}/moved/complete\"" "A partial build from another checkout was not rebuilt")
 expect("NOT EXISTS \"${cache}/moved/sentinel\"" "A partial build from another checkout was reused")
+expect_builds("shared;failing;failing;moved")
+file(READ "${cache}/moved/install/lib/libfixture.a" library)
+expect("library STREQUAL \"fixture\"" "The new build did not install the fixture")
 
 # Downloads are verified before they are published, and on every use.
 set(downloads "${cache}/downloads")

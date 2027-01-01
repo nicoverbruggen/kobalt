@@ -1,5 +1,6 @@
 #include "ui/dialogs/modal_overlay.h"
 #include "fixture.h"
+#include "support/screenshot_gallery.h"
 
 namespace desktop_tests {
 QString screenshotDevice(int preset)

@@ -4,6 +4,7 @@
 #include "suite.h"
 
 #include "fixture.h"
+#include "support/screenshot_gallery.h"
 #include "support/epub_fixture.h"
 
 using namespace desktop_tests;

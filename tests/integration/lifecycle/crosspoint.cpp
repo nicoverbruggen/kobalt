@@ -897,7 +897,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
         QVERIFY(status->text().isEmpty());
         readServer(false);
         QCOMPARE(remoteItem.value("note").toString(), QString("Revised"));
-        QVERIFY(marks->recolor(row.id, "pink"));
+        QVERIFY(marks->updateAppearance(row.id, "pink", {}));
         run();
         readServer(false);
         QCOMPARE(remoteItem.value("note").toString(), QString("Revised"));
@@ -1376,7 +1376,7 @@ void ReaderLifecycleTests::kosyncCrosspointClippings()
     QVERIFY(original.marks()->detail(sampleId, &freshRow));
     QCOMPARE(original.pins()->bookmarks().size(), 1);
     // Changing only the color must leave the reader's page and word anchors intact.
-    QVERIFY(original.marks()->recolor(sampleId, "pink"));
+    QVERIFY(original.marks()->updateAppearance(sampleId, "pink", {}));
     exchange(first);
     QJsonObject recolored;
     otherReader.sync().syncClient()->clippings(

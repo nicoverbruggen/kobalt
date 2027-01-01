@@ -299,7 +299,7 @@ void AppearancePanel::installHeaderFooter(QWidget *custom, QVBoxLayout *customRo
     customRows->addLayout(cards);
     // The presets are a choice of their own; keep them apart from the slots.
     customRows->addSpacing(metrics::spacing::section);
-    slotMap = new SlotMap(custom, true);
+    slotMap = new SlotMap(custom);
     customRows->addItem(new PagePreviewItem(slotMap));
     customRows->setStretch(customRows->count() - 1, 1);
     slotHint = new ui::InterfaceLabel(strings::get("header_footer.custom_hint"), custom);

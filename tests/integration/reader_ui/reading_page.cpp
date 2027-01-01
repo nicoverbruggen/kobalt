@@ -380,9 +380,10 @@ void ReaderUiTests::stripSizesIgnoreInterfaceText()
         ui::setDensity(ppi);
         ui::setInterfaceTextSize(100);
         ReadingPage page(nullptr, [] { });
-        page.slotContents[0].text = "09:04";
-        page.slotContents[5].text = "42%";
-        reader::SlotMap preview(nullptr, false);
+        // Empty slots show an interface label that follows the interface text size.
+        for (int slot = 0; slot < headerfooter::slotCount; ++slot)
+            page.slotContents[slot].text = headerfooter::footerSlot(slot) ? "42%" : "09:04";
+        reader::SlotMap preview(nullptr);
         preview.resize(ui::px(900), preview.sizeHint().height());
         preview.show();
         for (int size = smallSize; size <= maximumSize; ++size) {
@@ -432,7 +433,7 @@ void ReaderUiTests::chapterPageSurvivesLongTitles()
     palette.setColor(QPalette::WindowText, dark ? Qt::white : Qt::black);
     page.setPalette(palette);
     page.chrome.progressBar = false;
-    reader::SlotMap preview(nullptr, false);
+    reader::SlotMap preview(nullptr);
     preview.setPalette(palette);
     preview.resize(ui::px(1000), preview.sizeHint().height());
     preview.show();
@@ -583,7 +584,7 @@ void ReaderUiTests::pageCountBesideLongTitle()
     page.chrome.progressBar = false;
     page.chrome.slotFields = { Field::BookTitle, Field::Time, Field::BookPage,
                                Field::Chapter,   Field::Time, Field::ChapterPage };
-    reader::SlotMap preview(nullptr, false);
+    reader::SlotMap preview(nullptr);
     preview.setPalette(palette);
     preview.resize(page.width(), preview.sizeHint().height());
     preview.show();

@@ -920,16 +920,7 @@ bool annotationDatabaseEnabled()
         return false;
     if (option == "1")
         return true;
-#ifdef KOBALT_SQLITE_ANNOTATIONS_DEFAULT
     return KOBALT_SQLITE_ANNOTATIONS_DEFAULT != 0;
-#else
-    return true;
-#endif
-}
-
-QString AnnotationDatabase::path(const QString &root)
-{
-    return storage::Paths{ root }.database();
 }
 
 bool AnnotationDatabase::legacy(const QString &folder, QVector<Highlight> *rows, QString *error)

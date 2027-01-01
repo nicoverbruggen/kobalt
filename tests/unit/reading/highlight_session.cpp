@@ -164,7 +164,7 @@ int main(int argc, char **argv)
                     require(marks.retryFailedSave(), "Cannot retry highlight import");
                 else {
                     local.color = "pink";
-                    require(marks.recolor(local.id, local.color),
+                    require(marks.updateAppearance(local.id, local.color, {}),
                             "Cannot edit after failed highlight import");
                 }
                 waitUntil([&] { return !marks.saving(); });
@@ -370,13 +370,13 @@ int main(int argc, char **argv)
             require(detail(futureSession, future.id).note == future.note
                             && futureStore.highlights().first().note == future.note,
                     "Editing a passage lost its attached note");
-            require(futureSession.recolor(future.id, "gray")
+            require(futureSession.updateAppearance(future.id, "gray", {})
                             && futureSession.highlights().first().color == "gray",
                     "Displayed gray future color could not explicitly become gray");
             waitUntil([&] { return !futureSession.saving(); });
             require(futureStore.load() && futureStore.highlights().first().color == "gray",
                     "An explicit gray color was not saved");
-            require(futureSession.restyle(future.id, "dotted"),
+            require(futureSession.updateAppearance(future.id, {}, "dotted"),
                     "Cannot restyle future-color passage");
             waitUntil([&] { return !futureSession.saving(); });
             require(futureStore.load() && futureStore.highlights().first().note == future.note,
@@ -416,19 +416,19 @@ int main(int argc, char **argv)
                              [&](const QString &id) { obsolete = id.isEmpty(); });
         require(obsolete, "A previous selection replaced a newer generation");
         require(beforeColor.color == "gray", "New omitted color was not gray");
-        require(session.recolor(beforeColor.id, "blue")
+        require(session.updateAppearance(beforeColor.id, "blue", {})
                         && session.highlights().first().color == "blue"
                         && samePassage(beforeColor, detail(session, beforeColor.id)),
                 "Recolor changed passage metadata or failed");
-        require(!session.recolor(beforeColor.id, "orange")
+        require(!session.updateAppearance(beforeColor.id, "orange", {})
                         && session.highlights().first().color == "blue",
                 "Unsupported explicit color was accepted");
-        require(session.restyle(beforeColor.id, "underline")
+        require(session.updateAppearance(beforeColor.id, {}, "underline")
                         && session.highlights().first().style == "underline"
                         && samePassage(beforeColor, detail(session, beforeColor.id))
                         && session.highlights().first().color == "blue",
                 "Restyle changed passage metadata or color");
-        require(!session.restyle(beforeColor.id, "future")
+        require(!session.updateAppearance(beforeColor.id, {}, "future")
                         && session.highlights().first().style == "underline",
                 "Unsupported explicit style was accepted");
         const auto passage = session.highlights().first();
@@ -529,11 +529,11 @@ int main(int argc, char **argv)
                         "Beautifier changed a highlight or lost its source location");
         }
         const auto cachedLocations = session.locations();
-        require(session.recolor(passage.id, "pink") && session.resolved()
+        require(session.updateAppearance(passage.id, "pink", {}) && session.resolved()
                         && session.locations().pages == cachedLocations.pages
                         && session.locations().order == cachedLocations.order,
                 "Recolor discarded unchanged endpoint locations");
-        require(session.restyle(passage.id, "dotted") && session.resolved()
+        require(session.updateAppearance(passage.id, {}, "dotted") && session.resolved()
                         && session.locations().pages == cachedLocations.pages
                         && session.locations().order == cachedLocations.order,
                 "Restyle discarded unchanged endpoint locations");
@@ -541,7 +541,7 @@ int main(int argc, char **argv)
                 "Cannot restore passage appearance");
         int recolorChanges = 0;
         session.changed = [&] { ++recolorChanges; };
-        require(session.recolor(passage.id, passage.color) && recolorChanges == 0
+        require(session.updateAppearance(passage.id, passage.color, {}) && recolorChanges == 0
                         && session.resolved(),
                 "Same-color recolor invalidated geometry or notified a change");
         session.changed = {};
@@ -565,7 +565,7 @@ int main(int argc, char **argv)
             require(!pending.resolved() && replies == 0,
                     "Abandoned lookup installed locations or retried itself");
             require(!pending.sync(), "Cancelled endpoint lookup could not restart");
-            require(pending.recolor(passage.id, "pink"),
+            require(pending.updateAppearance(passage.id, "pink", {}),
                     "Cannot recolor during an endpoint lookup");
             const int edits = replies;
             require(model.go(model.page() == 0 ? 1 : 0), "Cannot turn during highlight resolution");
@@ -658,7 +658,7 @@ int main(int argc, char **argv)
         // Edits show at once. A failed save returns to the saved passage.
         int saveFailures = 0;
         session.saveFailed = [&] { ++saveFailures; };
-        require(session.recolor(previous.id, "pink")
+        require(session.updateAppearance(previous.id, "pink", {})
                         && session.highlights().first().color == "pink",
                 "A recolor did not show at once");
         waitUntil([&] { return saveFailures == 1; });
@@ -723,10 +723,10 @@ int main(int argc, char **argv)
         waitUntil([&] { return completed; });
         require(saved && session.highlights().last().color == "yellow",
                 "Explicit create color was lost");
-        require(session.recolor(previous.id, "pink")
+        require(session.updateAppearance(previous.id, "pink", {})
                         && session.highlights().first().color == "pink",
                 "Failed recolor was not retryable");
-        require(session.restyle(previous.id, "underline")
+        require(session.updateAppearance(previous.id, {}, "underline")
                         && session.updateAppearance(previous.id, "green", "shaded")
                         && session.highlights().first().style == "shaded"
                         && session.highlights().first().color == "green",
@@ -804,7 +804,8 @@ int main(int argc, char **argv)
             require(layoutReads == 1,
                     "Export repeated the layout validity calculation for each annotation");
             isCompact();
-            require(compact.recolor(a.id, "blue") && detail(compact, a.id).note == a.note,
+            require(compact.updateAppearance(a.id, "blue", {})
+                            && detail(compact, a.id).note == a.note,
                     "Compact recolor erased an unloaded note");
             waitUntil([&] { return !compact.saving(); });
             isCompact();

@@ -566,16 +566,6 @@ void HighlightSession::savePrepared(const TextRange &range, quint64 revision, qu
             });
 }
 
-bool HighlightSession::recolor(const QString &id, const QString &color)
-{
-    return updateAppearance(id, color, {});
-}
-
-bool HighlightSession::restyle(const QString &id, const QString &style)
-{
-    return updateAppearance(id, {}, style);
-}
-
 bool HighlightSession::updateAppearance(const QString &id, const QString &color,
                                         const QString &style)
 {

@@ -62,13 +62,10 @@ public:
     // or stale work. The asynchronous storage write can still fail.
     void save(const QString &start, const QString &end, const QString &id = {},
               std::function<void(const QString &)> finished = {});
+    // Omitted save colors preserve an existing passage, or use gray for a new one.
     void savePrepared(const TextRange &range, quint64 revision, quint64 generation,
                       const QString &id, std::function<void(const QString &)> finished,
                       const QString &color = {}, const QString &style = {});
-    // Omitted save colors preserve an existing passage, or use gray for a new one.
-    // Recolor changes only the color and commits atomically with rollback on failure.
-    bool recolor(const QString &id, const QString &color);
-    bool restyle(const QString &id, const QString &style);
     // Empty fields preserve saved values. Both changes persist together or roll back.
     bool updateAppearance(const QString &id, const QString &color, const QString &style);
     // Replaces the passage's note. A note of only whitespace removes it.

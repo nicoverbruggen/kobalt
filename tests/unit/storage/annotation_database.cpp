@@ -61,7 +61,7 @@ QVariant sql(const QString &root, const QString &statement)
     QVariant result;
     {
         auto db = QSqlDatabase::addDatabase("QSQLITE", "annotation-test-probe");
-        db.setDatabaseName(AnnotationDatabase::path(root));
+        db.setDatabaseName(storage::Paths{ root }.database());
         require(db.open(), "Cannot open fixture database");
         {
             QSqlQuery q(db);
@@ -312,7 +312,7 @@ void beta3()
             "Production database did not retain DELETE journaling");
     // EXTRA is connection-local. Production open reads it back and refuses
     // access unless the provider returns 3, before migration or editing.
-    require(!QFile::exists(AnnotationDatabase::path(root.path()) + "-wal"),
+    require(!QFile::exists(storage::Paths{ root.path() }.database() + "-wal"),
             "Production save left a WAL file");
 }
 
@@ -352,12 +352,12 @@ void malformedProfile()
     require(storage::profileTransaction(blank.path(), [](QSqlDatabase &) { return true; }),
             "Cannot initialize malformed-schema fixture");
     storage::closeProfile();
-    require(!QFile::exists(AnnotationDatabase::path(blank.path()) + "-wal"),
+    require(!QFile::exists(storage::Paths{ blank.path() }.database() + "-wal"),
             "Closing the malformed-schema fixture left its write-ahead log");
     const auto copyProfile = [&](const QString &root) {
-        const auto path = AnnotationDatabase::path(root);
+        const auto path = storage::Paths{ root }.database();
         require(QDir().mkpath(QFileInfo(path).absolutePath())
-                        && QFile::copy(AnnotationDatabase::path(blank.path()), path),
+                        && QFile::copy(storage::Paths{ blank.path() }.database(), path),
                 "Cannot copy malformed-schema fixture");
     };
     for (const auto *table : { "books", "lists", "entries", "imports", "library_books",
@@ -372,7 +372,7 @@ void malformedProfile()
                 keepColumns ? "CREATE TABLE " + name + " AS SELECT * FROM damaged"
                             : "CREATE TABLE " + name + "(bogus TEXT)");
             sql(root.path(), "DROP TABLE damaged");
-            const auto path = AnnotationDatabase::path(root.path());
+            const auto path = storage::Paths{ root.path() }.database();
             const auto before = bytes(path);
             QString error;
             require(!storage::profileTransaction(
@@ -393,7 +393,7 @@ void malformedProfile()
         copyProfile(root.path());
         sql(root.path(), "DROP TABLE books");
         sql(root.path(), "CREATE TABLE books(" + QString::fromLatin1(definition) + ')');
-        const auto path = AnnotationDatabase::path(root.path());
+        const auto path = storage::Paths{ root.path() }.database();
         const auto before = bytes(path);
         require(!storage::profileTransaction(root.path(), [](QSqlDatabase &) { return true; })
                         && bytes(path) == before && !QFile::exists(path + "-wal"),
@@ -402,7 +402,7 @@ void malformedProfile()
     QTemporaryDir root;
     copyProfile(root.path());
     sql(root.path(), "INSERT INTO lists VALUES('missing-book',0,0,0,'',0,0)");
-    const auto path = AnnotationDatabase::path(root.path());
+    const auto path = storage::Paths{ root.path() }.database();
     const auto before = bytes(path);
     require(!storage::profileTransaction(root.path(), [](QSqlDatabase &) { return true; })
                     && bytes(path) == before && !QFile::exists(path + "-wal"),
@@ -428,16 +428,16 @@ void versionsAndCorruption()
     HighlightStore first(root.path(), identity, fingerprint, "Book");
     require(first.load(), "Cannot migrate format fixture");
     sql(root.path(), "PRAGMA user_version=99");
-    const auto file = AnnotationDatabase::path(root.path());
+    const auto file = storage::Paths{ root.path() }.database();
     const auto before = bytes(file);
     HighlightStore future(root.path(), identity, fingerprint, "Book");
     require(!future.load() && !future.save() && bytes(file) == before,
             "Unsupported SQLite version was modified");
     QTemporaryDir foreign;
     sql(foreign.path(), "CREATE TABLE unrelated(value TEXT)");
-    const auto foreignBytes = bytes(AnnotationDatabase::path(foreign.path()));
+    const auto foreignBytes = bytes(storage::Paths{ foreign.path() }.database());
     BookmarkStore noOwner(foreign.path(), identity, fingerprint, "Book");
-    require(!noOwner.load() && bytes(AnnotationDatabase::path(foreign.path())) == foreignBytes,
+    require(!noOwner.load() && bytes(storage::Paths{ foreign.path() }.database()) == foreignBytes,
             "Foreign SQLite file was initialized");
     QTemporaryDir interrupted;
     legacyCurrent(interrupted.path());
@@ -460,9 +460,9 @@ void versionsAndCorruption()
                     && !QFile::exists(crashed.path() + "/.kobalt-db-init.lock"),
             "Dead initialization lock prevented retry");
     QTemporaryDir empty;
-    write(AnnotationDatabase::path(empty.path()), {});
+    write(storage::Paths{ empty.path() }.database(), {});
     HighlightStore unowned(empty.path(), identity, fingerprint, "Book");
-    require(!unowned.load() && bytes(AnnotationDatabase::path(empty.path())).isEmpty(),
+    require(!unowned.load() && bytes(storage::Paths{ empty.path() }.database()).isEmpty(),
             "Unowned empty canonical file was initialized");
 }
 
@@ -786,7 +786,7 @@ void sqlitePageLimit()
     storage::closeProfile();
     {
         auto db = QSqlDatabase::addDatabase("QSQLITE", "annotation-limit-probe");
-        db.setDatabaseName(AnnotationDatabase::path(root.path()));
+        db.setDatabaseName(storage::Paths{ root.path() }.database());
         require(db.open(), "Cannot open page-limit fixture");
         {
             QSqlQuery q(db);
@@ -886,7 +886,7 @@ void exclusiveProfile()
     require(store.load(), "Cannot initialize exclusive profile fixture");
     store.setHighlights({ highlight() });
     require(store.save(), "Cannot save exclusive profile fixture");
-    const auto database = AnnotationDatabase::path(root.path());
+    const auto database = storage::Paths{ root.path() }.database();
     require(QFile::exists(database + "-wal") && !QFile::exists(database + "-shm"),
             "An open profile did not use write-ahead logging with an exclusive lock");
     const auto probe = [&](bool expectOpen) {
@@ -1055,9 +1055,9 @@ void compactBounds()
                       "UPDATE entries SET note=zeroblob(262145) WHERE kind=1",
                       "UPDATE lists SET row_count=2001 WHERE kind=1" }) {
         QTemporaryDir root;
-        const auto path = AnnotationDatabase::path(root.path());
+        const auto path = storage::Paths{ root.path() }.database();
         require(QDir().mkpath(QFileInfo(path).absolutePath())
-                        && QFile::copy(AnnotationDatabase::path(seeded.path()), path),
+                        && QFile::copy(storage::Paths{ seeded.path() }.database(), path),
                 "Cannot copy compact bounds fixture");
         HighlightStore store(root.path(), identity, fingerprint, "Book");
         require(store.load() && store.highlights().size() == 1,
@@ -1307,7 +1307,7 @@ void unsupportedDatabaseEncoding()
     QTemporaryDir root;
     {
         auto db = QSqlDatabase::addDatabase("QSQLITE", "annotation-utf16-fixture");
-        db.setDatabaseName(AnnotationDatabase::path(root.path()));
+        db.setDatabaseName(storage::Paths{ root.path() }.database());
         require(db.open(), "Cannot create UTF-16 fixture");
         {
             QSqlQuery q(db);
@@ -1321,7 +1321,7 @@ void unsupportedDatabaseEncoding()
         db.close();
     }
     QSqlDatabase::removeDatabase("annotation-utf16-fixture");
-    const auto path = AnnotationDatabase::path(root.path());
+    const auto path = storage::Paths{ root.path() }.database();
     const auto before = bytes(path);
     HighlightStore store(root.path(), identity, fingerprint, "Book");
     QString error;
@@ -1405,8 +1405,8 @@ void profileDatabaseLocation()
 {
     QTemporaryDir profile;
     storage::Paths paths{ profile.path() + "/profile" };
-    require(paths.database() == AnnotationDatabase::path(paths.directory),
-            "Profile database names disagree");
+    require(paths.database() == paths.directory + "/kobalt.sqlite",
+            "Profile database filename changed");
     legacyCurrent(paths.annotations());
     const auto originalHighlights = bytes(folder(paths.annotations()) + "/highlights.json");
     const auto originalBookmarks = bytes(folder(paths.annotations()) + "/bookmarks.json");
@@ -1414,7 +1414,7 @@ void profileDatabaseLocation()
     BookmarkStore bookmarks(paths.annotations(), identity, fingerprint, "Book", paths.database());
     require(highlights.loadCompact() && bookmarks.load(), "Cannot import into profile database");
     require(QFile::exists(paths.database())
-                    && !QFile::exists(AnnotationDatabase::path(paths.annotations()))
+                    && !QFile::exists(storage::Paths{ paths.annotations() }.database())
                     && !QFile::exists(paths.annotations() + "/annotations.sqlite3"),
             "Database was placed inside legacy annotations");
     require(bookmarks.bookmarks() == QVector<Bookmark>{ bookmark() },
@@ -1454,7 +1454,7 @@ void crashRecovery(const QString &program)
         require(child.waitForFinished(30000) && child.exitStatus() == QProcess::NormalExit
                         && child.exitCode() == 0,
                 "Crash fixture process failed");
-        const auto database = AnnotationDatabase::path(root.path());
+        const auto database = storage::Paths{ root.path() }.database();
         require(QFileInfo(database + "-wal").size() > 0 && !QFile::exists(database + "-shm"),
                 "A crash did not leave the write-ahead log");
         if (previousBuild) {
@@ -1647,7 +1647,7 @@ void concurrentStress()
                 "A concurrent routine write was lost");
     }
     storage::closeProfile();
-    const auto database = AnnotationDatabase::path(root.path());
+    const auto database = storage::Paths{ root.path() }.database();
     require(!QFile::exists(database + "-wal") && !QFile::exists(database + "-shm"),
             "Stress left log files");
 }
@@ -1670,7 +1670,7 @@ void defaultBackend()
         QTemporaryDir root;
         HighlightStore json(root.path(), identity, fingerprint, "Book");
         json.setHighlights({ highlight() });
-        require(json.save() && !QFile::exists(AnnotationDatabase::path(root.path())),
+        require(json.save() && !QFile::exists(storage::Paths{ root.path() }.database()),
                 "Normal JSON path created a database");
     }
     qputenv("KOBALT_ANNOTATIONS_SQLITE", "1");

@@ -110,13 +110,10 @@ void paintDashes(QPainter &painter, const QRect &box, const QColor &color)
 class SlotMap::Cell final : public ui::Button
 {
 public:
-    Cell(QWidget *parent, int slot, bool editable)
-        : ui::Button(parent), slot(slot), editable(editable)
+    Cell(QWidget *parent, int slot) : ui::Button(parent), slot(slot)
     {
-        setObjectName(
-                QString(editable ? "headerFooterSlot%1" : "headerFooterPresetSlot%1").arg(slot));
+        setObjectName(QString("headerFooterSlot%1").arg(slot));
         setFocusPolicy(Qt::NoFocus);
-        setEnabled(editable);
     }
 
     void setContent(Field shownField, const Content &next, headerfooter::BarEdge bar,
@@ -184,8 +181,6 @@ protected:
                 : column == 2                   ? Qt::AlignRight
                                                 : Qt::AlignHCenter;
         if (content.empty()) {
-            if (!editable)
-                return;
             QFont font = valueFont();
             font.setPixelSize(headerFooterMetrics::emptyText);
             painter.setFont(font);
@@ -201,7 +196,6 @@ protected:
 
 private:
     int slot;
-    bool editable;
     bool greyscale = false;
     bool showingBatterySample = false;
     int sideMargin = -1;
@@ -211,12 +205,12 @@ private:
     Content content;
 };
 
-SlotMap::SlotMap(QWidget *parent, bool editable) : QWidget(parent)
+SlotMap::SlotMap(QWidget *parent) : QWidget(parent)
 {
-    setObjectName(editable ? "headerFooterCustomMap" : "headerFooterPresetMap");
+    setObjectName("headerFooterCustomMap");
     setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
     for (int slot = 0; slot < headerfooter::slotCount; ++slot) {
-        cells[slot] = new Cell(this, slot, editable);
+        cells[slot] = new Cell(this, slot);
         connect(cells[slot], &QPushButton::clicked, this, [this, slot] {
             if (chosen)
                 chosen(slot);

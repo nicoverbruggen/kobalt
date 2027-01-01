@@ -19,7 +19,7 @@ using SlotContents = std::array<headerfooter::Content, headerfooter::slotCount>;
 class SlotMap final : public QWidget
 {
 public:
-    SlotMap(QWidget *parent, bool editable);
+    explicit SlotMap(QWidget *parent);
     void setSlots(const headerfooter::Layout &layout, const SlotContents &contents);
     void setBodyLayout(const ReadingPage::ReflowLayout &body);
     // The bar's fill and chapter ticks follow the book, as on the page.

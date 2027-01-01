@@ -65,7 +65,6 @@ public:
                      const QVector<Bookmark> &previous, AnnotationDatabaseState *, QString *error);
     static bool exchangeState(const AnnotationBook &, const AnnotationScope &scope,
                               QJsonObject *records, bool write);
-    static QString path(const QString &root);
 
 private:
     static bool loadRows(const AnnotationBook &, int kind, QVector<Highlight> *,

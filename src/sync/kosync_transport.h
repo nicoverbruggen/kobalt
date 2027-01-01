@@ -1,5 +1,6 @@
 #pragma once
 #include "kosync_lookup.h"
+#include "http_headers.h"
 #include <QJsonObject>
 #include <QElapsedTimer>
 #include <QTimer>
@@ -34,6 +35,7 @@ public:
 
     bool probingLogin() const { return !probeReply_.isNull() && !checkingSavedServer_; }
 
+    void setHeaders(const QUrl &server, const HttpHeaders &headers);
     void cancel();
     using Response = std::function<void(int, QJsonObject, QString)>;
     void request(const QByteArray &method, const QString &path, const QUrl &server,
@@ -50,6 +52,9 @@ public:
     void cancelProbe();
 
 private:
+    void applyHeaders(QNetworkRequest &request) const;
+    QUrl headerServer_;
+    HttpHeaders headers_;
     void observeNetworkState();
     void probeServer(const QUrl &page, std::function<void(QByteArray)> done,
                      const QString &username = {}, const QByteArray &key = {});

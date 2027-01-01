@@ -719,8 +719,20 @@ void ScreenshotTests::kosyncManual()
         QVERIFY(fixture.press(name));
         QCoreApplication::processEvents();
     };
+    const kosync::HttpHeaders headers{ { "CF-Access-Client-Id", "example-id" },
+                                       { "CF-Access-Client-Secret", "example-secret" } };
+    syncPage->setAccount("https://sync.example", "reader", true, kosync::Mode::Manual,
+                         strings::get("kosync.system_compatible"), false, headers);
     visit("kosyncAccount");
     capturePages(fixture, name + "-kosync-account", "settingsOptions");
+    visit("kosyncHeaders");
+    capturePages(fixture, name + "-kosync-headers", "settingsOptions");
+    visit("kosyncHeaderValue2");
+    QTRY_VERIFY(fixture.visible("kosyncInput"));
+    QVERIFY(capture(fixture, name + "-kosync-header-editor"));
+    QVERIFY(fixture.press("kosyncEditCancel"));
+    QTRY_VERIFY(!fixture.visible("kosyncInput"));
+    visit("kosyncBack");
     QVERIFY(reveal("settingsOptions", "kosyncServerType"));
     QVERIFY(fixture.press("kosyncServerType"));
     QTRY_VERIFY(fixture.visible("kosyncServerTypeDialog"));
@@ -832,4 +844,14 @@ void ScreenshotTests::kosyncManual()
     QVERIFY(capture(fixture, name + "-kosync-completed"));
     notice->hide();
     delete notice;
+    syncPage->setAccount("https://sync.example", "reader", false, kosync::Mode::Manual);
+    settings->fitContent(settings->size());
+    visit("kosyncHeaders");
+    capturePages(fixture, name + "-kosync-login-headers", "settingsOptions");
+    visit("kosyncCloudflare");
+    capturePages(fixture, name + "-kosync-cloudflare", "settingsOptions");
+    visit("kosyncAddHeader");
+    QTRY_VERIFY(fixture.visible("kosyncInput"));
+    QVERIFY(capture(fixture, name + "-kosync-add-header"));
+    QVERIFY(fixture.press("kosyncEditCancel"));
 }

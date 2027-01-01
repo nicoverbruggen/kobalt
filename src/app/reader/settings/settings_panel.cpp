@@ -518,10 +518,12 @@ void SettingsPanel::ensurePage(SettingsPage page)
         content = kosync =
                 new KosyncPage(settingsPages, inputs.window ? inputs.window : parentWidget(),
                                inputs.keyboard, kosyncSchedule);
-        kosync->pageChanged = [this] {
+        kosync->pageChanged = [this](QWidget *row) {
             optionPage = 0;
-            if (isVisible())
+            if (isVisible()) {
                 fitContent(size());
+                showOptionsPageWith(row);
+            }
         };
         break;
     case SettingsPage::Debug: {

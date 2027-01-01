@@ -325,6 +325,26 @@ public final class KosyncWork extends Worker {
         boolean retry;
     }
 
+    // Read secrets only from the current account, never from WorkManager data.
+    private static void applyHeaders(HttpURLConnection connection, JSONObject account) throws Exception {
+        if (!account.has("http_headers")) return;
+        JSONObject saved = account.getJSONObject("http_headers");
+        if (!saved.getString("server").equals(savedServer(account))) return;
+        org.json.JSONArray headers = saved.getJSONArray("pairs");
+        java.util.Set<String> names = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (int i = 0; i < headers.length(); ++i) {
+            JSONObject header = headers.getJSONObject(i);
+            String name = header.getString("name");
+            String value = header.getString("value");
+            if (!name.matches("[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}")
+                    || name.matches("(?i)accept|authorization|connection|content-length|content-type|cookie|expect|host|proxy-.*|te|trailer|transfer-encoding|upgrade|x-auth-user|x-auth-key")
+                    || !names.add(name) || !value.matches("[ -~]{1,4096}")
+                    || value.trim().isEmpty())
+                throw new IllegalArgumentException("Invalid sync headers");
+            connection.setRequestProperty(name, value);
+        }
+    }
+
     private Reply request(JSONObject account, String method, String path, String body) throws Exception {
         return request(account, method, path, body, this::current, deadline);
     }
@@ -343,6 +363,7 @@ public final class KosyncWork extends Worker {
         HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
         try {
             connection.setInstanceFollowRedirects(false);
+            applyHeaders(connection, account);
             connection.setConnectTimeout(5000);
             connection.setReadTimeout(5000);
             connection.setRequestMethod(method);

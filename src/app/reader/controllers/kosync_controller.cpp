@@ -275,7 +275,8 @@ void KosyncController::showSettings()
     configureAnnotations();
     settingsPage->setServerType(client->serverType(), client->basicAuth());
     settingsPage->setAccount(client->server(), client->username(), client->signedIn(),
-                             client->mode(), client->serverSystemLabel(), client->setupPending());
+                             client->mode(), client->serverSystemLabel(), client->setupPending(),
+                             client->headers());
     settingsPage->setLastSync(client->lastSync());
     settingsPage->setFilenameMatching(client->filenameMatching());
     settingsPage->setSendMetadata(client->sendMetadata());
@@ -694,7 +695,7 @@ void KosyncController::refreshAccount()
         settingsPage->setServerType(client->serverType(), client->basicAuth());
         settingsPage->setAccount(client->server(), client->username(), client->signedIn(),
                                  client->mode(), client->serverSystemLabel(),
-                                 client->setupPending());
+                                 client->setupPending(), client->headers());
         settingsPage->setSchedule(client->schedule());
     } else if (general) {
         auto &schedule = general->kosyncSchedule;
@@ -783,7 +784,7 @@ void KosyncController::attachPage(KosyncPage &panel)
             return;
         const auto server = settingsPage->server(), username = settingsPage->username();
         const auto password = settingsPage->password();
-        const auto error = kosync::loginError(server, username, password);
+        const auto error = kosync::loginError(server, username, password, settingsPage->headers());
         if (!error.isEmpty()) {
             setStatus(error);
             return;
@@ -809,7 +810,7 @@ void KosyncController::attachPage(KosyncPage &panel)
                     if (settingsPage)
                         settingsPage->setServerSystem(system);
                 },
-                settingsPage->serverType());
+                settingsPage->serverType(), settingsPage->headers());
     };
     settingsPage->logoutRequested = [this] {
         cancel();
@@ -1483,7 +1484,7 @@ bool KosyncController::applyPosition(const QString &position)
                         settingsPage->setServerType(client->serverType(), client->basicAuth());
                         settingsPage->setAccount(client->server(), client->username(), true,
                                                  client->mode(), client->serverSystemLabel(),
-                                                 client->setupPending());
+                                                 client->setupPending(), client->headers());
                     }
                 }
                 page->notice = notice;

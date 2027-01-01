@@ -131,6 +131,16 @@
 "crosspoint.unsupported" = "Only available with a CrossPoint Sync server.";
 "kosync.not_set" = "Tap to enter";
 "kosync.server" = "Server URL";
+"kosync.headers" = "HTTP headers";
+"kosync.add_header" = "Add header";
+"kosync.new_header_name" = "Header name";
+"kosync.cloudflare" = "Cloudflare Access";
+"kosync.cloudflare_description" = "Add the client ID and secret header names";
+"kosync.remove_header_hint" = "Clear the name to remove this header.";
+"kosync.advanced_description" = "Configure HTTP headers and more";
+"kosync.header_name" = "Header %1 name";
+"kosync.header_value" = "Header %1 value";
+"kosync.invalid_headers" = "Enter a unique custom name and a value for each HTTP header.";
 "kosync.server_type" = "Server type";
 "kosync.auto_detect" = "Auto-detect";
 "kosync.auto_description" = "Check which sync features your server supports.";
@@ -200,7 +210,7 @@
 "kosync.show_password_accessible" = "Show password";
 "kosync.hide_password_accessible" = "Hide password";
 "kosync.signed_in" = "Signed in.";
-"kosync.account_changed" = "Sign in to apply the server or username change.";
+"kosync.account_changed" = "Sign in to apply your account changes.";
 "kosync.signed_out" = "Not signed in.";
 "kosync.signing_in" = "Signing in…";
 "kosync.opening" = "Syncing…";

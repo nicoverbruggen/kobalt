@@ -402,6 +402,19 @@ int liveServer(const QString &server, const QString &certificate)
 } // namespace
 
 // Failure categories and guidance must survive hostile network text without disclosing it.
+const kosync::HttpHeaders proxyHeaders{ { "CF-Access-Client-Id", "proxy-id" },
+                                        { "CF-Access-Client-Secret", "proxy-secret" },
+                                        { "X-Extra", "third-value" } };
+
+bool hasProxyHeaders(const QNetworkRequest &request)
+{
+    return request.rawHeader("X-Extra") == "third-value"
+            && request.rawHeader("CF-Access-Client-Id") == "proxy-id"
+            && request.rawHeader("CF-Access-Client-Secret") == "proxy-secret"
+            && request.attribute(QNetworkRequest::RedirectPolicyAttribute)
+            == QNetworkRequest::ManualRedirectPolicy;
+}
+
 void failureChecks(const QString &path)
 {
     Network network;
@@ -410,7 +423,8 @@ void failureChecks(const QString &path)
     QString error;
     auto done = [&](QString value) { error = value; };
     client.login("https://fixture.invalid/private-prefix", "PRIVATE-SENTINEL", "PRIVATE-SENTINEL",
-                 done);
+                 done, {}, kosync::ServerType::Standard, kosync::Client::Login::Direct,
+                 proxyHeaders);
     require(kosync::networkInUse(0),
             "an active KOSync request holds the native Wi-Fi idle correction");
     wait(client);
@@ -438,8 +452,9 @@ void failureChecks(const QString &path)
                 "failure logs its stable category and safe request phase");
         require(lastFailure.value("guidance").toString() == error,
                 "failure log includes actionable fixed guidance");
-        require(!records.contains("PRIVATE-SENTINEL") && !records.contains("private-prefix")
-                        && !records.contains(document)
+        require(!records.contains("third-value") && !records.contains("proxy-secret")
+                        && !records.contains("proxy-id") && !records.contains("PRIVATE-SENTINEL")
+                        && !records.contains("private-prefix") && !records.contains(document)
                         && !records.contains(client.deviceId().toUtf8())
                         && !records.contains("fixture.invalid")
                         && !records.contains("elsewhere.invalid")
@@ -760,6 +775,20 @@ void savedServerWriteUsesCurrentAccount()
 
 void detectServerAndAuthenticate()
 {
+    auto headers = proxyHeaders;
+    for (const auto *name :
+         { "Host", "X-Auth-Key", "Authorization", "Bad Name", "cf-access-client-id", "" }) {
+        headers[1].name = name;
+        require(!kosync::loginError("https://sync.example", "reader", "password", headers)
+                         .isEmpty(),
+                "invalid names and duplicate or reserved headers are rejected");
+    }
+    headers[1] = { "X-Test", "invalid\r\nvalue" };
+    require(!kosync::loginError("https://sync.example", "reader", "password", headers).isEmpty(),
+            "reject line breaks");
+    headers.resize(1);
+    require(kosync::loginError("https://sync.example", "reader", "password", headers).isEmpty(),
+            "one pair suffices");
     QTemporaryDir dir;
     require(dir.isValid(), "create isolated discovery profile");
 
@@ -824,8 +853,15 @@ void detectServerAndAuthenticate()
         client.login(
                 setup.provided, "reader", "fixture:password",
                 [&](const QString &result) { error = result; },
-                [&](const QString &label) { detected = label; });
+                [&](const QString &label) { detected = label; }, kosync::ServerType::Automatic,
+                kosync::Client::Login::Direct, proxyHeaders);
         wait(client);
+        require(hasProxyHeaders(network.last),
+                "sign-in sends both headers without following redirects");
+        for (const auto &request : network.probes)
+            require(hasProxyHeaders(request), "HTML discovery includes proxy headers");
+        for (const auto &request : network.bookmarkProbes)
+            require(hasProxyHeaders(request), "CrossPoint detection includes proxy headers");
         require(error.isEmpty() && client.signedIn() && network.calls == 1
                         && network.last.url().path() == setup.endpoint + "/users/auth"
                         && client.serverSystemLabel() == strings::get(setup.label)
@@ -858,7 +894,7 @@ void detectServerAndAuthenticate()
                             && request.attribute(QNetworkRequest::CookieLoadControlAttribute)
                                             .toInt()
                                     == QNetworkRequest::Manual,
-                    "discovery stays on the configured host and sends no credentials");
+                    "discovery stays on the configured host and sends no KOSync credentials");
         if (setup.basic) {
             require(storage::readJsonFile(filepath).object.value("schema").toInt() == 2
                             && client.deviceId() == "existing-device"
@@ -876,20 +912,24 @@ void detectServerAndAuthenticate()
             const QByteArray digest(32, '1');
             restored.pull(digest, [&](kosync::Progress, const QString &result) { error = result; });
             wait(restored);
-            require(error.isEmpty() && network.last.rawHeader("Authorization") == basic,
+            require(error.isEmpty() && hasProxyHeaders(network.last)
+                            && network.last.rawHeader("Authorization") == basic,
                     "pull uses the saved Basic credential");
             network.response = "{\"document\":\"" + digest + "\"}";
             kosync::Progress progress;
             progress.position = "/body";
             restored.push(digest, progress, {}, [&](const QString &result) { error = result; });
             wait(restored);
-            require(error.isEmpty() && network.last.rawHeader("Authorization") == basic,
+            require(error.isEmpty() && hasProxyHeaders(network.last)
+                            && network.last.rawHeader("Authorization") == basic,
                     "push uses the saved Basic credential");
-            require(!QJsonDocument(restored.deferredAccount()).toJson().contains(basic)
+            require(!QJsonDocument(restored.deferredAccount()).toJson().contains("proxy-secret")
+                            && !QJsonDocument(restored.deferredAccount()).toJson().contains(basic)
                             && restored.logout(),
                     "a deferred job holds only a fingerprint and sign-out clears the credential");
             kosync::Client signedOut(filepath, nullptr, &network);
             require(!signedOut.signedIn()
+                            && !storage::readJsonFile(filepath).object.contains("http_headers")
                             && storage::readJsonFile(filepath).object.value("schema").toInt() == 1,
                     "sign-out removes the Basic account and restores the standard schema");
         } else {
@@ -957,7 +997,7 @@ void detectServerAndAuthenticate()
     pending.login(
             "https://books.example", "reader", "fixture",
             [&](const QString &result) { redirectError = result; }, [](const QString &) {},
-            kosync::ServerType::Automatic, kosync::Client::Login::ReviewSettings);
+            kosync::ServerType::Automatic, kosync::Client::Login::ReviewSettings, proxyHeaders);
     wait(pending);
     require(redirectError.isEmpty() && pending.setupPending() && pending.sendMetadata()
                     && pending.canSyncAnnotations() && !pending.automatic()
@@ -975,6 +1015,22 @@ void detectServerAndAuthenticate()
     require(!confirmed.setupPending() && confirmed.automatic() && confirmed.syncAnnotations()
                     && !confirmed.sendMetadata(),
             "only confirmed choices become active");
+    {
+        kosync::detail::Transport channel(confirmed, &network, nullptr);
+        confirmed.clippings(channel, QByteArray(32, 'b'), 0, {}, [](int, QJsonObject, QString) { });
+        require(network.last.url().path().contains("/api/v1/clippings/")
+                        && hasProxyHeaders(network.last),
+                "the independent CrossPoint transport uses the saved proxy headers");
+        channel.cancel();
+    }
+    auto moved = storage::readJsonFile(pendingPath).object;
+    moved["server"] = "https://other.example";
+    const auto movedPath = dir.filePath("moved");
+    require(storage::writeJson(movedPath, moved),
+            "simulate an older reader changing only the server");
+    kosync::Client changed(movedPath, nullptr, &network);
+    require(changed.signedIn() && changed.headers().isEmpty(),
+            "a stale proxy token cannot follow an account to another server");
     require(confirmed.logout(), "Sign out before reconnecting the same account");
     confirmed.login(
             "https://books.example", "reader", "fixture",
@@ -1252,7 +1308,7 @@ int main(int argc, char **argv)
                 socket->write(
                         redirect
                                 ? QByteArray(
-                                          "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                                          "HTTP/1.1 302 Found\r\nLocation: /other\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
                                 : QByteArray(
                                           "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: ")
                                         + QByteArray::number(body.size()) + "\r\n\r\n" + body);
@@ -1270,9 +1326,13 @@ int main(int argc, char **argv)
                 "sign-in succeeds over a real HTTP socket");
         received.clear();
         redirect = true;
-        plain.login(url, "reader", "secret", done);
+        plain.login(url, "reader", "secret", done, {}, kosync::ServerType::Standard,
+                    kosync::Client::Login::Direct, proxyHeaders);
         wait(plain);
-        require(!failure.isEmpty() && requests == 2,
+        require(failure == strings::get("kosync.redirect_error") && requests == 2
+                        && received.toLower().contains("cf-access-client-id: proxy-id")
+                        && received.toLower().contains("cf-access-client-secret: proxy-secret")
+                        && plain.headers().isEmpty(),
                 "HTTP redirects remain failures and are not followed");
     }
     require(kosync::serverUrl(" https://example.com/kosync/// ").toString()

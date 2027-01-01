@@ -10,7 +10,8 @@ namespace kobalt::kosync {
 enum class AnnotationChoice { Unset, Off, On };
 enum class AnnotationResult { Failed, RequestFailed, Committed };
 QUrl serverUrl(const QString &text);
-QString loginError(const QString &server, const QString &username, const QString &password);
+QString loginError(const QString &server, const QString &username, const QString &password,
+                   const HttpHeaders &headers = {});
 // Pauses automatic syncs for the whole process, so a performance run never
 // reaches the network. The saved setting and manual syncs are unchanged.
 void pauseAutomatic(bool paused);
@@ -50,6 +51,8 @@ public:
     bool finishSetup(bool annotations);
 
     QString server() const { return server_.toString(QUrl::EncodeSpaces); }
+
+    const HttpHeaders &headers() const { return headers_; }
 
     QString username() const { return username_; }
 
@@ -93,7 +96,7 @@ public:
     enum class Login { Direct, ReviewSettings };
     void login(const QString &server, const QString &username, const QString &password, Done done,
                ServerDetected detected = {}, ServerType type = ServerType::Automatic,
-               Login login = Login::Direct);
+               Login login = Login::Direct, const HttpHeaders &headers = {});
     // Returns true if a probe started. A completed probe calls finished even
     // when the server is unknown. Cancellation discards both callbacks.
     bool detectSavedServer(ServerDetected detected, std::function<void()> finished = {});
@@ -158,12 +161,13 @@ public:
 private:
     void queueServerSystem();
     void loginAt(const QUrl &server, const QString &system, const QString &username,
-                 const QString &password, Done done, ServerType type, bool probe, Login login);
+                 const QString &password, Done done, ServerType type, bool probe, Login login,
+                 const HttpHeaders &headers);
     std::function<bool()> syncTimeWrite() const;
     bool save(const QUrl &server, const QString &username, const QByteArray &key, Mode mode,
               const QDateTime &lastSync, const QString &deviceName, bool filenameMatching,
               bool sendMetadata, bool manualExplanation, const Schedule &schedule,
-              const QString &system, ServerType type);
+              const QString &system, ServerType type, const HttpHeaders *newHeaders = nullptr);
     ServerType serverType_ = ServerType::Automatic;
 
     struct Setup
@@ -177,6 +181,7 @@ private:
     QString accountPath_, username_, deviceId_, storageError_, serverSystem_;
     QString deviceName_, defaultDeviceName_ = QStringLiteral("Kobalt");
     QUrl server_;
+    HttpHeaders headers_;
     QDateTime lastSync_;
     bool syncTimeDirty_ = false;
     QByteArray key_;

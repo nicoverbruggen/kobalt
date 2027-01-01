@@ -116,7 +116,7 @@ void LibrarySync::refresh()
     page.setDeviceName(client.customDeviceName(), client.defaultDeviceName());
     page.setServerType(client.serverType(), client.basicAuth());
     page.setAccount(client.server(), client.username(), client.signedIn(), client.mode(),
-                    client.serverSystemLabel(), client.setupPending());
+                    client.serverSystemLabel(), client.setupPending(), client.headers());
     page.setSchedule(client.schedule());
     page.setLastSync(client.lastSync());
 }
@@ -165,7 +165,8 @@ void LibrarySync::login()
 {
     if (coordinator.busy())
         return;
-    const auto error = kosync::loginError(page.server(), page.username(), page.password());
+    const auto error =
+            kosync::loginError(page.server(), page.username(), page.password(), page.headers());
     if (!error.isEmpty())
         return status(error);
     coordinator.login(
@@ -177,6 +178,7 @@ void LibrarySync::login()
                 }
                 status(error.isEmpty() ? strings::get("kosync.signed_in") : error);
             },
-            [this](const QString &system) { page.setServerSystem(system); }, page.serverType());
+            [this](const QString &system) { page.setServerSystem(system); }, page.serverType(),
+            page.headers());
 }
 } // namespace kobalt::library

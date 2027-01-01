@@ -7,6 +7,7 @@
 #include "platform/api/keyboard_controller.h"
 #include "platform/api/reader_brand.h"
 #include "sync/kosync_schedule.h"
+#include "sync/http_headers.h"
 #include "reading/native_sync_policy.h"
 #include "reading/crosspoint.h"
 #include <QPointer>
@@ -30,7 +31,11 @@ public:
     ~KosyncPage() override;
     void detach();
     void setAccount(const QString &server, const QString &username, bool signedIn,
-                    kosync::Mode mode, const QString &system = {}, bool setupPending = false);
+                    kosync::Mode mode, const QString &system = {}, bool setupPending = false,
+                    const kosync::HttpHeaders &headers = {});
+
+    const kosync::HttpHeaders &headers() const { return headers_; }
+
     void setServerSystem(const QString &system);
     void setServerType(kosync::ServerType type, bool basic);
 
@@ -79,7 +84,8 @@ public:
     // Preparing the page or restoring a selection must not start a network request.
     std::function<void()> tabOpened;
     std::function<void()> loginRequested, logoutRequested, syncRequested, cancelRequested,
-            revertRequested, pageChanged;
+            revertRequested;
+    std::function<void(QWidget *)> pageChanged;
     std::function<void(bool)> startRequested;
 
     bool dashboard() const { return syncReady() && view_ == View::Main && isVisible(); }
@@ -118,7 +124,7 @@ protected:
     bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
-    enum class View { Main, Account, Device, Setup, Later };
+    enum class View { Main, Account, Advanced, Device, Setup, Later };
     void navigate(View view);
     void present();
     View view_ = View::Main;
@@ -133,7 +139,17 @@ private:
     QLabel *headline_, *tip_;
     SyncIcon *symbol_;
     QPushButton *start_, *later_, *undo_;
-    void edit(int field);
+
+    enum Field { Server, Username, Password, DeviceName, HeaderName, HeaderValue };
+
+    void edit(Field field, int index = -1);
+    void updateHeaderRows();
+    QStringList missingCloudflareHeaders() const;
+    kosync::HttpHeaders headers_;
+    QWidget *headersSection_;
+    ui::CaptionButton *headersButton_, *addHeaderButton_, *cloudflareButton_;
+    void accountChanged(QWidget *row);
+    QVector<ui::CaptionButton *> headerFields_;
     void placeEditor();
     void maskPassword();
     void updateCaptions();

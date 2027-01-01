@@ -194,6 +194,23 @@ void Transport::cancelProbe()
     reply->deleteLater();
 }
 
+void Transport::setHeaders(const QUrl &server, const HttpHeaders &headers)
+{
+    headerServer_ = server;
+    headers_ = headers;
+}
+
+void Transport::applyHeaders(QNetworkRequest &request) const
+{
+    const auto url = request.url();
+    if (url.scheme() != headerServer_.scheme() || url.authority() != headerServer_.authority())
+        return;
+    for (const auto &header : headers_) {
+        if (!header.name.isEmpty())
+            request.setRawHeader(header.name.toLatin1(), header.value.toLatin1());
+    }
+}
+
 void Transport::request(const QByteArray &method, const QString &path, const QUrl &server,
                         const QString &username, const QByteArray &key, const QJsonObject &body,
                         Response done, bool retryTransient)
@@ -325,6 +342,7 @@ void Transport::sendRequest(const QByteArray &method, const QString &path, const
     if (path.contains('?'))
         url.setQuery(path.section('?', 1));
     QNetworkRequest request(url);
+    applyHeaders(request);
     request.setRawHeader("Accept", "application/vnd.koreader.v1+json");
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     request.setAttribute(QNetworkRequest::AuthenticationReuseAttribute, QNetworkRequest::Manual);
@@ -582,9 +600,10 @@ void Transport::discoverServer(const QUrl &url, Discovery finish)
 void Transport::probeServer(const QUrl &page, std::function<void(QByteArray)> done,
                             const QString &username, const QByteArray &key)
 {
-    // Only the bookmark API on the authenticated endpoint gets credentials.
+    // Both probes get proxy headers. Only the bookmark API gets KOSync credentials.
     // Neither probe follows redirects or reuses cookies or cached credentials.
     QNetworkRequest request(page);
+    applyHeaders(request);
     request.setRawHeader("Accept", key.isEmpty() ? "text/html" : "application/json");
     if (!key.isEmpty()) {
         request.setRawHeader("x-auth-user", username.toUtf8());

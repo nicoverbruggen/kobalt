@@ -65,7 +65,7 @@ public:
     bool start(Connection connection, bool retryRead);
     bool login(const QString &server, const QString &username, const QString &password,
                Client::Done done, Client::ServerDetected detected = {},
-               ServerType type = ServerType::Automatic);
+               ServerType type = ServerType::Automatic, const HttpHeaders &headers = {});
     // The owner decides eligibility. Only an existing connection may be used.
     // An older upload finishes before the final read/write exchange starts.
     // The same deadline covers that wait and the exchange. Cancel drops done.

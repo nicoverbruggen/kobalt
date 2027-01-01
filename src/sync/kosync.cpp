@@ -8,6 +8,8 @@
 #include "support/strings.h"
 #include <QCryptographicHash>
 #include <QFile>
+#include <QRegularExpression>
+#include <QSet>
 #include <QJsonDocument>
 #include <QUuid>
 #include <atomic>
@@ -97,6 +99,47 @@ QUrl serverUrl(const QString &text)
 }
 
 namespace {
+bool validHeaders(const HttpHeaders &headers)
+{
+    static const QRegularExpression name(R"(\A[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}\z)");
+    static const QRegularExpression reserved(
+            R"(\A(accept|authorization|connection|content-length|content-type|cookie|expect|host|proxy-.*|te|trailer|transfer-encoding|upgrade|x-auth-user|x-auth-key)\z)",
+            QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression value(R"(\A[ -~]{1,4096}\z)");
+    QSet<QString> seen;
+    for (const auto &header : headers) {
+        const auto key = header.name.toLower();
+        if (seen.contains(key) || !name.match(header.name).hasMatch()
+            || reserved.match(header.name).hasMatch() || !value.match(header.value).hasMatch()
+            || header.value.trimmed().isEmpty())
+            return false;
+        seen.insert(key);
+    }
+    return true;
+}
+
+bool readHeaders(const QJsonValue &saved, const QUrl &server, HttpHeaders &headers)
+{
+    if (saved.isUndefined())
+        return true;
+    // Older versions can change the server while preserving unknown fields.
+    const auto object = saved.toObject();
+    if (!object.value("server").isString())
+        return false;
+    if (serverUrl(object.value("server").toString()) != server)
+        return true;
+    const auto pairs = object.value("pairs").toArray();
+    if (!object.value("pairs").isArray())
+        return false;
+    for (int i = 0; i < pairs.size(); ++i) {
+        const auto pair = pairs.at(i).toObject();
+        if (!pair.value("name").isString() || !pair.value("value").isString())
+            return false;
+        headers.append(HttpHeader{ pair.value("name").toString(), pair.value("value").toString() });
+    }
+    return validHeaders(headers);
+}
+
 QString savedServerText(const QJsonObject &account)
 {
     // Older clients saved QUrl's display form, which decodes spaces in paths.
@@ -228,12 +271,17 @@ Client::Client(QString accountPath, QObject *parent, QNetworkAccessManager *netw
     const auto &object = read.object;
     const auto url = serverUrl(savedServerText(object));
     const auto key = object.value("key").toString().toLatin1();
-    if (read.status != storage::ReadStatus::Ok || !validAccount(object, url, key)) {
+    HttpHeaders headers;
+    if (read.status != storage::ReadStatus::Ok || !validAccount(object, url, key)
+        || !readHeaders(object.value("http_headers"), url, headers)) {
         writable_ = false;
         storageError_ = message("kosync.storage_error");
         return;
     }
     server_ = url;
+    if (!key.isEmpty())
+        headers_ = headers;
+    transport_.setHeaders(server_, headers_);
     username_ = object.value("username").toString();
     key_ = key;
     serverSystem_ = object.value("server_system").toString();
@@ -284,6 +332,7 @@ Client::~Client() = default;
 void Client::cancel()
 {
     transport_.cancel();
+    transport_.setHeaders(server_, headers_);
 }
 
 namespace {
@@ -311,6 +360,7 @@ struct Account
     AnnotationChoice annotationChoice;
     ServerType type;
     bool setupPending, setupAnnotations, metadataChosen;
+    HttpHeaders headers;
 };
 
 // Runs on the writer thread. Fields the client does not know are kept.
@@ -331,6 +381,15 @@ bool writeAccount(const QString &path, const Account &account)
     object["schema"] = accountSchema(account.key);
     object["server"] = account.server.toString(QUrl::EncodeSpaces);
     object["username"] = account.username;
+    if (account.headers.isEmpty()) {
+        object.remove("http_headers");
+    } else {
+        QJsonArray pairs;
+        for (const auto &header : account.headers)
+            pairs.append(qt::object({ { "name", header.name }, { "value", header.value } }));
+        object["http_headers"] =
+                qt::object({ { "server", object.value("server") }, { "pairs", pairs } });
+    }
     object["key"] = QString::fromLatin1(account.key);
     if (account.type == ServerType::Automatic)
         object.remove("server_type");
@@ -387,7 +446,7 @@ bool writeAccount(const QString &path, const Account &account)
 bool Client::save(const QUrl &server, const QString &username, const QByteArray &key, Mode mode,
                   const QDateTime &lastSync, const QString &deviceName, bool filenameMatching,
                   bool sendMetadata, bool manualExplanation, const Schedule &schedule,
-                  const QString &system, ServerType type)
+                  const QString &system, ServerType type, const HttpHeaders *newHeaders)
 {
     if (!writable_)
         return false;
@@ -413,7 +472,10 @@ bool Client::save(const QUrl &server, const QString &username, const QByteArray 
                            type,
                            setup_.pending && !key.isEmpty(),
                            setup_.annotations,
-                           setup_.metadataChosen };
+                           setup_.metadataChosen,
+                           key.isEmpty()        ? HttpHeaders{}
+                                   : newHeaders ? *newHeaders
+                                                : headers_ };
     if (!accountWriter().writeNow(
                 [path = accountPath_, account] { return writeAccount(path, account); })) {
         storageError_ = message("kosync.storage_error");
@@ -422,6 +484,8 @@ bool Client::save(const QUrl &server, const QString &username, const QByteArray 
     if (type != ServerType::Standard || key.isEmpty() || server != server_ || username != username_)
         fallbackPending_ = false;
     server_ = server;
+    headers_ = account.headers;
+    transport_.setHeaders(server_, headers_);
     username_ = username;
     key_ = key;
     serverSystem_ = system;
@@ -589,22 +653,26 @@ bool Client::releaseAccountWrites()
     return accountWriter().discardPending();
 }
 
-QString loginError(const QString &server, const QString &username, const QString &password)
+QString loginError(const QString &server, const QString &username, const QString &password,
+                   const HttpHeaders &headers)
 {
     if (serverUrl(server).isEmpty())
         return message("kosync.invalid_server");
     if (username.trimmed().isEmpty() || username.contains('\r') || username.contains('\n')
         || username.contains(QChar::Null) || username.size() > 256)
         return message("kosync.invalid_username");
+    if (!validHeaders(headers))
+        return message("kosync.invalid_headers");
     if (password.isEmpty())
         return message("kosync.missing_password");
     return {};
 }
 
 void Client::login(const QString &server, const QString &username, const QString &password,
-                   Done done, ServerDetected detected, ServerType type, Login login)
+                   Done done, ServerDetected detected, ServerType type, Login login,
+                   const HttpHeaders &headers)
 {
-    const auto error = loginError(server, username, password);
+    const auto error = loginError(server, username, password, headers);
     if (!error.isEmpty()) {
         done(error);
         return;
@@ -615,22 +683,27 @@ void Client::login(const QString &server, const QString &username, const QString
     }
     transport_.cancelProbe();
     const auto url = serverUrl(server);
+    transport_.setHeaders(url, headers);
+    done = [this, callback = std::move(done)](const QString &error) {
+        transport_.setHeaders(server_, headers_);
+        callback(error);
+    };
     if (type != ServerType::Automatic || officialServer(url) || !detected) {
         const auto system = type == ServerType::CrossPoint ? QStringLiteral("crosspoint")
                 : type == ServerType::Automatic && officialServer(url) ? QStringLiteral("koreader")
                                                                        : QString();
         if (detected)
             detected(systemLabel(system));
-        loginAt(url, system, username, password, std::move(done), type, false, login);
+        loginAt(url, system, username, password, std::move(done), type, false, login, headers);
         return;
     }
 
     transport_.discoverServer(url,
-                              [this, username, password, done, detected,
-                               login](const QUrl &resolved, const QString &system) {
+                              [this, username, password, done, detected, login,
+                               headers](const QUrl &resolved, const QString &system) {
                                   detected(systemLabel(system));
                                   loginAt(resolved, system, username, password, done,
-                                          ServerType::Automatic, system.isEmpty(), login);
+                                          ServerType::Automatic, system.isEmpty(), login, headers);
                               });
 }
 
@@ -720,7 +793,8 @@ void Client::queueServerSystem()
 }
 
 void Client::loginAt(const QUrl &url, const QString &system, const QString &username,
-                     const QString &password, Done done, ServerType type, bool probe, Login login)
+                     const QString &password, Done done, ServerType type, bool probe, Login login,
+                     const HttpHeaders &headers)
 {
     QByteArray key;
     if (basicSystem(system)) {
@@ -737,8 +811,8 @@ void Client::loginAt(const QUrl &url, const QString &system, const QString &user
         key = QCryptographicHash::hash(password.toUtf8(), QCryptographicHash::Md5).toHex();
     }
     transport_.request("GET", "/users/auth", url, username, key, {},
-                       [this, url, system, username, key, done, type, probe,
-                        login](int status, QJsonObject object, QString error) {
+                       [this, url, system, username, key, done, type, probe, login,
+                        headers](int status, QJsonObject object, QString error) {
                            // KOReader accepts HTTP 200 here. Grimmory names the user
                            // instead of returning the reference server's authorized field.
                            const auto user = object.value("username");
@@ -752,8 +826,8 @@ void Client::loginAt(const QUrl &url, const QString &system, const QString &user
                                                                     { "http_status", status } }));
                            if (!error.isEmpty())
                                return done(error);
-                           const auto finish = [this, url, username, key, type, done,
-                                                login](const QString &product) {
+                           const auto finish = [this, url, username, key, type, done, login,
+                                                headers](const QString &product) {
                                const auto previous = setup_;
                                const bool same = url == server_ && username == username_;
                                setup_ = {};
@@ -771,7 +845,7 @@ void Client::loginAt(const QUrl &url, const QString &system, const QString &user
                                        save(url, username, key, Mode::Automatic,
                                             same ? lastSync_ : QDateTime{}, deviceName_,
                                             filenameMatching_, metadata, manualExplanation_,
-                                            schedule_, product, type);
+                                            schedule_, product, type, &headers);
                                if (!saved)
                                    setup_ = previous;
                                done(saved ? QString() : message("kosync.storage_error"));
@@ -842,6 +916,7 @@ void Client::patchNote(detail::Transport &channel, const QByteArray &doc, const 
     if (!syncAnnotations() || !detail::hexDigest(doc) || id == "." || id == ".." || id.isEmpty()
         || QUrl::toPercentEncoding(id) != id.toLatin1())
         return done(0, {}, strings::get("kosync.invalid_response"));
+    channel.setHeaders(server_, headers_);
     channel.request("PATCH", "/api/v1/clippings/" + QString::fromLatin1(doc) + "/" + id, server_,
                     username_, key_, body, std::move(done), false);
 }
@@ -857,6 +932,7 @@ void Client::clippings(detail::Transport &channel, const QByteArray &document, q
             + QString::fromLatin1(document);
     if (uploads.isEmpty())
         path += QString("?cursor=%1&limit=8").arg(cursor);
+    channel.setHeaders(server_, headers_);
     channel.request(uploads.isEmpty() ? "GET" : "PUT", path, server_, username_, key_,
                     uploads.isEmpty() ? QJsonObject() : qt::object({ { "items", uploads } }),
                     std::move(done), false);

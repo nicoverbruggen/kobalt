@@ -18,6 +18,7 @@ A detected CrossPoint Sync account uses `server_system` equal to `crosspoint`. A
 
 | Field | Values | Default | Notes |
 | --- | --- | --- | --- |
+| `http_headers` | Object | absent | The saved server URL and a list of name/value pairs in `pairs`. Values are stored in plain text. Ignore them if the URL changes. Signing out removes them. Android reads them from this file, never from queued jobs. |
 | `setup_pending` | Boolean | absent | The reader saved credentials but has not received confirmation. It writes `automatic` as false so Android jobs also stay paused. Confirmation or sign-out removes the setup fields. |
 | `setup_annotations` | Boolean | `true` | Proposed annotation choice during setup. This does not grant consent. |
 | `setup_automatic` | Boolean | absent | The proposed automatic mode while setup is pending. Otherwise the two manual modes use `manual_smart_sync`. |

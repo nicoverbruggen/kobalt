@@ -682,6 +682,7 @@ int main(int argc, char **argv)
     require(editor->hasFocus(),
             "recreated password editor keeps the native keyboard's focus fallback");
     require(editor->echoMode() == QLineEdit::Password
+                    && editor->inputMethodHints().testFlag(Qt::ImhHiddenText)
                     && editor->inputMethodHints().testFlag(Qt::ImhSensitiveData),
             "password entry hides characters and disables keyboard learning");
     editor->setText("private-test-password");
@@ -712,7 +713,9 @@ int main(int argc, char **argv)
                     && editor->inputMethodHints().testFlag(Qt::ImhNoAutoUppercase),
             "revealed passwords retain sensitive input hints");
     QTest::mouseClick(reveal, Qt::LeftButton);
-    require(editor->echoMode() == QLineEdit::Password && editor->text() == "private-test-password",
+    require(editor->echoMode() == QLineEdit::Password
+                    && editor->inputMethodHints().testFlag(Qt::ImhHiddenText)
+                    && editor->text() == "private-test-password",
             "Hide masks the same password without changing it");
     reveal->click();
     QTest::keyClicks(editor, "x");
@@ -745,6 +748,74 @@ int main(int argc, char **argv)
     editor->setText("cancelled-password");
     page->editorDialog->findChild<QPushButton *>("kosyncEditCancel")->click();
     QApplication::processEvents();
+    auto *headers = page->findChild<QPushButton *>("kosyncHeaders");
+    require(headers && headers->isVisible() && headers->text() == strings::get("kosync.advanced")
+                    && headers->accessibleDescription()
+                            == strings::get("kosync.advanced_description"),
+            "Advanced describes HTTP headers before login");
+    headers->click();
+    auto *headerBack = page->findChild<QPushButton *>("kosyncBack");
+    require(headerBack->isVisible() && !server->isVisible() && !login->isVisible()
+                    && !headers->isVisible(),
+            "Advanced opens a separate submenu");
+    auto *suggestion = page->findChild<QPushButton *>("kosyncCloudflare");
+    require(suggestion && suggestion->isVisible(), "empty settings offer Cloudflare Access");
+    suggestion->click();
+    require(page->headers()[0].name == "CF-Access-Client-Id"
+                    && page->headers()[1].name == "CF-Access-Client-Secret"
+                    && page->headers()[0].value.isEmpty() && page->headers()[1].value.isEmpty()
+                    && !suggestion->isVisible(),
+            "suggestion fills only the names once");
+    page->findChild<QPushButton *>("kosyncHeaderName1")->click();
+    editor = page->editorDialog->findChild<QLineEdit *>("kosyncInput");
+    editor->setText("X-Custom-Id");
+    keyboard->submitted();
+    QApplication::processEvents();
+    require(page->headers()[0].name == "X-Custom-Id" && suggestion->isVisible(),
+            "a suggested name remains editable and is never replaced automatically");
+    for (const auto *name : { "kosyncHeaderValue1", "kosyncHeaderValue2" }) {
+        auto *button = dynamic_cast<ui::CaptionButton *>(page->findChild<QPushButton *>(name));
+        require(button && button->isVisible(), "header value is editable in Advanced");
+        button->click();
+        editor = page->editorDialog->findChild<QLineEdit *>("kosyncInput");
+        editor->setText("private-token");
+        require(editor->echoMode() == QLineEdit::Password
+                        && editor->inputMethodHints().testFlag(Qt::ImhHiddenText)
+                        && !editor->displayText().contains("private-token")
+                        && !page->editorDialog->findChild<QPushButton *>("kosyncPasswordReveal"),
+                "header editor stays masked");
+        keyboard->submitted();
+        QApplication::processEvents();
+        require(button->caption() == QStringLiteral("••••••••"), "header caption stays masked");
+    }
+    suggestion->click();
+    require(page->headers().size() == 3 && page->headers()[2].name == "CF-Access-Client-Id"
+                    && page->headers()[0].name == "X-Custom-Id"
+                    && page->headers()[1].value == "private-token",
+            "the shortcut adds only missing names and preserves existing values");
+    auto *addHeader = page->findChild<QPushButton *>("kosyncAddHeader");
+    addHeader->click();
+    page->editorDialog->findChild<QLineEdit *>("kosyncInput")->setText("X-Fourth");
+    keyboard->submitted();
+    QApplication::processEvents();
+    require(page->headers().size() == 4 && page->headers().last().name == "X-Fourth",
+            "manual headers can be added alongside the shortcut");
+    page->findChild<QPushButton *>("kosyncHeaderName3")->click();
+    page->editorDialog->findChild<QLineEdit *>("kosyncInput")->clear();
+    keyboard->submitted();
+    QApplication::processEvents();
+    require(page->headers().size() == 3 && page->headers()[2].name == "X-Fourth"
+                    && !page->findChild<QPushButton *>("kosyncHeaderName4"),
+            "clearing a name removes its pair");
+    headerBack->click();
+    require(server->isVisible() && login->isVisible()
+                    && page->headers()[1].value == "private-token",
+            "returning to sign-in retains the draft headers");
+    server->click();
+    page->editorDialog->findChild<QLineEdit *>("kosyncInput")->setText("https://other.example");
+    keyboard->submitted();
+    QApplication::processEvents();
+    require(page->headers().isEmpty(), "server change clears all headers");
     QString submitted;
     page->loginRequested = [&] { submitted = page->password(); };
     login->click();
@@ -815,6 +886,11 @@ int main(int argc, char **argv)
     require(renamed.isEmpty(), "empty device name requests the automatic default");
     up->click();
     account->click();
+    headers->click();
+    require(headerBack->text() == strings::get("kosync.account") && !logout->isVisible(),
+            "Advanced links back to Account when signed in");
+    headerBack->click();
+    require(logout->isVisible() && headers->isVisible(), "Back restores Account");
     auto *type = page->findChild<QPushButton *>("kosyncServerType");
     require(type && page->serverType() == kosync::ServerType::Automatic,
             "server discovery is the default");

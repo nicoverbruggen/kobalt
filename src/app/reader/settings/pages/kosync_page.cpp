@@ -273,7 +273,9 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
         rows->addWidget(box);
         return actionButton;
     };
-    back_ = field("kosyncBack", "kosync.back", ControlIcon::Back, [this] { navigate(View::Main); });
+    back_ = field("kosyncBack", "kosync.back", ControlIcon::Back, [this] {
+        navigate(view_ == View::Advanced && syncReady() ? View::Account : View::Main);
+    });
     back_->setChevron(false);
     ui::setLook(back_, ui::ownLook(back_).fixedHeight(ui::px(90)));
     back_->setFixedHeight(ui::px(90));
@@ -355,23 +357,46 @@ KosyncPage::KosyncPage(QWidget *parent, QWidget *overlayParent, KeyboardFactory 
     progress_->setCaption(strings::get("kosync.included"));
     progress_->setChevron(false);
     progress_->setAttribute(Qt::WA_TransparentForMouseEvents);
-    serverButton_ = field("kosyncServer", "kosync.server", ControlIcon::Globe, [this] { edit(0); });
-    usernameButton_ =
-            field("kosyncUsername", "kosync.username", ControlIcon::Person, [this] { edit(1); });
-    passwordButton_ =
-            field("kosyncPassword", "kosync.password", ControlIcon::Lock, [this] { edit(2); });
+    serverButton_ =
+            field("kosyncServer", "kosync.server", ControlIcon::Globe, [this] { edit(Server); });
+    usernameButton_ = field("kosyncUsername", "kosync.username", ControlIcon::Person,
+                            [this] { edit(Username); });
+    passwordButton_ = field("kosyncPassword", "kosync.password", ControlIcon::Lock,
+                            [this] { edit(Password); });
     login_ = primary("kosyncLogin", "kosync.login", [this] {
         if (loginRequested)
             loginRequested();
     });
     typeButton_ = field("kosyncServerType", "kosync.server_type", ControlIcon::Settings,
                         [this] { showChoices(true); });
+    headersButton_ = field("kosyncHeaders", "kosync.advanced", ControlIcon::Advanced,
+                           [this] { navigate(View::Advanced); });
+    headersButton_->setDescription(strings::get("kosync.advanced_description"),
+                                   ui::CaptionButton::DescriptionStyle::Compact);
+    headersSection_ = settingsRows::section(this, rows, "kosyncHeadersSection",
+                                            strings::get("kosync.headers"));
+    addHeaderButton_ = field("kosyncAddHeader", "kosync.add_header", ControlIcon::Plus,
+                             [this] { edit(HeaderName); });
+    cloudflareButton_ =
+            field("kosyncCloudflare", "kosync.cloudflare", ControlIcon::MagicWand, [this] {
+                const auto missing = missingCloudflareHeaders();
+                if (missing.isEmpty())
+                    return;
+                const int first = headers_.size();
+                for (const auto &name : missing)
+                    headers_.append(kosync::HttpHeader{ name, {} });
+                updateHeaderRows();
+                accountChanged(headerFields_[2 * first]);
+            });
+    cloudflareButton_->setDescription(strings::get("kosync.cloudflare_description"),
+                                      ui::CaptionButton::DescriptionStyle::Compact);
+    cloudflareButton_->setChevron(false);
     undo_ = ui::makeButton(this, rows, "kosyncUndo", strings::get("kosync.undo_edit"), [this] {
         if (revertRequested)
             revertRequested();
     });
     deviceNameButton_ = field("kosyncDeviceName", "kosync.device_name", ControlIcon::Bookmark,
-                              [this] { edit(3); });
+                              [this] { edit(DeviceName); });
     advanced_ =
             settingsRows::section(this, rows, "kosyncAdvanced", strings::get("kosync.advanced"));
     matchingButton_ = field("kosyncMatching", "kosync.matching", ControlIcon::Books,
@@ -503,7 +528,8 @@ void KosyncPage::setNativeCloudSync(const NativeSyncPolicy &policy, ReaderBrand 
 }
 
 void KosyncPage::setAccount(const QString &server, const QString &username, bool signedIn,
-                            kosync::Mode mode, const QString &system, bool setupPending)
+                            kosync::Mode mode, const QString &system, bool setupPending,
+                            const kosync::HttpHeaders &headers)
 {
     const bool changed = accountEdited_ || signedIn_ != signedIn || setupPending_ != setupPending;
     if (!signedIn || changed) {
@@ -511,6 +537,7 @@ void KosyncPage::setAccount(const QString &server, const QString &username, bool
     }
     setupPending_ = setupPending;
     server_ = server;
+    headers_ = headers;
     username_ = username;
     signedIn_ = signedIn;
     accountEdited_ = false;
@@ -526,7 +553,7 @@ void KosyncPage::setAccount(const QString &server, const QString &username, bool
     logout_->setEnabled(signedIn);
     setStatus({}, false);
     if (changed && isVisible() && pageChanged)
-        pageChanged();
+        pageChanged(nullptr);
 }
 
 void KosyncPage::setSchedule(const kosync::Schedule &schedule)
@@ -648,7 +675,54 @@ void KosyncPage::updateCaptions()
     usernameButton_->setCaption(username_.isEmpty() ? strings::get("kosync.not_set") : username_);
     passwordButton_->setCaption(password_.isEmpty() ? strings::get("kosync.not_set")
                                                     : QStringLiteral("••••••••"));
+    updateHeaderRows();
     deviceNameButton_->setCaption(deviceName_.isEmpty() ? defaultDeviceName_ : deviceName_);
+}
+
+QStringList KosyncPage::missingCloudflareHeaders() const
+{
+    QStringList missing;
+    missing << QStringLiteral("CF-Access-Client-Id") << QStringLiteral("CF-Access-Client-Secret");
+    for (const auto &header : headers_) {
+        for (int i = missing.size() - 1; i >= 0; --i) {
+            if (header.name.compare(missing.at(i), Qt::CaseInsensitive) == 0)
+                missing.removeAt(i);
+        }
+    }
+    return missing;
+}
+
+void KosyncPage::updateHeaderRows()
+{
+    auto *rows = static_cast<QVBoxLayout *>(layout());
+    while (headerFields_.size() > 2 * headers_.size()) {
+        auto *button = headerFields_.takeLast();
+        rows->removeWidget(button);
+        delete button;
+    }
+    while (headerFields_.size() < 2 * headers_.size()) {
+        const int index = headerFields_.size() / 2;
+        const bool secret = headerFields_.size() % 2;
+        const auto id = (secret ? QByteArray("kosyncHeaderValue") : QByteArray("kosyncHeaderName"))
+                + QByteArray::number(index + 1);
+        auto *button = ui::listAction(
+                this, nullptr, id.constData(),
+                strings::get(secret ? "kosync.header_value" : "kosync.header_name").arg(index + 1),
+                [this, index, secret] { edit(secret ? HeaderValue : HeaderName, index); }, false,
+                metrics::chrome::actionHeight);
+        ui::buttonIcon(button, secret ? ui::ControlIcon::Lock : ui::ControlIcon::Globe);
+        button->setIconVisible(true);
+        button->setChevron(true);
+        button->setValueCaption(true);
+        rows->insertWidget(rows->indexOf(addHeaderButton_), button);
+        headerFields_.append(button);
+    }
+    for (int i = 0; i < headers_.size(); ++i) {
+        const auto &header = headers_.at(i);
+        headerFields_[2 * i]->setCaption(header.name);
+        headerFields_[2 * i + 1]->setCaption(header.value.isEmpty() ? strings::get("kosync.not_set")
+                                                                    : QStringLiteral("••••••••"));
+    }
 }
 
 void KosyncPage::updateIdentityCaption()
@@ -731,7 +805,8 @@ void KosyncPage::addSearchEntries(SettingsSearch &search, const QString &path)
     const auto add = [&](QAbstractButton *row, const QString &section = QString()) {
         search.addEntry(SettingsPage::Kosync,
                         section.isEmpty() ? path : path + QStringLiteral(" › ") + section,
-                        row->objectName(), row->text());
+                        row->objectName(), row->text(),
+                        row == headersButton_ ? row->accessibleDescription() : QString());
     };
     if (!syncReady()) {
         search.addPage(SettingsPage::Kosync, path, this);
@@ -751,6 +826,7 @@ void KosyncPage::addSearchEntries(SettingsSearch &search, const QString &path)
     if (!basicAuth_)
         add(typeButton_, account_->text());
     add(usernameButton_, account_->text());
+    add(headersButton_, account_->text());
     add(logout_, account_->text());
     add(deviceNameButton_, device_->text());
     add(matchingButton_, device_->text());
@@ -764,7 +840,7 @@ void KosyncPage::reveal(const QString &name)
         return;
     const auto *widget = findChild<QWidget *>(name);
     if (widget == serverButton_ || widget == typeButton_ || widget == usernameButton_
-        || widget == logout_)
+        || widget == headersButton_ || widget == logout_)
         navigate(View::Account);
     else if (widget == deviceNameButton_ || widget == matchingButton_ || widget == metadataOption_
              || widget == annotationsOption_)
@@ -780,7 +856,7 @@ void KosyncPage::navigate(View view)
         updateModeCaption();
     present();
     if (pageChanged)
-        pageChanged();
+        pageChanged(nullptr);
 }
 
 void KosyncPage::setStatus(const QString &status, bool busy)
@@ -796,7 +872,8 @@ void KosyncPage::present()
 {
     using ui::ControlIcon;
     const bool active = !nativeCloudSync_;
-    const bool login = active && (!signedIn_ || accountEdited_);
+    const bool advanced = active && view_ == View::Advanced;
+    const bool login = active && !advanced && (!signedIn_ || accountEdited_);
     const bool setup = active && reviewingSetup();
     const bool paused = active && setupPending_ && !accountEdited_ && view_ == View::Later;
     const bool main = syncReady() && view_ == View::Main;
@@ -817,7 +894,8 @@ void KosyncPage::present()
     const bool detail = !status.isEmpty() && !success && status != strings::get("kosync.signed_in")
             && status != strings::get("kosync.signed_out");
     nativeSyncNotice_->setVisible(!active);
-    back_->setVisible(account || device);
+    back_->setText(strings::get(advanced && syncReady() ? "kosync.account" : "kosync.back"));
+    back_->setVisible(account || device || advanced);
     syncInformation_->setVisible(main || login || paused
                                  || ((setup || account || device) && detail));
     const auto title = login      ? "kosync.welcome"
@@ -906,6 +984,17 @@ void KosyncPage::present()
     typeButton_->setVisible(
             (account && !basicAuth_) || (setup && !basicAuth_ && !crosspoint_)
             || (login && (serverType_ != kosync::ServerType::Automatic || !server_.isEmpty())));
+    headersButton_->setVisible(account || login);
+    headersButton_->setEnabled(!busy_);
+    headersSection_->setVisible(advanced);
+    addHeaderButton_->setVisible(advanced);
+    addHeaderButton_->setEnabled(!busy_);
+    cloudflareButton_->setVisible(advanced && !missingCloudflareHeaders().isEmpty());
+    cloudflareButton_->setEnabled(!busy_);
+    for (auto *button : headerFields_) {
+        button->setVisible(advanced);
+        button->setEnabled(!busy_);
+    }
     undo_->setVisible(login && signedIn_);
     deviceNameButton_->setVisible(device);
     advanced_->setVisible(device);
@@ -959,16 +1048,48 @@ void KosyncPage::fitWidth(int width)
     layout()->invalidate();
 }
 
-void KosyncPage::edit(int field)
+void KosyncPage::accountChanged(QWidget *row)
+{
+    accountEdited_ = signedIn_;
+    setStatus(signedIn_ ? strings::get("kosync.account_changed") : QString(), false);
+    if (pageChanged)
+        pageChanged(row);
+}
+
+void KosyncPage::edit(Field field, int index)
 {
     if (editorDialog || !makeKeyboard_)
         return;
     submitting_ = false;
-    const auto titleText = strings::get(field == 0           ? "kosync.server"
-                                                : field == 1 ? "kosync.username"
-                                                : field == 2 ? "kosync.password"
-                                                             : "kosync.device_name_title");
-    auto *dialog = new ui::ChoiceModal(overlayParent_, { {}, titleText, {} },
+    const bool header = field == HeaderName || field == HeaderValue;
+    const bool secret = field == Password || field == HeaderValue;
+    const bool adding = field == HeaderName && index < 0;
+    const auto titleText = adding ? strings::get("kosync.add_header")
+            : header              ? headerFields_[2 * index + (field == HeaderValue)]->text()
+                                  : strings::get(field == Server             ? "kosync.server"
+                                                         : field == Username ? "kosync.username"
+                                                         : field == Password ? "kosync.password"
+                                                                             : "kosync.device_name_title");
+    const auto fieldText = [this, field, index]() -> QString & {
+        switch (field) {
+        case Server:
+            return server_;
+        case Username:
+            return username_;
+        case Password:
+            return password_;
+        case DeviceName:
+            return deviceName_;
+        case HeaderName:
+            return headers_[index].name;
+        case HeaderValue:
+            return headers_[index].value;
+        }
+        Q_UNREACHABLE();
+    };
+    const auto hint =
+            field == HeaderName && !adding ? strings::get("kosync.remove_header_hint") : QString();
+    auto *dialog = new ui::ChoiceModal(overlayParent_, { hint, titleText, {} },
                                        { strings::get("common.cancel"), "kosyncEditCancel" },
                                        { strings::get("common.ok"), "kosyncEditSave" });
     editorDialog = dialog;
@@ -981,19 +1102,23 @@ void KosyncPage::edit(int field)
     // Native keys have no click focus. Keep their focus fallback on the input
     // instead of repainting the modal backdrop on every press and release.
     editorDialog->setFocusProxy(editor);
-    editor->setMaxLength(field == 0 ? 2048 : field == 3 ? 128 : 256);
-    editor->setText(field == 0           ? server_
-                            : field == 1 ? username_
-                            : field == 2 ? password_
-                                         : deviceName_);
+    editor->setMaxLength(header                        ? (secret ? 4096 : 128)
+                                 : field == Server     ? 2048
+                                 : field == DeviceName ? 128
+                                                       : 256);
+    if (secret)
+        editor->setEchoMode(QLineEdit::Password);
+    if (!adding)
+        editor->setText(fieldText());
+    else
+        editor->setPlaceholderText(strings::get("kosync.new_header_name"));
     // Use HTTPS as the default when the server has not been set.
-    if (field == 0 && server_.isEmpty())
+    if (field == Server && server_.isEmpty())
         editor->setText(QStringLiteral("https://"));
     editor->setAccessibleName(titleText);
-    editor->setInputMethodHints(Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase
-                                | (field == 2 ? Qt::ImhSensitiveData : Qt::ImhNone));
-    if (field == 2)
-        editor->setEchoMode(QLineEdit::Password);
+    editor->setInputMethodHints(editor->inputMethodHints() | Qt::ImhNoPredictiveText
+                                | Qt::ImhNoAutoUppercase
+                                | (secret ? Qt::ImhSensitiveData : Qt::ImhNone));
     ui::setLook(editor,
                 ui::looks::font(metrics::chrome::labelText)
                         .edged(metrics::control::border, ui::Tone::Disabled)
@@ -1002,7 +1127,7 @@ void KosyncPage::edit(int field)
                         .inked(ui::Tone::Ink));
     editor->setTextMargins(metrics::notice::cardMargins.left(), 0,
                            metrics::notice::cardMargins.right(), 0);
-    if (field == 3)
+    if (field == DeviceName)
         editor->setPlaceholderText(defaultDeviceName_);
     editor->setMinimumHeight(metrics::chrome::actionHeight);
     // Every field uses the same bordered input in the same inset row. Only the
@@ -1015,7 +1140,7 @@ void KosyncPage::edit(int field)
                                metrics::notice::cardMargins.right(), metrics::notice::cardGap);
     layout->setSpacing(metrics::notice::cardGap);
     layout->addWidget(editor, 1);
-    if (field == 2) {
+    if (field == Password) {
         auto *reveal = ui::makeButton(row, layout, "kosyncPasswordReveal",
                                       strings::get("kosync.show_password"), [] { });
         reveal->setCheckable(true);
@@ -1028,8 +1153,8 @@ void KosyncPage::edit(int field)
         reveal->setAccessibleName(strings::get("kosync.show_password_accessible"));
         connect(reveal, &QPushButton::toggled, editor, [editor, reveal](bool visible) {
             editor->setEchoMode(visible ? QLineEdit::Normal : QLineEdit::Password);
-            editor->setInputMethodHints(Qt::ImhNoPredictiveText | Qt::ImhNoAutoUppercase
-                                        | Qt::ImhSensitiveData);
+            editor->setInputMethodHints(editor->inputMethodHints() | Qt::ImhNoPredictiveText
+                                        | Qt::ImhNoAutoUppercase | Qt::ImhSensitiveData);
             reveal->setText(
                     strings::get(visible ? "kosync.hide_password" : "kosync.show_password"));
             reveal->setAccessibleName(strings::get(visible ? "kosync.hide_password_accessible"
@@ -1046,34 +1171,47 @@ void KosyncPage::edit(int field)
         if (owner && editing && owner->editorDialog == editing)
             owner->dismissEditor();
     };
-    const auto submit = [this, owner, editing, dismiss, field, editor] {
+    const auto submit = [this, owner, editing, dismiss, field, editor, fieldText, header, index,
+                         adding] {
         if (!owner || !editing || editorDialog != editing || submitting_)
             return;
         submitting_ = true;
         editor->finishComposition();
         auto text = editor->text();
         // The prefilled scheme alone is not a server.
-        if (field == 0
+        if (field == Server
             && (text.trimmed() == QLatin1String("https://")
                 || text.trimmed() == QLatin1String("http://")))
             text.clear();
-        auto &value = field == 0 ? server_
-                : field == 1     ? username_
-                : field == 2     ? password_
-                                 : deviceName_;
-        const bool changed = value != text;
-        value = text;
-        updateCaptions();
-        if (field == 3) {
+        if (field == HeaderName)
+            text = text.trimmed();
+        if (header && !adding && index >= headers_.size())
+            return dismiss();
+        const bool changed = adding ? !text.isEmpty() : fieldText() != text;
+        if (changed) {
+            if (adding)
+                headers_.append(kosync::HttpHeader{ text, {} });
+            else if (field == HeaderName && text.isEmpty())
+                headers_.removeAt(index);
+            else {
+                if (field == Server && !server_.isEmpty())
+                    headers_.clear();
+                fieldText() = text;
+            }
+            updateCaptions();
+        }
+        if (field == DeviceName) {
             if (deviceNameChanged)
                 deviceNameChanged(deviceName_);
-        } else if (field != 2 && changed) {
-            if (field == 0)
+        } else if (field != Password && changed) {
+            if (field == Server)
                 setServerSystem({});
-            accountEdited_ = signedIn_;
-            setStatus(signedIn_ ? strings::get("kosync.account_changed") : QString(), false);
-            if (pageChanged)
-                pageChanged();
+            QWidget *focus = nullptr;
+            if (adding)
+                focus = headerFields_.last();
+            else if (header)
+                focus = headerFields_.value(2 * index + (field == HeaderValue), addHeaderButton_);
+            accountChanged(focus);
         }
         // Native submission runs inside the controller. Destroy it only after
         // its callback and any duplicate Return signal have returned.

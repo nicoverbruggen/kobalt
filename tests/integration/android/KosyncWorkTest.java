@@ -134,6 +134,11 @@ public class KosyncWorkTest {
         try {
             JSONObject account = new JSONObject().put("server", "http://127.0.0.1:" + server.getLocalPort() + "/prefix")
                     .put("username", "fixture").put("key", "dummy");
+            account.put("http_headers", new JSONObject().put("server", account.getString("server"))
+                    .put("pairs", new org.json.JSONArray()
+                    .put(new JSONObject().put("name", "CF-Access-Client-Id").put("value", "fixture-id"))
+                    .put(new JSONObject().put("name", "CF-Access-Client-Secret").put("value", "fixture-secret"))
+                    .put(new JSONObject().put("name", "X-Extra").put("value", "third-value"))));
             long deadline = System.nanoTime() / 1000000 + 10000;
             assertEquals(200, KosyncWork.request(account, "GET", "/syncs/progress/document", null, () -> true, deadline).status);
             String observed = received.get(0).toLowerCase(java.util.Locale.ROOT);
@@ -145,6 +150,7 @@ public class KosyncWorkTest {
             assertEquals(200, KosyncWork.request(account, "PUT", "/syncs/progress", "{\"progress\":\"position\"}", () -> true, deadline).status);
             assertTrue(received.get(1).startsWith("PUT /prefix/my%20books/syncs/progress "));
             assertTrue(received.get(1).endsWith("{\"progress\":\"position\"}"));
+            account.getJSONObject("http_headers").put("server", account.getString("server").replace(" ", "%20"));
             assertEquals(302, KosyncWork.request(account, "GET", "/redirect", null, () -> true, deadline).status);
             assertThrows(IllegalStateException.class, () -> KosyncWork.request(account, "PUT", "/syncs/progress", "{}", () -> false, deadline));
             assertThrows(java.net.SocketTimeoutException.class, () -> KosyncWork.request(account, "GET", "/syncs/progress/document", null, () -> true, 0));
@@ -155,6 +161,10 @@ public class KosyncWorkTest {
             assertFalse(responder.isAlive());
             assertNull(failure.get());
             assertEquals(3, received.size());
+            assertTrue(observed.contains("cf-access-client-secret: fixture-secret"));
+            assertTrue(observed.contains("x-extra: third-value"));
+            assertFalse(received.get(1).toLowerCase(java.util.Locale.ROOT).contains("cf-access-client-"));
+            assertTrue(received.get(2).toLowerCase(java.util.Locale.ROOT).contains("cf-access-client-id: fixture-id"));
         } finally {
             server.close();
             responder.join(5000);

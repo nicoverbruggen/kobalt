@@ -139,13 +139,14 @@ bool SyncCoordinator::start(Connection connection, bool retryRead)
 }
 
 bool SyncCoordinator::login(const QString &server, const QString &username, const QString &password,
-                            Client::Done done, Client::ServerDetected detected, ServerType type)
+                            Client::Done done, Client::ServerDetected detected, ServerType type,
+                            const HttpHeaders &headers)
 {
     if (busy() || finalPhase_ != FinalPhase::Idle)
         return false;
     ++epoch_;
     authenticating_ = true;
-    prepareNetwork(true, [this, server, username, password, done, detected, type] {
+    prepareNetwork(true, [this, server, username, password, done, detected, type, headers] {
         deadline_.start(10000);
         const auto epoch = epoch_;
         QPointer<SyncCoordinator> guard(this);
@@ -173,7 +174,7 @@ bool SyncCoordinator::login(const QString &server, const QString &username, cons
                     if (done)
                         done(error);
                 },
-                std::move(discoveryFinished), type, Client::Login::ReviewSettings);
+                std::move(discoveryFinished), type, Client::Login::ReviewSettings, headers);
         if (guard && epoch == epoch_ && client_.busy())
             notify(EventKind::Status, strings::get("kosync.signing_in"));
     });

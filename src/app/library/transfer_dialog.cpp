@@ -5,6 +5,7 @@
 #include "ui/controls/labels/interface_label.h"
 #include "ui/controls/panel.h"
 #include "ui/controls/text.h"
+#include "ui/dialogs/choice_modal.h"
 #include "ui/dialogs/modal_action.h"
 #include "ui/style/look.h"
 #include "ui/style/fonts.h"
@@ -177,13 +178,61 @@ TransferDialog::TransferDialog(QWidget *parent, bool privateShelf)
     connection->hide();
     finish = ui::makeModalButton(card(), { strings::get("common.done"), "transferDone" }, true);
     card()->adaptiveActions({ finish });
-    connect(finish, &QPushButton::clicked, this, [this] {
-        if (done) {
-            finish->setEnabled(false);
-            const auto action = done;
-            action();
-        }
+    connect(finish, &QPushButton::clicked, this, &TransferDialog::requestFinish);
+}
+
+void TransferDialog::finishSession()
+{
+    if (!done || !finish->isEnabled())
+        return;
+    finish->setEnabled(false);
+    const auto action = done;
+    action();
+}
+
+void TransferDialog::cancelTermination()
+{
+    if (!confirmation)
+        return;
+    auto *modal = confirmation;
+    confirmation = nullptr;
+    modal->hide();
+    modal->deleteLater();
+    finish->setFocus();
+}
+
+void TransferDialog::requestFinish()
+{
+    if (confirmation || !done)
+        return;
+    if (receiving.isEmpty())
+        return finishSession();
+    auto *modal =
+            new ui::ChoiceModal(this,
+                                { strings::get("transfer.terminate_description"),
+                                  strings::get("transfer.terminate_title"),
+                                  {} },
+                                { strings::get("common.cancel"), "transferTerminateCancel" },
+                                { strings::get("transfer.stop"), "transferTerminateConfirm" });
+    confirmation = modal;
+    modal->setObjectName("transferTermination");
+    const auto cancel = [this, modal] {
+        if (confirmation == modal)
+            cancelTermination();
+    };
+    modal->dismissed = cancel;
+    connect(modal->secondaryButton(), &QPushButton::clicked, this, cancel);
+    connect(modal->primaryButton(), &QPushButton::clicked, this, [this, modal] {
+        if (confirmation != modal)
+            return;
+        const bool current = !uploadActive || uploadActive->exchange(false);
+        cancelTermination();
+        if (current)
+            finishSession();
     });
+    modal->show();
+    modal->raise();
+    modal->secondaryButton()->setFocus();
 }
 
 void TransferDialog::updateStatus(const TransferStatus &state, bool wifiLost)
@@ -212,15 +261,19 @@ void TransferDialog::updateStatus(const TransferStatus &state, bool wifiLost)
         qr->setVisible(!modules.isNull());
         connection->show();
     }
+    if (receiving != state.receiving || uploadActive != state.uploadActive)
+        cancelTermination();
+    receiving = state.receiving;
+    uploadActive = state.uploadActive;
     shortcut->setText(state.localUrl);
     shortcut->setVisible(!state.localUrl.isEmpty());
     alternative->setVisible(!state.localUrl.isEmpty());
-    const bool receiving = !state.receiving.isEmpty();
-    finish->setText(receiving ? strings::get("transfer.stop") : strings::get("transfer.end"));
-    status->setText(receiving                ? strings::get("transfer.receiving")
+    const bool uploading = !receiving.isEmpty();
+    finish->setText(uploading ? strings::get("transfer.stop") : strings::get("transfer.end"));
+    status->setText(uploading                ? strings::get("transfer.receiving")
                             : state.received ? summary(state)
                                              : strings::get("transfer.waiting"));
-    destination->setText(receiving || state.received ? destinationText
+    destination->setText(uploading || state.received ? destinationText
                                                      : strings::get("transfer.directions"));
     fitConnection();
 }
@@ -328,6 +381,9 @@ void TransferDialog::resizeEvent(QResizeEvent *event)
 
 void TransferDialog::message(const QString &text, bool closing)
 {
+    cancelTermination();
+    receiving.clear();
+    uploadActive.reset();
     connection->hide();
     modules = QImage();
     qr->clear();
@@ -364,6 +420,7 @@ void TransferDialog::importFailed()
 
 void TransferDialog::hideEvent(QHideEvent *event)
 {
+    cancelTermination();
     ModalOverlay::hideEvent(event);
     const auto stop = hidden;
     if (stop)

@@ -484,8 +484,10 @@ void LibraryView::pageButton(int direction)
 
 bool LibraryView::dismiss()
 {
-    if (transferDialog)
+    if (transferDialog) {
+        transferDialog->cancelTermination();
         return true;
+    }
     if (overlay || (sortSheet && sortSheet->isVisible()) || (moreSheet && moreSheet->isVisible())) {
         dismissOverlay();
         return true;

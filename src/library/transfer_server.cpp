@@ -333,6 +333,7 @@ struct Session
     QElapsedTimer pinWindow;
     int attempts = 0;
     int clients = 0;
+    bool terminating = false;
 
     struct Receipt
     {
@@ -726,6 +727,10 @@ private:
         replay.clear();
         mainthread::blocking("transfer-close");
         file.reset();
+        auto &active = session.status.uploadActive;
+        if (active && !active->exchange(false))
+            session.terminating = true;
+        active.reset();
         session.status.receiving.clear();
         session.notify(session.status);
     }
@@ -794,7 +799,7 @@ private:
             return reply("200 OK", "connected");
         if (list || save || thumbnail)
             return serveBook(list, thumbnail, headers.value("x-kobalt-name"));
-        if (!session.status.receiving.isEmpty())
+        if (session.terminating || !session.status.receiving.isEmpty())
             return reply("409 Conflict", "Another book is transferring. Try again shortly.");
         bool ok = false;
         const auto length = headers.value("content-length");
@@ -837,6 +842,7 @@ private:
         }
         if (headers.value("expect").toLower() == "100-continue")
             socket->write("HTTP/1.1 100 Continue\r\n\r\n");
+        session.status.uploadActive = std::make_shared<std::atomic_bool>(true);
         session.status.receiving = name;
         session.notify(session.status);
         deadline.start(30000);

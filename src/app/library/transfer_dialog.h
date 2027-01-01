@@ -1,5 +1,7 @@
 #pragma once
 #include "ui/dialogs/modal_overlay.h"
+#include <atomic>
+#include <memory>
 
 class QHBoxLayout;
 
@@ -12,6 +14,7 @@ class TransferDialog final : public ui::ModalOverlay
 public:
     TransferDialog(QWidget *parent, bool privateShelf);
     void updateStatus(const TransferStatus &state, bool wifiLost = false);
+    void cancelTermination();
     void connecting();
     void connectionFailed();
     void importing();
@@ -25,6 +28,11 @@ protected:
 private:
     QImage modules;
     void fitConnection();
+    void requestFinish();
+    void finishSession();
+    QWidget *confirmation = nullptr;
+    QString receiving;
+    std::shared_ptr<std::atomic_bool> uploadActive;
     QLabel *instructions, *scan, *qr, *noPin, *manual, *address, *shortcut, *code, *status,
             *alternative, *destination;
     const QString destinationText;

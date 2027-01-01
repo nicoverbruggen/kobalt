@@ -130,7 +130,7 @@ Kobalt keeps your Markdown position and annotations in its profile. Both the Mar
 - **Covers** starts off. The list uses existing metadata and cached thumbnails without opening books or generating covers. The download button checks the selected book and sends its original bytes without changing reading progress or removing anything.
 - For the public Kobo folder, the list can also use My Books titles, authors and existing grid thumbnails. Private shelves skip My Books entirely.
 - On PocketBook, the list can use PocketBook Library titles and existing firmware or recent-book thumbnails. Books missing from the index still appear by filename.
-- **Stop Active Transfer** cancels the current upload and ends the session. Sleep, USB storage access and a change of network also end the connection. Completed books stay on the device. Start a new session to retry an interrupted book.
+- **Terminate** asks you to confirm before stopping the current upload and ending Wi-Fi Transfer. Choose **Cancel** or go back to keep uploading. Sleep, USB storage access and a change of network also end the connection. Completed books stay on the device. Start a new session to retry an interrupted book.
 - **End Wi-Fi Transfer** closes the receiver and asks Nickel or PocketBook to scan for completed public books. The open Kobalt Library checks for changes even if automatic checks are off. A successful upload means the file was saved. The device library can take longer or skip a book if its format or folder is excluded.
 
 ## Kobo and Tolino

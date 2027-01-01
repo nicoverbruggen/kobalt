@@ -425,7 +425,9 @@
 "transfer.waiting" = "Waiting for transfers...";
 "transfer.directions" = "You can transfer books from or to this device.";
 "transfer.receiving" = "Receiving a book…";
-"transfer.stop" = "Stop Active Transfer";
+"transfer.stop" = "Terminate";
+"transfer.terminate_title" = "Terminate this transfer?";
+"transfer.terminate_description" = "This will stop the current upload and end Wi-Fi Transfer. Books already received will stay on your device.";
 "transfer.end" = "End Wi-Fi Transfer";
 /* Arguments: %1 */
 "transfer.one" = "1 book received · %1 MB";

@@ -273,12 +273,66 @@ void ReaderUiTests::libraryTransfer()
     QVERIFY(qr->pixmap().width() >= 2 * 41);
     QVERIFY(finish->isVisible());
     QCOMPARE(finish->text(), strings::get("transfer.end"));
+    state.uploadActive = std::make_shared<std::atomic_bool>(true);
     state.receiving = "Novel.epub";
     dialog->updateStatus(state);
     QCOMPARE(finish->text(), strings::get("transfer.stop"));
     QVERIFY(status->isVisible());
     QCOMPARE(status->text(), strings::get("transfer.receiving"));
-    finish->click();
+    const auto prompt = [&]() -> ui::ChoiceModal * {
+        finish->click();
+        for (auto *widget : dialog->findChildren<QWidget *>("transferTermination"))
+            if (widget->isVisible())
+                return dynamic_cast<ui::ChoiceModal *>(widget);
+        return nullptr;
+    };
+    auto *question = prompt();
+    QCOMPARE(stopped, 0);
+    QVERIFY(question);
+    question->secondaryButton()->click();
+    QVERIFY(!question->isVisible() && finish->isEnabled());
+    question = prompt();
+    QVERIFY(question);
+    QTest::keyClick(question, Qt::Key_Escape);
+    QVERIFY(!question->isVisible());
+    question = prompt();
+    QVERIFY(question);
+    QVERIFY(view.dismiss());
+    QVERIFY(!question->isVisible());
+    QCOMPARE(stopped, 0);
+
+    // Completing while the question is open must disarm even a delayed
+    // confirmation, including when the next upload has the same name.
+    question = prompt();
+    QVERIFY(question);
+    auto completed = state;
+    completed.receiving.clear();
+    completed.uploadActive.reset();
+    completed.received = 1;
+    dialog->updateStatus(completed);
+    QVERIFY(!question->isVisible());
+    dialog->updateStatus(state);
+    question->primaryButton()->click();
+    QCOMPARE(stopped, 0);
+    question = prompt();
+    QVERIFY(question);
+    // The server can finish before the GUI receives its queued status.
+    state.uploadActive->store(false);
+    question->primaryButton()->click();
+    QCOMPARE(stopped, 0);
+    state.uploadActive = std::make_shared<std::atomic_bool>(true);
+    dialog->updateStatus(state);
+    question = prompt();
+    QVERIFY(question);
+    dialog->updateStatus(state, true);
+    QVERIFY(!question->isVisible());
+    question->primaryButton()->click();
+    QCOMPARE(stopped, 0);
+    dialog->updateStatus(state);
+    question = prompt();
+    QVERIFY(question);
+    question->primaryButton()->click();
+    question->primaryButton()->click();
     finish->click();
     QCOMPARE(stopped, 1);
     state.receiving.clear();

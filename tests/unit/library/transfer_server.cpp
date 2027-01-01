@@ -381,6 +381,7 @@ int main(int argc, char **argv)
     client.open(partial, request + book.left(12));
     until([&] { return state.receiving == name; });
     client.send(client.upload("second.epub", 2), 409);
+    const auto previousUpload = state.uploadActive;
     partial.abort();
     until([&] { return state.receiving.isEmpty(); });
     require(files(folder).size() == 2 && files(staging).isEmpty(),
@@ -388,6 +389,9 @@ int main(int argc, char **argv)
 
     client.open(partial, request + book.left(12));
     until([&] { return state.receiving == name; });
+    require(previousUpload && !previousUpload->exchange(false) && state.uploadActive
+                    && state.uploadActive->exchange(false),
+            "Only the current upload can be terminated");
     server.stop();
     until([&] { return state.stopped; });
     require(state.received == 2 && state.bytes == book.size() * 2 && files(folder).size() == 2

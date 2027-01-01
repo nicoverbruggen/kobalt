@@ -3,7 +3,9 @@
 #include <QMap>
 #include <QObject>
 #include <QString>
+#include <atomic>
 #include <functional>
+#include <memory>
 
 namespace kobalt::library {
 class Store;
@@ -41,6 +43,9 @@ struct TransferStatus
     bool failed = false;
     bool expired = false;
     QString localUrl;
+    // The worker and confirmation race to close this one upload. A delayed
+    // confirmation must never cancel a newer upload, even of the same file.
+    std::shared_ptr<std::atomic_bool> uploadActive;
 };
 
 // One session at a time. Notifications run on the owner's thread. Wait for

@@ -222,8 +222,13 @@ void LVRendPageContext::AddLine( int starty, int endy, int flags )
         return;
     if ( curr_note!=NULL )
         flags |= RN_SPLIT_FOOT_NOTE;
-    else
+    else {
         koblaze_slice_lines = true;
+        if ( fragment_start_pending && !(flags & RN_SPLIT_DISCARD_AT_START) ) {
+            flags |= RN_LINE_FRAGMENT_START;
+            fragment_start_pending = false;
+        }
+    }
     LVRendLineInfo * line = new LVRendLineInfo(starty, endy, flags, current_flow);
     line->writing_mode = (lUInt8)current_writing_mode;
     lines.add( line );
@@ -978,7 +983,14 @@ public:
                                             cur_page_nb_footnotes_lines_rtl, cur_page_nb_footnotes_lines);
             #endif
             // Some content was added: create and add the new page
-            LVRendPageInfo * page = new LVRendPageInfo(cur_page_top, cur_page_bottom - cur_page_top, page_list->length());
+            // Blaze: a discarded margin can advance the next fragment's cursor.
+            // Keep a notes-only page at the end of the fragment it belongs to.
+            int page_start = cur_page_top;
+            if ( !cur_page_nb_lines && page_list->length() ) {
+                LVRendPageInfo * previous = page_list->last();
+                page_start = previous->start + previous->height;
+            }
+            LVRendPageInfo * page = new LVRendPageInfo(page_start, cur_page_bottom - cur_page_top, page_list->length());
             page_list->add(page);
 
             // Flag the page if it looks like it has more RTL than LTR content
@@ -1047,6 +1059,7 @@ public:
         // reference. A full note-only page has no room for a separator.
         if ( !cur_page_nb_lines && cur_page_nb_footnotes_lines && start_if_new_page >= 0
                 && (lines[start_if_new_page]->flow != prev_page_flow
+                    || (lines[start_if_new_page]->flags & RN_LINE_FRAGMENT_START)
                     || cur_page_footnotes_h >= page_height
                     || (mixed && page_list->length() && page_list->last()->writing_mode != lines[start_if_new_page]->writing_mode)) )
             flushCurrentPage();
@@ -1715,8 +1728,16 @@ bool LVRendPageInfo::deserialize( SerialBuf & buf )
     return !buf.error();
 }
 
-void LVRendPageList::replacePages(int old_y, int old_h, LVRendPageList * pages, int next_pages_shift_y)
+void LVRendPageList::replacePages(int old_y, int old_h, LVRendPageList * pages, int next_pages_shift_y, bool is_last_fragment)
 {
+    if ( is_last_fragment && length() > 0 ) {
+        // The last page may extend past the bottom of the last fragment (with
+        // margins collapsed outside of it): replace all pages up to the end.
+        LVRendPageInfo * last = (*this)[length() - 1];
+        int h_to_end = last->start + last->height - old_y;
+        if ( h_to_end > old_h )
+            old_h = h_to_end;
+    }
     int remove_idx = -1;
     int remove_count = 0;
     int insert_idx = -1;
@@ -1730,11 +1751,23 @@ void LVRendPageList::replacePages(int old_y, int old_h, LVRendPageList * pages, 
         if ( pi->start < old_y ) {
             // part of this page before: truncate it
             pi->height = old_y - pi->start;
+            // Blaze: the spacing map and column balance describe the uncut page.
+            pi->clearJustification();
+            pi->columnShift = 0;
             insert_idx = i + 1;
             // printf("%d (%d +%d) truncated\n", pi->index, pi->start, pi->height);
             continue;
         }
-        if ( pi->start >= old_y + old_h ) {
+        // Footnotes are drawn from their y in the document: shift those after the replaced
+        // area, as the pages showing them may be already rerendered, and won't be again.
+        for ( int j=0; j < pi->footnotes.length(); j++ ) {
+            if ( pi->footnotes[j].start >= old_y + old_h )
+                pi->footnotes[j].start += next_pages_shift_y;
+        }
+        // A zero-height page at old_y + old_h is probably related to the replaced
+        // stuff (ie. a page with only footnotes, or a forced blank page): remove it.
+        bool zero_height_page_at_end = pi->height == 0 && pi->start == old_y + old_h;
+        if ( pi->start >= old_y + old_h && !zero_height_page_at_end ) {
             // page fully after
             pi->start += next_pages_shift_y;
             pi->index += added_count - remove_count;
@@ -1742,8 +1775,12 @@ void LVRendPageList::replacePages(int old_y, int old_h, LVRendPageList * pages, 
         }
         else if ( pi->start + pi->height > old_y + old_h ) {
             // part of this page after: truncate it
-            pi->start = old_y + old_h;
-            pi->height = pi->start + pi->height - pi->start;
+            int old_end = pi->start + pi->height;
+            pi->start = old_y + old_h + next_pages_shift_y;
+            pi->height = old_end - (old_y + old_h);
+            // Blaze: the spacing map and column balance describe the uncut page.
+            pi->clearJustification();
+            pi->columnShift = 0;
             pi->index += added_count - remove_count;
             // printf("%d (%d +%d) truncated\n", pi->index, pi->start, pi->height);
         }

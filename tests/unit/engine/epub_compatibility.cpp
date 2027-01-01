@@ -759,10 +759,168 @@ void checkRepeatedChapters()
     }
 }
 
+void checkPackageSelection()
+{
+    auto files = test::engineBook(false, 2, 1);
+    auto &container = files["META-INF/container.xml"];
+    container.replace("<rootfiles>",
+                      "<rootfiles><rootfile full-path='book.pdf' media-type='application/pdf'/>");
+    container.replace("</rootfiles>",
+                      "<rootfile full-path='other.opf' media-type='application/oebps-package+xml'/>"
+                      "</rootfiles>");
+    require(Publication::packagePath(container) == "OEBPS/book.opf",
+            "The library did not select the first OPF rendition");
+    auto &opf = files["OEBPS/book.opf"];
+    opf.replace("<dc:identifier ", "<dc-metadata><dc:identifier ");
+    opf.replace("</metadata>",
+                "</dc-metadata><x-metadata><meta name='calibre:series' content='Legacy'/>"
+                "</x-metadata></metadata>");
+    opf.replace("</package>", "<guide><reference type='text' href='c2.xhtml'/></guide></package>");
+    EngineDocument model(test::readerFonts());
+    openPublication(model, files);
+    require(model.title() == "Native reader fixture" && model.author() == "Kobalt"
+                    && ReaderLocationProbe::view(model).getSeriesName() == "Legacy",
+            "Wrapped package metadata was lost");
+    require(model.mainTextHints().first.startsWith("/body/DocFragment[2]"),
+            "The boundary scan did not use the selected package");
+    EngineDocument preview(test::readerFonts());
+    QString error;
+    require(preview.openPreview(model, model.viewport(), &error), qPrintable(error));
+}
+
+void checkChapterRecovery()
+{
+    auto files = test::engineBook(false, 2, 1);
+    auto &opf = files["OEBPS/book.opf"];
+    opf.replace("id=\"c2\"", "id='c2' fallback='replacement'");
+    opf.replace("</manifest>",
+                "<item id='replacement' href='copy.xhtml' media-type='application/xhtml+xml' "
+                "fallback='c2'/></manifest>");
+    files["OEBPS/c2.xhtml"] = "<html><head><link rel='stylesheet' href='hide.css'/></head></html>";
+    files["OEBPS/hide.css"] = "p { display:none }";
+    files["OEBPS/copy.xhtml"] = test::publisherHtml("<p>Recovered text</p>");
+    EngineDocument model(test::readerFonts());
+    openPublication(model, files);
+    require(model.spineItems().size() == 2 && model.spineItems().last() == "OEBPS/copy.xhtml"
+                    && model.spineLocationNames().last() == "OEBPS/c2.xhtml"
+                    && model.goTo(model.chapters().last().position)
+                    && model.pageExcerpt(model.page()).contains("Recovered text"),
+            "A chapter without a body lost its alternative or leaked its stylesheet");
+    require(model.showSpineItems(1, 1)
+                    && model.pageExcerpt(model.page()).contains("Recovered text"),
+            "Chapter mode did not retry the failed spine item");
+    EngineDocument preview(test::readerFonts());
+    QString error;
+    require(preview.openPreview(model, model.viewport(), &error)
+                    && preview.pageExcerpt(preview.page()).contains("Recovered text"),
+            "The preview did not retry the failed spine item");
+}
+
+// An unloaded chapter can have a different source after the first real parse.
+void checkRecoveryBoundaries()
+{
+    auto files = test::engineBook(false, 2, 1);
+    auto &opf = files["OEBPS/book.opf"];
+    opf.replace("version=\"2.0\"", "version='3.0'");
+    opf.replace("id=\"c2\"", "id='c2' fallback='replacement'");
+    opf.replace("</manifest>",
+                "<item id='replacement' href='copy.xhtml' media-type='application/xhtml+xml'/>"
+                "</manifest>");
+    files["OEBPS/c2.xhtml"] = "<html><head><title>No body</title></head></html>";
+    files["OEBPS/copy.xhtml"] =
+            test::publisherHtml("<section epub:type='bodymatter'><p>Recovered text</p></section>");
+    EngineDocument model(test::readerFonts());
+    model.setDocumentCache({}, "same", {}, 0);
+    int reads = 0;
+    const QJsonObject old{ { "version", 1 },
+                           { "fingerprint", "same" },
+                           { "spine_items", 2 },
+                           { "start", "" },
+                           { "end", "" } };
+    openPublication(model, files,
+                    [&](const QString &name) {
+                        if (name == "OEBPS/copy.xhtml")
+                            ++reads;
+                        return true;
+                    },
+                    { { "koblaze_first_spine_item", 0 }, { "main_text_hints", old } });
+    require(model.mainTextHints().first.isEmpty() && model.mainTextHintRecord().isEmpty()
+                    && reads == 0,
+            "An unparsed fallback was opened early or trusted for saved boundaries");
+    require(model.showSpineItems(1, 1)
+                    && model.mainTextHints().first.startsWith("/body/DocFragment[2]")
+                    && model.mainTextHintRecord().value("version").toInt() == 3,
+            "The recovered chapter did not replace provisional boundaries");
+    require(model.showSpineItems(0, 0)
+                    && model.mainTextHints().first.startsWith("/body/DocFragment[2]"),
+            "A placeholder displaced the recovered chapter's boundaries");
+
+    // The scan is already complete if the chapter confirms its predicted path.
+    files["OEBPS/c2.xhtml"] = files.value("OEBPS/copy.xhtml");
+    EngineDocument confirmed(test::readerFonts());
+    confirmed.setDocumentCache({}, "confirmed", {}, 0);
+    openPublication(confirmed, files, {}, { { "koblaze_first_spine_item", 0 } });
+    const auto start = confirmed.mainTextHints().first;
+    require(start.startsWith("/body/DocFragment[2]") && confirmed.mainTextHintRecord().isEmpty()
+                    && confirmed.showSpineItems(1, 1)
+                    && confirmed.mainTextHintRecord().value("start").toString() == start,
+            "Confirming the original chapter did not make its completed scan reusable");
+}
+
+// A selected or successfully parsed fallback outranks an earlier possible retry.
+void checkSharedFallbackPriority(bool retry)
+{
+    auto files = test::engineBook(false, 2, 1);
+    auto &opf = files["OEBPS/book.opf"];
+    opf.replace("id=\"c1\"", "id='c1' fallback='shared'");
+    if (retry)
+        opf.replace("id=\"c2\"", "id='c2' fallback='shared'");
+    else
+        opf.replace(
+                "id=\"c2\" href=\"c2.xhtml\" media-type=\"application/xhtml+xml\"",
+                "id='c2' href='c2.xhtml' media-type='application/octet-stream' fallback='shared'");
+    opf.replace("</manifest>",
+                "<item id='shared' href='shared.xhtml' media-type='application/xhtml+xml'/>"
+                "</manifest>");
+    files["OEBPS/c2.xhtml"] = "<html><head><title>No body</title></head></html>";
+    files["OEBPS/shared.xhtml"] = test::publisherHtml("<p>Selected text</p>");
+    files["OEBPS/toc.ncx"].replace("c2.xhtml", "shared.xhtml");
+    EngineDocument model(test::readerFonts());
+    openPublication(model, files);
+    require(model.chapters().size() == 2 && model.goTo(model.chapters().last().position)
+                    && model.spineItemOf(model.position()) == 1
+                    && model.pageExcerpt(model.page()).contains("Selected text"),
+            "A speculative alternative took the destination of a selected chapter");
+}
+
+void checkSpineImageWrapper()
+{
+    auto files = test::engineBook(true, 1, 1);
+    auto &opf = files["OEBPS/book.opf"];
+    opf.replace("id=\"colors\"", "id='colors' fallback='c1'");
+    opf.replace("idref=\"c1\"", "idref='colors'");
+    files["OEBPS/c1.xhtml"] = test::publisherHtml("<img src='colors.png'/>");
+    EngineDocument model(test::readerFonts());
+    openPublication(model, files);
+    require(model.spineLocationNames().value(0) == "OEBPS/colors.png"
+                    && model.imagesOnPages({ 0 }).contains("OEBPS/colors.png"),
+            "The wrapper's image source became a link to the spine fragment");
+
+    opf.replace("image/png", "image/tiff");
+    opf.replace("colors.png", "colors.tif");
+    files["OEBPS/colors.tif"] = "Unsupported";
+    files["OEBPS/c1.xhtml"] = test::publisherHtml(
+            "<p><object data='colors.tif' type='image/tiff'>Plate description</object></p>");
+    EngineDocument unsupported(test::readerFonts());
+    openPublication(unsupported, files);
+    require(unsupported.pageExcerpt(0).contains("Plate description"),
+            "An unchanged spine image path hid the object's text alternative");
+}
+
 // Use the static chapter only when its fallback chain has a readable target.
 void checkScriptedFallback()
 {
-    for (const auto &id : { "static", "missing", "absent", "loop" }) {
+    for (const auto &id : { "static", "missing", "absent", "loop", "broken" }) {
         auto files = test::engineBook(false, 2, 1);
         auto &opf = files["OEBPS/book.opf"];
         opf.replace("id=\"c2\"",
@@ -771,9 +929,11 @@ void checkScriptedFallback()
                 "</manifest>",
                 "<item id='loop' href='other.bin' media-type='application/octet-stream' fallback='c2'/>"
                 "<item id='absent' href='absent.xhtml' media-type='application/xhtml+xml'/>"
+                "<item id='broken' href='broken.xhtml' media-type='application/xhtml+xml'/>"
                 "<item id='static' href='plain.xhtml' media-type='application/xhtml+xml'/></manifest>");
         files["OEBPS/plain.xhtml"] =
                 test::publisherHtml("<section epub:type='bodymatter'><p>Static text</p></section>");
+        files["OEBPS/broken.xhtml"] = "<html><head><title>No body</title></head></html>";
         files["OEBPS/c2.xhtml"] = test::publisherHtml("<p>Original text</p>");
         EngineDocument model(test::readerFonts());
         openPublication(model, files);
@@ -793,18 +953,20 @@ void checkScriptedFallback()
                     "The text preview lost the selected fallback");
             // The bodymatter marker is defined for EPUB 3.
             opf.replace("version=\"2.0\"", "version=\"3.0\"");
-            // The older reader saw no landmarks in the scripted original.
-            QJsonObject old{ { "version", 1 },
-                             { "fingerprint", "same" },
-                             { "spine_items", 2 },
-                             { "start", "" },
-                             { "end", "" } };
-            EngineDocument upgraded(test::readerFonts());
-            upgraded.setDocumentCache({}, "same", {}, 0);
-            openPublication(upgraded, files, {}, { { "main_text_hints", old } });
-            require(upgraded.mainTextHints().first.startsWith("/body/DocFragment[2]")
-                            && upgraded.mainTextHintRecord().value("version").toInt() == 2,
-                    "Old boundaries hid the replacement chapter's body matter");
+            // A previous selection could be missing the replacement's landmarks.
+            for (int version : { 1, 2 }) {
+                QJsonObject old{ { "version", version },
+                                 { "fingerprint", "same" },
+                                 { "spine_items", 2 },
+                                 { "start", "" },
+                                 { "end", "" } };
+                EngineDocument upgraded(test::readerFonts());
+                upgraded.setDocumentCache({}, "same", {}, 0);
+                openPublication(upgraded, files, {}, { { "main_text_hints", old } });
+                require(upgraded.mainTextHints().first.startsWith("/body/DocFragment[2]")
+                                && upgraded.mainTextHintRecord().value("version").toInt() == 3,
+                        "Old boundaries hid the replacement chapter's body matter");
+            }
         }
     }
 }
@@ -912,6 +1074,22 @@ void checkDecodedChapterDirectory()
     const int plain = plate("Issue1/c1.xhtml", "OEBPS/Issue1/c1.xhtml");
     const int numbered = plate("Issue%231/c1.xhtml", "OEBPS/Issue#1/c1.xhtml");
     require(plain > 0 && numbered == plain, "Missing illustration in a numbered issue");
+}
+
+void checkInlineImageScheme()
+{
+    auto files = test::engineBook(true, 1, 0);
+    const auto render = [&](const QByteArray &scheme) {
+        const auto src = scheme + files["OEBPS/colors.png"].toBase64();
+        files["OEBPS/c1.xhtml"] = test::publisherHtml(
+                "<p>Plate</p>" + (scheme.isEmpty() ? QByteArray() : "<img src='" + src + "'/>"));
+        EngineDocument model(test::readerFonts());
+        openPublication(model, files);
+        return model.image(0);
+    };
+    const auto plate = render("data:image/png;base64,");
+    require(!plate.isNull() && plate != render({}) && plate == render("DaTa:IMAGE/png;base64,"),
+            "A mixed-case data URL changed the embedded image");
 }
 
 // Resolve fallback images and parent segments identically in both layout modes.
@@ -1263,9 +1441,11 @@ void checkNavigation(bool epub3)
         opf.replace("version=\"2.0\"", "version=\"3.0\"");
         opf.replace(
                 "</manifest>",
+                "<item id='label' href='label.png' media-type='image/png'/>"
+                "<item id='art' href='label.psd' media-type='image/psd' fallback='label'/>"
                 "<item id='nav' href='nav.xhtml' media-type='application/xhtml+xml' properties='nav'/></manifest>");
         files["OEBPS/nav.xhtml"] = test::publisherHtml(
-                "<nav epub:type='toc'><ol><li><a href='c1.xhtml'> <span><img alt='Map of the coast' src='label.png'/></span> </a></li>"
+                "<nav epub:type='toc'><ol><li><a href='c1.xhtml'> <span><img alt='Map of the coast' src='label.psd'/></span> </a></li>"
                 "<li><span><img src='label.png' title='Coastal routes'/></span><ol><li><a href='c2.xhtml'>Passage <img alt='two' src='label.png'/></a></li></ol></li>"
                 "<li><a href='c3.xhtml'>Chapter 3<br/>Who wrote <i>Hamlet</i>?</a></li></ol></nav>"
                 "<nav epub:type='landmarks z3998:frontmatter'><ol><li><a epub:type='bibliography' href='source.bin#kobo.10.1'>References</a></li></ol></nav>"
@@ -1320,7 +1500,8 @@ void checkNavigation(bool epub3)
     require(model.showSpineItems(0, 0, &error), qPrintable(error));
     if (epub3) {
         const auto chapter = model.chapters().value(0);
-        require(chapter.title == "Map of the coast", "Image text was lost");
+        require(chapter.title == "Map of the coast" && chapter.labelImage == "OEBPS/label.png",
+                "Contents lost the image alternative or its text");
         {
             // This illustration appears only in Contents. The reader has no
             // page placeholder to tap after a transient transfer failure.
@@ -1498,30 +1679,29 @@ void checkPrefixedClosingTags()
 void checkUtf16SupplementaryCharacters()
 {
     const QString query = QStringLiteral("𠀀🙂");
-    const auto html = test::publisherHtml("<p>Before " + query.toUtf8() + " after.</p>");
+    // Force another buffer fill after parsing the declaration.
+    const auto html = test::publisherHtml("<p>Before " + QByteArray(2 * XML_CHAR_BUFFER_SIZE, ' ')
+                                          + query.toUtf8() + " after.</p>");
     for (bool bigEndian : { false, true }) {
-        const QString chapter =
-                (bigEndian ? QStringLiteral("<?xml version='1.0' encoding='utf-16be'?>")
-                           : QStringLiteral("<?xml version='1.0' encoding='utf-16le'?>"))
-                + QString::fromUtf8(html);
-        QByteArray xml(bigEndian ? "\xfe\xff" : "\xff\xfe", 2);
-        for (const QChar unit : chapter) {
-            const char high = static_cast<char>(unit.unicode() >> 8);
-            const char low = static_cast<char>(unit.unicode() & 0xff);
-            xml.append(bigEndian ? high : low);
-            xml.append(bigEndian ? low : high);
-        }
-        const auto files = test::publisherPackage("en", "Supplementary characters",
-                                                  { { "chapter.xhtml", xml } },
-                                                  "<itemref idref='chapter.xhtml'/>");
-        {
-            EngineDocument engine(test::readerFonts());
-            {
-                checkUtf16ReadBoundaries(bigEndian);
-                openPublication(engine, files);
-                require(hasSingleSearchHit(engine, query),
-                        "Search must find supplementary characters from UTF-16 XHTML");
+        checkUtf16ReadBoundaries(bigEndian);
+        for (const auto *encoding : { bigEndian ? "utf-16be" : "utf-16le", "UTF-16" }) {
+            const QString chapter = QStringLiteral("<?xml version='1.0' encoding='%1'?>")
+                                            .arg(QString::fromLatin1(encoding))
+                    + QString::fromUtf8(html);
+            QByteArray xml(bigEndian ? "\xfe\xff" : "\xff\xfe", 2);
+            for (const QChar unit : chapter) {
+                const char high = static_cast<char>(unit.unicode() >> 8);
+                const char low = static_cast<char>(unit.unicode() & 0xff);
+                xml.append(bigEndian ? high : low);
+                xml.append(bigEndian ? low : high);
             }
+            const auto files = test::publisherPackage("en", "Supplementary characters",
+                                                      { { "chapter.xhtml", xml } },
+                                                      "<itemref idref='chapter.xhtml'/>");
+            EngineDocument engine(test::readerFonts());
+            openPublication(engine, files);
+            require(hasSingleSearchHit(engine, query),
+                    "Search must find supplementary characters from UTF-16 XHTML");
         }
     }
 }
@@ -1812,7 +1992,7 @@ int paintedChapter(EngineDocument &model, const QByteArray &body)
 }
 
 // A ZIP archive with one member of this text, deflated as stored blocks.
-QByteArray storedZip(const QByteArray &name, const QByteArray &text)
+QByteArray storedZip(const QByteArray &name, const QByteArray &text, bool wideSizes)
 {
     quint32 crc = 0xffffffffu;
     for (const char c : text) {
@@ -1839,25 +2019,36 @@ QByteArray storedZip(const QByteArray &name, const QByteArray &text)
     };
     QByteArray local, central;
     le32(local, 0x04034b50);
-    for (const quint32 field : { 20u, 0u, 8u, 0u, 0x21u })
+    const quint32 version = wideSizes ? 45u : 20u;
+    for (const quint32 field : { version, 0u, 8u, 0u, 0x21u })
         le16(local, field);
     le32(central, 0x02014b50);
-    for (const quint32 field : { 20u, 20u, 0u, 8u, 0u, 0x21u })
+    for (const quint32 field : { version, version, 0u, 8u, 0u, 0x21u })
         le16(central, field);
     for (auto *record : { &local, &central }) {
         le32(*record, crc);
-        le32(*record, packed.size());
-        le32(*record, text.size());
+        le32(*record, wideSizes ? 0xffffffffu : quint32(packed.size()));
+        le32(*record, wideSizes ? 0xffffffffu : quint32(text.size()));
         le16(*record, name.size());
-        le16(*record, 0);
+        le16(*record, wideSizes ? 20 : 0);
     }
     for (int field = 0; field < 3; ++field)
         le16(central, 0);
     le32(central, 0);
     le32(central, 0);
-    auto zip = local + name + packed;
+    QByteArray extra;
+    if (wideSizes) {
+        // Small entries may use ZIP64 sizes with an ordinary end record.
+        le16(extra, 1);
+        le16(extra, 16);
+        le32(extra, text.size());
+        le32(extra, 0);
+        le32(extra, packed.size());
+        le32(extra, 0);
+    }
+    auto zip = local + name + extra + packed;
     const quint32 directory = quint32(zip.size());
-    central += name;
+    central += name + extra;
     zip += central;
     le32(zip, 0x06054b50);
     for (const quint32 field : { 0u, 0u, 1u, 1u })
@@ -1870,12 +2061,14 @@ QByteArray storedZip(const QByteArray &name, const QByteArray &text)
 
 // A forward seek in a deflated ZIP member must land on the requested byte, also when the
 // target lies after the bytes that are already decoded.
-void checkZipStreamSeek()
+void checkZipStreamSeek(bool wideSizes)
 {
     QByteArray text(40000, '\0');
     for (int at = 0; at < text.size(); ++at)
         text[at] = char('a' + at % 26);
-    auto zip = storedZip("big.txt", text);
+    // A signature inside the payload must not replace the real end record.
+    text.replace(2048, 4, QByteArray::fromHex("504b0506"));
+    auto zip = storedZip("big.txt", text, wideSizes);
     auto archive = LVOpenArchieve(LVCreateMemoryStream(zip.data(), zip.size(), false, LVOM_READ));
     require(!archive.isNull(), "The engine did not open the ZIP fixture");
     auto stream = archive->OpenStream(U"big.txt", LVOM_READ);
@@ -2523,7 +2716,8 @@ int main(int argc, char **argv)
     checkCodecs();
     checkInterlacedGifRows();
     checkMalformedGifs();
-    checkZipStreamSeek();
+    checkZipStreamSeek(false);
+    checkZipStreamSeek(true);
     checkObfuscatedFontLimit();
     checkHostileSvgAndMathml();
     checkNameIdLimits();
@@ -2543,9 +2737,16 @@ int main(int argc, char **argv)
     checkSavedMainTextBoundaries();
     checkBoxedMainTextBoundaries();
     checkRepeatedChapters();
+    checkPackageSelection();
+    checkChapterRecovery();
+    checkRecoveryBoundaries();
+    checkSharedFallbackPriority(false);
+    checkSharedFallbackPriority(true);
+    checkSpineImageWrapper();
     checkScriptedFallback();
     checkForeignChapterFallback();
     checkRecoveryDiagnostics();
+    checkInlineImageScheme();
     checkImageAlternatives();
     checkDecodedChapterDirectory();
     checkEpubStyles();

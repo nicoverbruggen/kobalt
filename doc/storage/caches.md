@@ -73,8 +73,9 @@ EPUB parser format changes:
 | 27 | Same EPUB contents as 26, stored by some builds under a shared key |
 | 28 | Tabs after XML names, quoted greater-than signs in attributes and Windows-1252 text |
 | 29 | Spine and image alternatives, repeated chapter links, SVG styles, metadata direction, text decorations and AVIF and JPEG XL dimensions |
+| 30 | Object fallback text, detected UTF-16 byte order, mixed-case data URLs and legacy OPF metadata |
 
-Formats 26 and 27 can omit whole elements or store incorrect text. Their index does not identify which books contain these inputs. Kobalt reparses those EPUBs and rebuilds page counts on the next open. The publication fingerprint and saved reading data stay the same.
+Earlier caches can omit whole elements or store incorrect text. The index does not identify which books contain these inputs. Kobalt reparses those EPUBs and rebuilds page counts on the next open. The publication fingerprint and saved reading data stay the same.
 
 On opening an older parsed cache, Kobalt updates the optional Gutenberg page-note markers to version 2. Lists and block quotes can continue a labeled note. Source text, IDs and positions do not change.
 

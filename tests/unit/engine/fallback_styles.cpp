@@ -144,6 +144,9 @@ void embeddedSmallCaps()
             "Cannot load embedded small-caps fixture");
     require(shapedPixels(caps, lString32(U"book")) == shapedPixels(small, lString32(U"BOOK")),
             "Faux small caps changed the embedded face");
+    require(shapedPixels(caps, lString32(U"cafe\u0301"))
+                    == shapedPixels(small, lString32(U"CAFE\u0301")),
+            "An accent left the embedded small-caps run");
     require(caps->getTextWidth(U"book", 4) == small->getTextWidth(U"BOOK", 4)
                     && caps->getTextWidth(U"book", 4) != normal->getTextWidth(U"book", 4),
             "Faux small-caps layout did not use the smaller embedded capitals");

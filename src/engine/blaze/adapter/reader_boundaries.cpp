@@ -416,17 +416,10 @@ QPair<QString, QString> detect(ReaderSource &source, const QStringList &spine,
             index.status = ReaderSource::Boundaries::Incomplete;
         return bytes;
     };
-    QString package, nav, ncxId;
+    QString nav, ncxId;
     QHash<QString, QString> ncx;
-    QXmlStreamReader container(read("META-INF/container.xml"));
-    while (!container.atEnd()) {
-        nextToken(container);
-        if (container.isStartElement() && container.name() == QStringLiteral("rootfile")) {
-            package = container.attributes().value("full-path").toString();
-            break;
-        }
-    }
-    if (package.isEmpty() || container.hasError()) {
+    const auto package = Publication::packagePath(read("META-INF/container.xml"));
+    if (package.isEmpty()) {
         index.status = ReaderSource::Boundaries::Incomplete;
         return {};
     }
@@ -645,25 +638,43 @@ bool EngineDocument::prepareMainTextHints(const std::function<bool()> &current)
     return current();
 }
 
-QJsonObject EngineDocument::mainTextHintRecord() const
+// Version 2 used the first available replacement, which might have no body.
+// Rebuild fallback boundaries after parse recovery, keeping ordinary books intact.
+static int hintVersion(const EngineDocument &book, const ReaderSource &source)
 {
-    return source_ ? source_->boundaries.record : QJsonObject{};
+    return source.boundarySpine == book.spineLocationNames() ? 1 : 3;
 }
 
-// Only books that selected a fallback can have different chapter text with
-// the same fingerprint and number of spine items. Older readers must also
-// ignore those boundaries if they open the original chapter again.
-static int hintVersion(const EngineDocument &book)
+QJsonObject EngineDocument::mainTextHintRecord() const
 {
-    return book.spineItems() == book.spineLocationNames() ? 1 : 2;
+    if (!source_ || source_->pendingFallbacks)
+        return {};
+    // The last pending chapter may have confirmed its path after the scan.
+    auto &index = source_->boundaries;
+    if (index.record.isEmpty() && index.status == ReaderSource::Boundaries::Complete
+        && !cacheFingerprint_.isEmpty() && !source_->singleDocument()) {
+        // An empty pair is a complete result too. Preserve source order
+        // when the main text starts and ends inside one spine item.
+        const auto order = [&](const QString &position) {
+            return index.elementOrder.value(ReaderSource::Boundaries::orderKey(position), -1);
+        };
+        index.record = qt::object({ { "version", hintVersion(*this, *source_) },
+                                    { "fingerprint", QString::fromLatin1(cacheFingerprint_) },
+                                    { "spine_items", spineItemCount_ },
+                                    { "start", index.hints.first },
+                                    { "end", index.hints.second },
+                                    { "start_order", order(index.hints.first) },
+                                    { "end_order", order(index.hints.second) } });
+    }
+    return index.record;
 }
 
 void EngineDocument::restoreMainTextHints(const QJsonObject &record)
 {
-    if (cacheFingerprint_.isEmpty() || source_->singleDocument()
+    if (cacheFingerprint_.isEmpty() || source_->singleDocument() || source_->pendingFallbacks
         || record.value("fingerprint").toString().toLatin1() != cacheFingerprint_
         || record.value("spine_items").toInt(-1) != spineItemCount_
-        || record.value("version").toInt() != hintVersion(*this))
+        || record.value("version").toInt() != hintVersion(*this, *source_))
         return;
     ReaderSource::Boundaries restored;
     const auto load = [&](const char *key, QString &position) {
@@ -706,7 +717,7 @@ bool EngineDocument::ensureBoundaryToc() const
         return true;
     ReaderSource::Boundaries toc;
     toc.status = ReaderSource::Boundaries::Complete;
-    detect(*source_, spineItems(), nonLinearSpineItems(), toc, true);
+    detect(*source_, source_->boundarySpine, nonLinearSpineItems(), toc, true);
     if (toc.status != ReaderSource::Boundaries::Complete)
         return false;
     index.tocAnchors = std::move(toc.tocAnchors);
@@ -719,7 +730,7 @@ bool EngineDocument::resolveTocFragments(int item) const
 {
     if (!source_ || source_->boundaries.pendingTocFragments.isEmpty())
         return true;
-    const auto path = spineItems().value(item);
+    const auto path = source_->boundarySpine.value(item);
     const auto pending = source_->boundaries.pendingTocFragments.value(path);
     if (pending.items.isEmpty())
         return true;
@@ -764,7 +775,7 @@ QString EngineDocument::chapterBoundaryPosition(const QVector<ChapterLink> &link
                && links[target + 1].depth > link.depth)
             ++target;
         const auto &anchor = source_->boundaries.tocAnchors.at(target);
-        if (!anchor.path.isEmpty() && spineItems().value(item) == anchor.path) {
+        if (!anchor.path.isEmpty() && source_->boundarySpine.value(item) == anchor.path) {
             if (anchor.id.isEmpty())
                 return link.position;
             if (!resolveTocFragments(item)) {
@@ -803,25 +814,10 @@ QPair<QString, QString> EngineDocument::mainTextHints(bool forFrame) const
         ReaderSource::Boundaries index;
         index.status = ReaderSource::Boundaries::Complete;
         DiagnosticOperation scan("main-text-scan");
-        index.hints = detect(*source_, spineItems(), nonLinearSpineItems(), index);
+        index.hints = detect(*source_, source_->boundarySpine, nonLinearSpineItems(), index);
         // A cancelled scan must leave the source unchecked for the next idle job.
         if (engineCancellationRequested())
             return {};
-        if (index.status == ReaderSource::Boundaries::Complete && !cacheFingerprint_.isEmpty()
-            && !source_->singleDocument()) {
-            // An empty pair is a complete result too. Preserve source order
-            // when the main text starts and ends inside one spine item.
-            const auto order = [&](const QString &position) {
-                return index.elementOrder.value(ReaderSource::Boundaries::orderKey(position), -1);
-            };
-            index.record = qt::object({ { "version", hintVersion(*this) },
-                                        { "fingerprint", QString::fromLatin1(cacheFingerprint_) },
-                                        { "spine_items", spineItemCount_ },
-                                        { "start", index.hints.first },
-                                        { "end", index.hints.second },
-                                        { "start_order", order(index.hints.first) },
-                                        { "end_order", order(index.hints.second) } });
-        }
         source_->boundaries = std::move(index);
     }
     return source_->boundaries.hints;

@@ -87,6 +87,10 @@ struct ReaderSource
         QVector<int> items;
     };
 
+    // Keep confirmed paths when another chapter window skips a recovered item.
+    QStringList boundarySpine;
+    bool pendingFallbacks = false;
+
     struct Boundaries
     {
         enum Status { Unchecked, Incomplete, Complete };

@@ -1657,6 +1657,8 @@ int main(int argc, char **argv)
         for (int format : { 26, 27, 28 })
             require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, format),
                     "An EPUB cache with dropped attributes and incorrect Western text still matches");
+        require(epubChecksum != kobalt::documentCacheChecksum(policy, 1, 29),
+                "An EPUB cache without object fallback text still matches");
         require(kobalt::documentCacheChecksum(policy, 1, 16)
                         != kobalt::documentCacheChecksum(policy, 1, 15),
                 "An incompatible cache format reused the document cache identity");
@@ -1678,7 +1680,7 @@ int main(int argc, char **argv)
                     "A book without a cache directory used the cache");
         }
         // Old pages can be rebuilt in place only if the parsed book is still valid.
-        for (int format : { 26, 27, 28, kobalt::epubCacheFormat }) {
+        for (int format : { 26, 27, 28, 29, kobalt::epubCacheFormat }) {
             const bool compatible = format == kobalt::epubCacheFormat;
             QTemporaryDir directory;
             require(directory.isValid(), "Cannot create an upgrade cache directory");

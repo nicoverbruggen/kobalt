@@ -1691,15 +1691,12 @@ struct LVCharPosInfo
 
 inline lUInt32 getHash( const struct LVCharTriplet& triplet )
 {
-    // lUInt32 hash = (((
-    //       getHash((lUInt32)triplet.Char) )*31
-    //     + getHash((lUInt32)triplet.prevChar) )*31
-    //     + getHash((lUInt32)triplet.nextChar) );
-    // Probably less expensive:
-    lUInt32 hash = getHash( (lUInt64)triplet.Char
-                        + (((lUInt64)triplet.prevChar)<<16)
-                        + (((lUInt64)triplet.nextChar)<<32) );
-    return hash;
+    // LVHashTable sizes are powers of two, so the low bits must depend on all
+    // three characters; fold the upper bits down to avoid bucket collisions.
+    lUInt32 h = (lUInt32)triplet.prevChar * 2654435761u;
+    h = (h ^ (lUInt32)triplet.Char) * 2654435761u;
+    h = (h ^ (lUInt32)triplet.nextChar) * 2654435761u;
+    return h ^ (h >> 16);
 }
 #endif
 
@@ -6550,7 +6547,7 @@ class LVFontSmallCapsTransform : public LVFontProxy
         lChar32 buf[1] = { ch }; lStr_lowercase(buf, 1); return buf[0];
     }
     static bool isLowercase(lChar32 ch) {
-        // Blaze: CH_PROP_LOWER also marks uncased letters for hyphenation.
+        // CH_PROP_LOWER also marks uncased letters for hyphenation.
 #if USE_HARFBUZZ==1
         return hb_unicode_general_category(hb_unicode_funcs_get_default(), ch)
                 == HB_UNICODE_GENERAL_CATEGORY_LOWERCASE_LETTER;
@@ -6602,14 +6599,14 @@ class LVFontSmallCapsTransform : public LVFontProxy
               widths(new lUInt16[len]), flags(new lUInt8[len]) {}
         ~MappedRun() { delete[] font; delete[] mapped; delete[] widths; delete[] flags; }
     };
-    // Blaze: returns false when no character uses the small font or a folded
+    // Returns false when no character uses the small font or a folded
     // capital. The callers then measure or draw the whole run with the normal font.
     bool fillMappedRun(const lChar32 * text, int len, MappedRun & run, TextLangCfg *lang) const {
         bool synthetic = false;
         for (int i = 0; i < len; i++) {
             mapChar(text[i], run.font[i], run.mapped[i], lang);
 #if USE_HARFBUZZ==1
-            // Blaze: Keep accents in the shaping run of the reduced capital they follow.
+            // Keep accents in the shaping run of the reduced capital they follow.
             if (i && run.font[i - 1] == _smallFont && run.font[i] != _smallFont) {
                 const auto category = hb_unicode_general_category(hb_unicode_funcs_get_default(), text[i]);
                 if (category == HB_UNICODE_GENERAL_CATEGORY_NON_SPACING_MARK
@@ -9415,7 +9412,7 @@ public:
             // of extra weight on the small font to compensate.
             int small_weight = suppress ? weight : weight + 100;
             if (small_weight > 1000) small_weight = 1000;
-            // Blaze: Use the selected face, with its variations. Matching the family again can lose a
+            // Use the selected face, with its variations. Matching the family again can lose a
             // chapter-scoped embedded face or choose a different weight face.
             auto smallRef = fontForFace(face, small_size, small_weight, italic,
                     features & ~(LFNT_OT_FEATURES_P_SMCP | LFNT_OT_FEATURES_P_C2SC),
@@ -9429,8 +9426,7 @@ public:
         return ref;
     }
 
-    // Blaze: the instance lookup of GetFont(), split out so small caps can ask for the
-    // face that is already selected.
+    // Get an instance of an already selected face, from the instance cache or newly loaded.
     LVFontRef fontForFace(const LVFontFace& face, int size, int weight, bool italic,
                           int features, const LVFontVariations& computed_variations)
     {

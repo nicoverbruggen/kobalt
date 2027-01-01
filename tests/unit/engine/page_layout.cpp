@@ -3,6 +3,7 @@
 
 #include "check.h"
 #include "epub_fixture.h"
+#include "engine_fixtures.h"
 #include "reader_inputs.h"
 #include <lvdrawbuf.h>
 
@@ -763,6 +764,41 @@ void flexRows()
     require(plain.image(0) == unused.image(0), "An unmatched flex rule changed ordinary blocks");
 }
 
+void objectFallbackText()
+{
+    kobalt::EngineDocument doc(kobalt::test::readerFonts());
+    auto files = kobalt::test::engineBook(true, 1, 1);
+    files["OEBPS/book.opf"].replace(
+            "</manifest>",
+            "<item id='art' href='a.tif' media-type='image/tiff' fallback='colors'/></manifest>");
+    files["OEBPS/c1.xhtml"] =
+            "<html xmlns='http://www.w3.org/1999/xhtml'><body><p>Start "
+            "<object data='a.mp4' type='video/mp4'>Transcript</object>"
+            " <object data='b.tif' type='image/tiff'>Description</object>"
+            " <object data='c.AVIF'>Hidden text</object>"
+            " <object data='a.tif' type='image/tiff'>Hidden alternative</object> End</p>"
+            "</body></html>";
+    QString error;
+    require(doc.openResources(kobalt::test::memoryResources(files),
+                              kobalt::test::resourceSizes(files), QSize(800, 1000), {}, &error),
+            qPrintable(error));
+    const auto page = doc.image(0);
+    const auto excerpt = doc.pageExcerpt(0);
+    require(excerpt.contains("Transcript") && excerpt.contains("Description")
+                    && !excerpt.contains("Hidden"),
+            "Object fallback text must be visible only for unsupported content");
+    require(doc.showSpineItems(0, 0) && doc.pageExcerpt(0) == excerpt && doc.image(0) == page,
+            "Object fallback changed in the chapter window");
+
+    files["OEBPS/c1.xhtml"].replace("data='a.tif' type='image/tiff'",
+                                    "data='colors.png' type='image/png'");
+    kobalt::EngineDocument direct(kobalt::test::readerFonts());
+    require(direct.openResources(kobalt::test::memoryResources(files),
+                                 kobalt::test::resourceSizes(files), QSize(800, 1000), {}, &error),
+            qPrintable(error));
+    require(direct.image(0) == page, "The original object type hid the manifest fallback image");
+}
+
 // Checks that page excerpts keep the last line of each page and leave out the next page's first line.
 void pageExcerptsKeepTheirLastLine()
 {
@@ -1290,6 +1326,7 @@ int main(int argc, char **argv)
     noLineOfOnlyASpace();
     hyphenAlone();
     wrapperMargins();
+    objectFallbackText();
     pageExcerptsKeepTheirLastLine();
     inlineBoxAcrossPages();
     inlineVerseBreaks();

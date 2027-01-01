@@ -60,11 +60,11 @@ A forward column stacks its children with a row gap and can align them horizonta
 
 ## Bringing in upstream changes
 
-Blaze includes the upstream changes up to `koreader/crengine` commit `a459d926862ca92ce4701d2c1ecfb7244d2a2a68`. This is the recorded upstream revision. Compare Blaze with this revision, not with upstream `master`, which moves on. Check it out in the worktree's `build/` and only read it:
+Blaze tracks the library changes through `koreader/crengine` commit `1243d3359bcacb99f8ed1d57e86b67a1d3ff98c3`. This is the recorded upstream revision. Compare Blaze with this revision, not with upstream `master`, which moves on. Check it out in the worktree's `build/` and only read it:
 
 ```bash
 git clone https://github.com/koreader/crengine.git build/upstream/crengine
-git -C build/upstream/crengine checkout a459d926862ca92ce4701d2c1ecfb7244d2a2a68
+git -C build/upstream/crengine checkout 1243d3359bcacb99f8ed1d57e86b67a1d3ff98c3
 ```
 
 To bring in newer upstream changes, apply each upstream commit after the recorded revision to `src/engine/blaze` with `git apply -p1 --directory=src/engine/blaze`. Merge a commit that touches a Blaze change by hand, and review cache compatibility ([Cache compatibility](#cache-compatibility)). In the same change, move the recorded revision here and in [UPSTREAM.md](../../src/engine/blaze/UPSTREAM.md), and check the **Upstream:** line of every entry in UPSTREAM.md against the new revision.
@@ -87,7 +87,7 @@ When horizontal Thai text has no legal line break, Blaze keeps a leading vowel w
 
 The CSS parser keeps the selector grammar and cascade order. The [ancestor filter](../../src/engine/blaze/extensions/css_ancestors.cpp) records the requirements of a parsed selector and checks ancestor element names and classes before a full match. Active stylesheets also index universal selectors that require a class or ID. The index accepts both the stored ID and the original ID from the chapter. The matcher merges the candidates in cascade order.
 
-The EPUB importer resolves manifest fallback chains before building chapter fragments. Page lists use CREngine’s existing NCX and EPUB navigation parsers. Chapter windows retain the target ID for a printed page outside the loaded chapter. The reader resolves it when the page is selected.
+The EPUB importer resolves manifest fallback chains before building chapter fragments. If a chapter fails to parse, the importer tries other candidates in the chain. Static alternatives come first. Skipped chapters keep the metadata-based choice until their content is loaded. Saved positions use the original spine slot. Page lists use CREngine’s existing NCX and EPUB navigation parsers. Chapter windows retain the target ID for a printed page outside the loaded chapter. The reader resolves it when the page is selected.
 
 Blaze uses libwebp for still images and for the first composited frame of an animation. Layout reads the WebP header. A still-image decoder can produce a smaller raster when the drawing destination accepts one. FreeType uses Brotli for WOFF2. The embedded font cache retains reconstructed single-face fonts so other sizes and chapter windows can share them. Font collections use FreeType’s collection handling.
 
@@ -116,7 +116,7 @@ A book over the limit is slow in the same way. The fix for such a book is to sto
 
 ## Cache compatibility
 
-The [EPUB parser format](../storage/caches.md#compatibility-keys) requires a fresh parse of books that can contain the wrong chapter, image, link target, metadata direction or SVG text. These changes apply only to EPUB import. The [rendering policy](../../cmake/cache-policy.cmake) rebuilds page starts for all four formats because stylesheet rules, language selection, hyphenation and column direction can change line and page breaks. The style reader accepts earlier records without the optional paint fields. Bookmarks and annotations keep their saved positions.
+The [EPUB parser format](../storage/caches.md#compatibility-keys) requires a fresh parse because cached chapters can lack fallback text for objects or contain incorrectly decoded UTF-16. Repagination alone cannot recover missing text. The [rendering policy](../../cmake/cache-policy.cmake) also rebuilds page starts across formats. An inherited odd-pixel indent can change the width of a table cell and move a page break even in a FictionBook or Markdown document whose parsed text is still valid. The style reader accepts earlier records without the optional paint fields. Bookmarks and annotations keep their saved positions.
 
 EPUB, FictionBook, plain text and Markdown have [separate parser formats](../storage/caches.md#compatibility-keys). The Markdown key includes the document name and UTF-8 source. A source change invalidates the parsed document and its page counts.
 

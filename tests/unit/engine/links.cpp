@@ -56,6 +56,28 @@ QImage decoratedLink(const QByteArray &markup, const QByteArray &css, bool dark)
     return image;
 }
 
+void linksStayOnTheirPage()
+{
+    const auto files = kobalt::test::epub(
+            { { "c.xhtml",
+                "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>p{margin:0}"
+                "</style></head><body><p id='start'>First page</p>"
+                "<p style='page-break-before:always'><a href='#start'>Return</a></p></body></html>" } },
+            { "Page boundary" });
+    kobalt::EngineDocument model(kobalt::test::readerFonts());
+    QString error;
+    require(model.openResources(kobalt::test::memoryResources(files),
+                                kobalt::test::resourceSizes(files), QSize(600, 800), {}, &error),
+            qPrintable(error));
+    require(model.pages() == 2, "Link fixture needs exactly two pages");
+    ldomXRangeList links;
+    kobalt::ReaderFootnoteProbe::view(model).getCurrentPageLinks(links);
+    require(links.length() == 0, "The first page collected the next page's link");
+    require(model.go(1), "Cannot reach the page with the link");
+    kobalt::ReaderFootnoteProbe::view(model).getCurrentPageLinks(links);
+    require(links.length() == 1, "The second page lost its link");
+}
+
 void inpageMarkup()
 {
     using namespace kobalt;
@@ -1631,6 +1653,7 @@ int main(int argc, char **argv)
     require(website.target == "https://example.org/books/part%2Fone?title=ink%26paper",
             "Website link changed encoded path or query separators");
     linkDecoration();
+    linksStayOnTheirPage();
     inpageMarkup();
     gutenbergNoteBlocks();
     inpageStyling();

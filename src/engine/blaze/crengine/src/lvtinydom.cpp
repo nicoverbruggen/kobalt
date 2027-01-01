@@ -5250,8 +5250,19 @@ static void writeNodeEx( LVStream * stream, ldomNode * node, lString32Collection
                 if ( nsName.length() > 0 )
                     *stream << nsName << ":";
                 *stream << attrName;
-                if ( !attrValue.empty() ) // don't show ="" if empty
-                    *stream << "=\"" << attrValue << "\"";
+                if ( !attrValue.empty() ) { // don't show ="" if empty
+                    *stream << "=\""; // (attrValue is used as-is for selectors below)
+                    for ( int j=0; j<attrValue.length(); j++ ) {
+                        char c = attrValue[j];
+                        if ( WNEFLAG(TEXT_UNESCAPED) ) stream->Write(&c, 1, NULL);
+                        else if ( c == '&' ) *stream << "&amp;";
+                        else if ( c == '<' ) *stream << "&lt;";
+                        else if ( c == '>' ) *stream << "&gt;";
+                        else if ( c == '"' ) *stream << "&quot;";
+                        else stream->Write(&c, 1, NULL);
+                    }
+                    *stream << "\"";
+                }
                 if ( attrName == "StyleSheet" ) { // gather linked css files
                     lString32 cssFile = node->getDocument()->getAttrValue(attr->index);
                     if (!cssFiles.contains(cssFile)) {
@@ -6014,7 +6025,12 @@ bool ldomDocument::partialRender( ldomNode * node ) {
     LVRendPageContext context( &newpages, _page_height, _def_font->getSize() );
     context.koblazeDropBlankPages( _koblazeDropBlankPages );
     context.koblazeKeepFootnotesTogether( getDocFlag(DOC_FLAG_KEEP_FOOTNOTES_TOGETHER) );
-    renderBlockElement( context, node, 0, base_y, _page_width, _partial_rerendering_usable_left_overflow, _partial_rerendering_usable_right_overflow);
+    // Keep absolute table positions correct even when a collapsed margin shifted the parent.
+    int parent_y = base_y - base_rel_y;
+    bool starts_after_content = node->getNodeIndex() > 0;
+    renderBlockElement( context, node, 0, base_y, _page_width, _partial_rerendering_usable_left_overflow,
+                        _partial_rerendering_usable_right_overflow, REND_DIRECTION_UNSET, NULL,
+                        getRenderBlockRenderingFlags(), -1, parent_y, starts_after_content );
     _renderedBlockCache.restoreSize(); // Restore original cache size
     context.Finalize(); // build the new pages
         // As-is, newpages may contain in-page footnotes, but only those found in this same
@@ -6071,7 +6087,8 @@ bool ldomDocument::partialRender( ldomNode * node ) {
     // Replace the original pages this DocFragment previously rendered to,
     // with the one we just build.
     if ( _doc_pages ) {
-        _doc_pages->replacePages(base_y, orig_h, &newpages, next_fragments_shift_y);
+        bool is_last_fragment = node->getNodeIndex() == nb_siblings - 1;
+        _doc_pages->replacePages(base_y, orig_h, &newpages, next_fragments_shift_y, is_last_fragment);
     }
 
     _partial_rerenderings_count++;
@@ -6159,6 +6176,10 @@ bool ldomDocument::render( LVRendPageList * pages, LVDocViewCallback * callback,
 
             // Save rendering settings and hash, so a next checkRenderContext() can notice any new change
             updateRenderContext();
+            // Forget the DocFragments rendered with previous settings: if we get back to these
+            // settings, pages from the full rendering would be reused as-is, but they may show
+            // footnotes from other DocFragments, moved or rerendered since.
+            _rendered_fragments.clear();
             // Let frontend know some partial rerenderings is needed, so it can trigger drawing
             // of the current page and get the current DocFragment partially rerendered.
             _rerendering_delayed = true;
@@ -6616,6 +6637,12 @@ static bool IsEmptySpace( const lChar32 * text, int len )
       if ( text[i]!=' ' && text[i]!='\r' && text[i]!='\n' && text[i]!='\t')
          return false;
    return true;
+}
+
+static bool IsDrawableImageType( const lString32 & type ) // lowercased MIME type
+{
+    return type.startsWith(U"image/") && type != U"image/bmp" && type != U"image/x-bmp"
+                && type != U"image/x-ms-bmp" && type != U"image/tiff";
 }
 
 bool ldomNode::isWhitespaceText() const
@@ -10362,6 +10389,40 @@ void ldomDocumentWriter::OnText( const lChar32 * text, int len, lUInt32 flags )
                 return;
             }
         #endif
+        ldomNode * node = _currNode->_element;
+        if ( node->getNodeId() == el_object ) {
+            // <object> doesn't allow text (see fb2def.h), but its text is its fallback
+            // content: keep it, unless we are going to show this object as an image.
+            // (Ignore leading whitespace, so an object with only that stays childless,
+            // see ldomNode::isImage().)
+            if ( node->getAttributeValue(attr_ParserHint) == U"ImageFallback" )
+                return;
+            if ( node->getChildCount()==0 && IsEmptySpace(text, len) )
+                return;
+            lString32 type = node->getAttributeValueLC(attr_type);
+            bool is_image = IsDrawableImageType(type);
+            if ( type.empty() ) { // type= is optional: guess from data=
+                // Blaze: include AVIF and JPEG XL, and only fold the header of a data URI.
+                const lString32 & data = node->getAttributeValue(attr_data);
+                if ( data.substr(0, 11).startsWithNoCase(U"data:image/") ) {
+                    lString32 mime = data.substr(5, 50).lowercase();
+                    int end = mime.pos(U';');
+                    if ( end < 0 )
+                        end = mime.pos(U',');
+                    is_image = IsDrawableImageType(end < 0 ? mime : mime.substr(0, end));
+                }
+                else {
+                    lString32 path = data;
+                    path.lowercase();
+                    is_image = path.endsWith(U".jpg") || path.endsWith(U".jpeg") || path.endsWith(U".png")
+                            || path.endsWith(U".gif") || path.endsWith(U".svg") || path.endsWith(U".webp")
+                            || path.endsWith(U".avif") || path.endsWith(U".jxl");
+                }
+            }
+            if ( !is_image )
+                _currNode->onText( text, len, flags );
+            return;
+        }
         if (_currNode->_allowText)
             _currNode->onText( text, len, flags );
     }
@@ -13601,7 +13662,7 @@ void ldomXRangeList::split( ldomXRange * r )
 
 #if BUILD_LITE!=1
 
-bool ldomDocument::findText( lString32 pattern, bool caseInsensitive, bool reverse, int minY, int maxY, ldomXRangeList & ranges, int maxCount, int maxHeight, int maxHeightCheckStartY, bool patternIsRegex, lUInt32 searchFlags )
+bool ldomDocument::findText( lString32 pattern, bool caseInsensitive, bool reverse, int minY, int maxY, ldomXRangeList & ranges, int maxCount, int maxHeight, int maxHeightCheckStartY, bool patternIsRegex, lUInt32 searchFlags, bool maxHeightCheckStartOnExistingMatch )
 {
     if ( minY<0 )
         minY = 0;
@@ -13669,7 +13730,7 @@ bool ldomDocument::findText( lString32 pattern, bool caseInsensitive, bool rever
         CRLog::debug("No text found: Range is empty");
         return false;
     }
-    return range.findText( pattern, caseInsensitive, reverse, ranges, maxCount, maxHeight, maxHeightCheckStartY, false, patternIsRegex, searchFlags );
+    return range.findText( pattern, caseInsensitive, reverse, ranges, maxCount, maxHeight, maxHeightCheckStartY, false, patternIsRegex, searchFlags, maxHeightCheckStartOnExistingMatch );
 }
 
 #if USE_SRELL_REGEX ==1
@@ -14587,7 +14648,7 @@ static bool buildReverseEnhancedSearchBlock(const ldomXPointerEx & end, const ld
     return buffer.hasNodes;
 }
 
-static bool findTextEnhanced(const lString32 & pattern, bool caseInsensitive, bool reverse, ldomXPointerEx & start, ldomXPointerEx & end, ldomXRangeList & ranges, int maxCount, int maxHeight, int maxHeightCheckStartY, bool checkMaxFromStart, bool patternIsRegex, lUInt32 searchFlags)
+static bool findTextEnhanced(const lString32 & pattern, bool caseInsensitive, bool reverse, ldomXPointerEx & start, ldomXPointerEx & end, ldomXRangeList & ranges, int maxCount, int maxHeight, int maxHeightCheckStartY, bool checkMaxFromStart, bool patternIsRegex, lUInt32 searchFlags, bool maxHeightCheckStartOnExistingMatch)
 {
     ranges.clear();
     if (pattern.empty())
@@ -14637,7 +14698,9 @@ static bool findTextEnhanced(const lString32 & pattern, bool caseInsensitive, bo
                         ldomXRange * firstRange = ranges[ranges.length() - 1];
                         ldomXPointer p(firstRange->getStart().getNode(), firstRange->getStart().getOffset());
                         int currentTextY = p.toPoint().y;
-                        if (maxHeightCheckStartY == -1 || currentTextY <= maxHeightCheckStartY)
+                        if (maxHeightCheckStartOnExistingMatch && maxHeightCheckStartY != -1)
+                            firstFoundTextY = maxHeightCheckStartY;
+                        else if (maxHeightCheckStartY == -1 || currentTextY <= maxHeightCheckStartY)
                             firstFoundTextY = currentTextY;
                     }
                     offs--;
@@ -14708,6 +14771,8 @@ static bool findTextEnhanced(const lString32 & pattern, bool caseInsensitive, bo
                         if (checkMaxFromStart) {
                             if (currentTextY >= firstFoundTextY + maxHeight)
                                 return ranges.length() > 0;
+                        } else if (maxHeightCheckStartOnExistingMatch && maxHeightCheckStartY != -1) {
+                            firstFoundTextY = maxHeightCheckStartY;
                         } else if (maxHeightCheckStartY == -1 || currentTextY >= maxHeightCheckStartY) {
                             firstFoundTextY = currentTextY;
                         }
@@ -14728,7 +14793,7 @@ static bool findTextEnhanced(const lString32 & pattern, bool caseInsensitive, bo
 // findTextEnhanced() helpers end
 
 /// searches for specified text inside range
-bool ldomXRange::findText( lString32 pattern, bool caseInsensitive, bool reverse, ldomXRangeList & ranges, int maxCount, int maxHeight, int maxHeightCheckStartY, bool checkMaxFromStart, bool patternIsRegex, lUInt32 searchFlags )
+bool ldomXRange::findText( lString32 pattern, bool caseInsensitive, bool reverse, ldomXRangeList & ranges, int maxCount, int maxHeight, int maxHeightCheckStartY, bool checkMaxFromStart, bool patternIsRegex, lUInt32 searchFlags, bool maxHeightCheckStartOnExistingMatch )
 {
     #if USE_UTF8PROC != 1
         // In non-utf8proc builds, some flags can't be used: strip them out.
@@ -14776,7 +14841,7 @@ bool ldomXRange::findText( lString32 pattern, bool caseInsensitive, bool reverse
         return false;
     if ( useEnhancedPlainSearch || useEnhancedRegexSearch ) {
         // Enhanced search needs the block buffer/origin mapping path.
-        return findTextEnhanced(pattern, caseInsensitive, reverse, _start, _end, ranges, maxCount, maxHeight, maxHeightCheckStartY, checkMaxFromStart, patternIsRegex, searchFlags);
+        return findTextEnhanced(pattern, caseInsensitive, reverse, _start, _end, ranges, maxCount, maxHeight, maxHeightCheckStartY, checkMaxFromStart, patternIsRegex, searchFlags, maxHeightCheckStartOnExistingMatch);
     }
     if ( reverse ) {
         // reverse search
@@ -14806,7 +14871,9 @@ bool ldomXRange::findText( lString32 pattern, bool caseInsensitive, bool reverse
                 if ( firstFoundTextY==-1 && maxHeight>0 ) {
                     ldomXPointer p( _end.getNode(), offs );
                     int currentTextY = p.toPoint().y;
-                    if (maxHeightCheckStartY == -1 || currentTextY <= maxHeightCheckStartY)
+                    if (maxHeightCheckStartOnExistingMatch && maxHeightCheckStartY != -1)
+                        firstFoundTextY = maxHeightCheckStartY;
+                    else if (maxHeightCheckStartY == -1 || currentTextY <= maxHeightCheckStartY)
                         firstFoundTextY = currentTextY;
                 }
                 ranges.add( new ldomXRange(ldomXPointerEx(_end.getNode(), offs), ldomXPointerEx(_end.getNode(), endpos), 1) );
@@ -14852,7 +14919,9 @@ bool ldomXRange::findText( lString32 pattern, bool caseInsensitive, bool reverse
                         if ( currentTextY>=firstFoundTextY+maxHeight )
                             return ranges.length()>0;
                     } else {
-                        if (maxHeightCheckStartY == -1 || currentTextY >= maxHeightCheckStartY)
+                        if (maxHeightCheckStartOnExistingMatch && maxHeightCheckStartY != -1)
+                            firstFoundTextY = maxHeightCheckStartY;
+                        else if (maxHeightCheckStartY == -1 || currentTextY >= maxHeightCheckStartY)
                             firstFoundTextY = currentTextY;
                     }
                 }
@@ -17613,11 +17682,12 @@ lString32 ldomDocumentFragmentWriter::convertId( lString32 id )
     return id;
 }
 
-lString32 ldomDocumentFragmentWriter::convertHref( lString32 href, bool image )
+lString32 ldomDocumentFragmentWriter::convertHref( lString32 href, bool image, bool * usedImageFallback )
 {
     if ( href.pos("://")>=0 )
         return href; // fully qualified href: no conversion
-    if ( href.length() > 10 && href[4] == ':' && href.startsWith("data:image/") )
+    // (URI schemes are case insensitive; substr() to not uppercase a huge base64 string)
+    if ( href.length() > 10 && href[4] == ':' && href.substr(0, 11).startsWithNoCase(lString32("data:image/")) )
         return href; // base64 encoded image (<img src="data:image/png;base64,iVBORw0KG...>): no conversion
 
     //CRLog::trace("convertHref(%s, codeBase=%s, filePathName=%s)", LCSTR(href), LCSTR(codeBase), LCSTR(filePathName));
@@ -17661,8 +17731,13 @@ lString32 ldomDocumentFragmentWriter::convertHref( lString32 href, bool image )
         // to the same manifest item names the original spine slot.
         if (image && epubPaths) {
             lString32 alternative;
-            if (imageFallbacks.get(resolve(DecodeHTMLUrlString(p)), alternative))
+            const lString32 path = resolve(DecodeHTMLUrlString(p));
+            if (imageFallbacks.get(path, alternative)) {
+                // Blaze: an identity mapping only keeps a spine image addressable.
+                if ( usedImageFallback )
+                    *usedImageFallback = alternative != path;
                 return id.empty() ? alternative : alternative + "#" + id;
+            }
         }
         lString32 replacement = pathSubstitutions.get(resolve(p));
         //CRLog::trace("href %s -> %s", LCSTR(p), LCSTR(replacement));
@@ -17729,7 +17804,13 @@ void ldomDocumentFragmentWriter::OnAttribute( const lChar32 * nsname, const lCha
             //CRLog::trace("name attribute = %s", LCSTR(lString32(attrvalue)));
             parent->OnAttribute(nsname, attrname, convertId(lString32(attrvalue)).c_str() );
         } else if ( !lStr_cmp(attrname, "data") && ((ldomDocumentWriter*)parent)->getCurrentNodeId() == el_object ) {
-            parent->OnAttribute(nsname, attrname, convertHref(lString32(attrvalue), true).c_str());
+            // Blaze: the authored type describes the original resource. Preserve it for
+            // selectors but use the manifest's supported alternative ahead of inner content.
+            bool replaced = false;
+            lString32 data = convertHref(lString32(attrvalue), true, &replaced);
+            parent->OnAttribute(nsname, attrname, data.c_str());
+            if ( replaced )
+                parent->OnAttribute(U"", U"ParserHint", U"ImageFallback");
         } else {
             parent->OnAttribute(nsname, attrname, attrvalue);
         }
@@ -23787,11 +23868,13 @@ bool ldomNode::isImage() const
         case el_embed:
             return true;
         case el_object:
+            {
             // <object> can have some inner content, that should be shown when not
             // supported, ie. <object data="..."><p>unsupported video</p></object>.
             // (Using getObjectImageSource() to check if valid would return
             // a LVDummyImageSource if not, which would not help here.)
-            if ( getAttributeValueLC(attr_type).startsWithNoCase(U"image/") )
+            lString32 type = getAttributeValueLC(attr_type);
+            if ( IsDrawableImageType(type) || getAttributeValue(attr_ParserHint) == U"ImageFallback" )
                 return true;
             // Otherwise, if it has children, don't consider it as an image so its
             // inner content can be displayed (we can't use hasNonEmptyInline() as
@@ -23801,6 +23884,7 @@ bool ldomNode::isImage() const
             // If no inner content, have it displayed as a LVDummyImageSource
             // so we can see there is something there
             return true;
+            }
         case el_svg:
             // Let <svg> be handled as text when in legacy rendering mode
             // (this can allow fulltext search in SVG text content)
@@ -24052,7 +24136,7 @@ LVStreamRef ldomDocument::getObjectImageStream( lString32 refName )
     if ( refName.startsWith(lString32(BLOB_NAME_PREFIX)) ) {
         return _blobCache.getBlob(refName);
     }
-    if ( refName.length() > 10 && refName[4] == ':' && refName.startsWith(lString32("data:image/")) ) {
+    if ( refName.length() > 10 && refName[4] == ':' && refName.substr(0, 11).startsWithNoCase(lString32("data:image/")) ) {
         // <img src="data:image/png;base64,iVBORw0KG...>
         lString32 data = refName.substr(0, 50);
         int pos = data.pos(U";base64,");
@@ -24063,7 +24147,7 @@ LVStreamRef ldomDocument::getObjectImageStream( lString32 refName )
         }
         // <img src="data:image/svg+xml,%3Csvg width...>
         // <img src="data:image/svg+xml;utf8,<svg...>
-        if ( data.startsWith(lString32("data:image/svg+xml")) ) {
+        if ( data.startsWithNoCase(lString32("data:image/svg+xml")) ) {
             int pos = data.pos(U',');
             if ( pos > 0 ) {
                 // The payload may or may not be percent-encoded (eg. a CSS

@@ -123,6 +123,19 @@ void checkLargeLengths()
     }
 }
 
+// A mixed-case data URL in an external style sheet is independent of its directory.
+void checkBackgroundImageUrls()
+{
+    const char *css = "{ background-image: url('DaTa:image/png;base64,AAAA'); }";
+    LVCssDeclaration declaration;
+    require(declaration.parse(css, false, nullptr, lString32(U"OPS/css/")),
+            "Cannot parse the background image URL");
+    css_style_rec_t style;
+    declaration.apply(&style);
+    require(style.background_image == "DaTa:image/png;base64,AAAA",
+            "A data URL was resolved as a relative image path");
+}
+
 void checkCornerRadiusDeclarations()
 {
     for (const char *value : { "4px 8px", "4px /* gap */ 8px", "4px / 8px", "4px" }) {
@@ -311,6 +324,7 @@ int main(int argc, char **argv)
     checkSiblingStyles();
     checkSpanStyles();
     checkParagraphChildren();
+    checkBackgroundImageUrls();
     checkCornerRadiusDeclarations();
     checkLargeLengths();
     auto chapter = kobalt::test::publisherHtml(

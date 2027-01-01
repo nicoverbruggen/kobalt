@@ -3989,6 +3989,13 @@ static inline bool shouldApplyVerticalRlDefaultInterline( ldomNode *enode,
         && style->line_height.value == css_generic_normal;
 }
 
+// Blaze: inherited pixel lengths keep every bit of the width, even in intrinsic sizing.
+static bool isHangingTextIndent(const css_length_t & indent)
+{
+    return indent.type == css_val_screen_px_hanging ||
+            (indent.type != css_val_screen_px && (indent.value & 0x00000001));
+}
+
 //=======================================================================
 // Render final block
 //=======================================================================
@@ -4356,8 +4363,7 @@ void renderFinalBlock( ldomNode * enode, LFormattedText * txform, RenderRectAcce
             // the CSS length.  Keep these two facts separate in LFormattedText,
             // otherwise an ordinary negative text-indent is indistinguishable
             // from a positive hanging indent.
-            bool text_indent_hanging = paragraph_text_indent.type == css_val_screen_px_hanging ||
-                    (paragraph_text_indent.type != css_val_screen_px && (paragraph_text_indent.value & 0x00000001));
+            bool text_indent_hanging = isHangingTextIndent(paragraph_text_indent);
             if ( rm == erm_final && !legacy_rendering ) {
                 txform->setTextIndent((lInt16)indent, text_indent_hanging);
             }
@@ -5845,6 +5851,8 @@ int renderBlockElementLegacy( LVRendPageContext & context, ldomNode * enode, int
 {
     if ( enode->isElement() )
     {
+        if ( enode->getNodeId() == el_DocFragment )
+            context.newFragment();
         css_style_ref_t style = enode->getStyle();
         bool isFootNoteBody = false;
         lString32 footnoteId;
@@ -6744,6 +6752,9 @@ public:
     int getCurrentRelativeY() {
         return c_y - l_y;
     }
+    void setCurrentLevelAbsoluteY(int y) {
+        l_y = y;
+    }
     int getCurrentLevel() {
         return level;
     }
@@ -6802,6 +6813,9 @@ public:
     }
     bool hasSeenContentSincePageSplit() {
         return seen_content_since_page_split;
+    }
+    void setSeenContentSincePageSplit() {
+        seen_content_since_page_split = true;
     }
     bool hasPendingForcedPageSplit() {
         return vm_has_some && vm_active_pb_flag == RN_SPLIT_ALWAYS;
@@ -8706,6 +8720,8 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
         enode->getDocument()->koblazeChangeRendMethod(enode, erm_invisible);
         return;
     }
+    if ( enode->getNodeId() == el_DocFragment )
+        flow->getPageContext()->newFragment();
 
     // Blaze: a paragraph inheriting the surrounding chapter's mode must not
     // become a separate crossing box inside a note moved to its reference.
@@ -10975,7 +10991,8 @@ void renderBlockElementEnhanced( FlowState * flow, ldomNode * enode, int x, int 
 
 // Entry points for rendering the root node, a table cell or a float
 int renderBlockElement(LVRendPageContext & context, ldomNode * enode, int x, int y, int width,
-            int usable_left_overflow, int usable_right_overflow, int direction, int * baseline, lUInt32 rend_flags, int flex_width )
+            int usable_left_overflow, int usable_right_overflow, int direction, int * baseline, lUInt32 rend_flags, int flex_width,
+            int container_y, bool starts_after_content )
 {
     if ( BLOCK_RENDERING(rend_flags, ENHANCED) ) {
         // Blaze: the main flow gets its writing mode from the chapters. Floats,
@@ -10994,6 +11011,9 @@ int renderBlockElement(LVRendPageContext & context, ldomNode * enode, int x, int
         FlowState flow( context, width, usable_left_overflow, usable_right_overflow, rend_flags,
                                 direction, TextLangMan::getLangNodeIndex(enode), writing_mode, page_width );
         flow.moveDown(y);
+        flow.setCurrentLevelAbsoluteY(container_y);
+        if ( starts_after_content )
+            flow.setSeenContentSincePageSplit();
         if (baseline != NULL) {
             flow.setRequestedBaselineType(*baseline);
         }
@@ -11009,7 +11029,7 @@ int renderBlockElement(LVRendPageContext & context, ldomNode * enode, int x, int
     else {
         // (Legacy rendering does not support direction)
         // (Partial support for hanging punctuation by just propagating the page right margin)
-        return renderBlockElementLegacy( context, enode, x, y, width, usable_right_overflow);
+        return renderBlockElementLegacy( context, enode, x, y - container_y, width, usable_right_overflow);
     }
 }
 int renderBlockElement( LVRendPageContext & context, ldomNode * enode, int x, int y, int width,
@@ -12681,8 +12701,7 @@ static void setNodeStyleWithMode( ldomNode * enode, css_style_ref_t parent_style
     // text-indent: computed value: "the percentage as specified or the absolute length, plus any keywords as specified"
     // Blaze: an inherited hanging text-indent is kept as css_val_screen_px_hanging, not as the low bit of a pixel value, because every pixel value is significant.
     css_length_t parent_text_indent = parent_style->text_indent;
-    bool text_indent_hanging = parent_text_indent.type == css_val_screen_px_hanging ||
-            (parent_text_indent.type != css_val_screen_px && (parent_text_indent.value & 0x00000001));
+    bool text_indent_hanging = isHangingTextIndent(parent_text_indent);
     if (parent_text_indent.type == css_val_screen_px_hanging) {
         parent_text_indent.type = css_val_screen_px;
     }
@@ -13247,7 +13266,7 @@ void getRenderedWidths(ldomNode * node, int &maxWidth, int &minWidth, int direct
                 int em = node->getFont()->getSize();
                 indent = lengthToPx(node, style->text_indent, em);
                 // First word will have text-indent as part of its width
-                if ( style->text_indent.value & 0x00000001 ) {
+                if ( isHangingTextIndent(style->text_indent) ) {
                     // lvstsheet sets the lowest bit to 1 when text-indent has the "hanging" keyword.
                     // "hanging" means it should apply on all line except the first.
                     // Hanging indent does not apply on the first word, but may apply on each

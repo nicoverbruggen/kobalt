@@ -62,9 +62,9 @@ inline QString documentCacheName(const QByteArray &fingerprint)
 }
 
 // Incompatible parser changes can alter both the cached book and its page counts.
-// Earlier EPUBs can contain a scripted chapter instead of its static alternative,
-// stale image paths and links to the last occurrence of a repeated chapter.
-inline constexpr int epubCacheFormat = 29;
+// Earlier EPUBs can omit object fallback text or use the wrong chapter encoding.
+// Neither the source fingerprint nor the layout settings detect these omissions.
+inline constexpr int epubCacheFormat = 30;
 inline constexpr int markdownCacheFormat = 7;
 inline constexpr int fictionBookCacheFormat = 9;
 inline constexpr int plainTextCacheFormat = 11;

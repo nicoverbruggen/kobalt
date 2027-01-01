@@ -38,7 +38,7 @@ void open(EngineDocument &model, const test::BookFiles &files, bool notes = fals
 }
 
 // A note that cannot fit below the last line needs a page of its own.
-void checkDelayedFinalFootnote()
+void checkDelayedFinalFootnote(bool nextFragment)
 {
     LVRendPageList pages;
     LVRendPageContext splitter(&pages, 100, 10);
@@ -49,12 +49,43 @@ void checkDelayedFinalFootnote()
 
     splitter.AddLine(20, 95, 0);
     splitter.addLink(note);
+    if (nextFragment) {
+        splitter.newFragment();
+        splitter.AddLine(95, 100, RN_SPLIT_DISCARD_AT_START);
+        splitter.AddLine(100, 110, RN_LINE_JUSTIFIABLE_TEXT);
+    }
     splitter.Finalize();
 
-    require(pages.length() == 2 && pages[0]->footnotes.empty() && pages[1]->height == 0
+    require(pages.length() == (nextFragment ? 3 : 2) && pages[0]->footnotes.empty()
+                    && pages[1]->start == 95 && pages[1]->height == 0
                     && pages[1]->footnotes.length() == 1 && pages[1]->footnotes[0].start == 0
                     && pages[1]->footnotes[0].height == 20,
-            "The final page must contain the deferred footnote");
+            "The deferred footnote must stay in the fragment with its reference");
+    if (nextFragment)
+        require(pages[2]->start == 100 && pages[2]->footnotes.empty(),
+                "The next fragment must start without the previous note or margin");
+}
+
+void checkReplacedPages()
+{
+    LVRendPageList pages;
+    pages.add(new LVRendPageInfo(0, 100, 0));
+    pages.add(new LVRendPageInfo(100, 0, 1));
+    pages[1]->footnotes.add(LVPageFootNoteInfo(50, 20));
+    pages.add(new LVRendPageInfo(100, 80, 2));
+    pages[2]->footnotes.add(LVPageFootNoteInfo(140, 20));
+
+    LVRendPageList replacement;
+    replacement.add(new LVRendPageInfo(0, 70, 0));
+    pages.replacePages(0, 100, &replacement, -30, false);
+    require(pages.length() == 2 && pages[1]->index == 1 && pages[1]->start == 70
+                    && pages[1]->footnotes.length() == 1 && pages[1]->footnotes[0].start == 110,
+            "Replacing a fragment must remove its notes page and shift later notes");
+
+    replacement.add(new LVRendPageInfo(70, 40, 0));
+    pages.replacePages(70, 75, &replacement, -35, true);
+    require(pages.length() == 2 && pages[1]->height == 40 && pages[1]->footnotes.empty(),
+            "A collapsed final margin must not leave a trailing page");
 }
 
 void checkFittingFootnotes()
@@ -721,7 +752,9 @@ void interruptedViewportChange()
 int main(int argc, char **argv)
 {
     QGuiApplication app(argc, argv);
-    checkDelayedFinalFootnote();
+    checkDelayedFinalFootnote(false);
+    checkDelayedFinalFootnote(true);
+    checkReplacedPages();
     checkFittingFootnotes();
     checkLongFootnotes();
     checkFullPageTableFootnote();

@@ -3125,7 +3125,7 @@ void LVDocView::setHeaderIcons(LVRefVec<LVImageSource> icons) {
 }
 
 /// get page document range, -1 for current page
-LVRef<ldomXRange> LVDocView::getPageDocumentRange(int pageIndex, bool visibleTextOnly) {
+LVRef<ldomXRange> LVDocView::getPageDocumentRange(int pageIndex) {
     LVLock lock(getMutex());
     CHECK_RENDER("getPageDocRange()")
     // On some pages (eg: that ends with some padding between an
@@ -3194,20 +3194,22 @@ LVRef<ldomXRange> LVDocView::getPageDocumentRange(int pageIndex, bool visibleTex
         }
     }
     int end_h;
-    // Blaze: for visible text, start the scan on the last pixel row of the page.
-    // The row at end_y belongs to the first line of the next page, and its caret
-    // passes the check below, so page text took that line. The check itself keeps
-    // end_y: the caret after the last character of a wrapped line sits at the top
-    // of the next line, which is end_y for the last line of a page.
-    for (end_h = height - (visibleTextOnly ? 1 : 0); end_h >= start_h; end_h--) {
+    // Start above end_y, which is the first row of the next page
+    for (end_h=height-1; end_h >= start_h; end_h--) {
         end = m_doc->createXPointer(lvPoint(GetWidth(), start_y + end_h), PT_DIR_SCAN_BACKWARD_LOGICAL_LAST);
             // (x=GetWidth() might be redundant with PT_DIR_SCAN_BACKWARD_LOGICAL_LAST, but it might help skiping floats)
         // printf("  end (%d=%d): %s\n", end_h, start_y + end_h, UnicodeToLocal(end.toString()).c_str());
         if (!end.isNull()) {
             // Check what we got is really in current page
-            lvPoint pt = end.toPoint(true);
+            // The caret after a wrapped line can sit on the next page. Check its last
+            // character with a separate pointer so the returned range keeps the caret.
+            lvPoint pt;
+            if (end.isText() && end.getOffset() > 0)
+                pt = ldomXPointer(end.getNode(), end.getOffset() - 1).toPoint(true);
+            else
+                pt = end.toPoint(true);
             // printf("end pt.y %d start_y %d end_y %d\n", pt.y, start_y, end_y);
-            if (pt.y >= start_y && pt.y <= end_y)
+            if (pt.y >= start_y && pt.y < end_y)
                 break; // we found our end of page xpointer
         }
     }
@@ -3262,8 +3264,7 @@ lString32 LVDocView::getPageText(bool, int pageIndex) {
 	LVLock lock(getMutex());
     CHECK_RENDER("getPageText()")
 	lString32 txt;
-	// Blaze: ask for visible text only, see getPageDocumentRange().
-	LVRef < ldomXRange > range = getPageDocumentRange(pageIndex, true);
+	LVRef < ldomXRange > range = getPageDocumentRange(pageIndex);
 	if (!range.isNull())
 		txt = range->getRangeText();
 	return txt;
@@ -4257,9 +4258,7 @@ void LVDocView::Resize(int dx, int dy) {
 	clearImageCache();
 	//m_drawbuf.Resize(dx, dy);
 	if (m_doc) {
-		// Blaze: pass the new size. Upstream passes the old m_dx and m_dy, so the
-		// @media queries see the previous size.
-		m_doc->setScreenSize(dx, dy); // only used for CSS @media queries
+		m_doc->setScreenSize(dx, dy); // only used for CSS @media queries (m_dx/m_dy are still the old size)
 		//ldomXPointer bm = getBookmark();
 		if (dx != m_dx || dy != m_dy || m_view_mode != DVM_SCROLL
 				|| !m_is_rendered) {
@@ -5293,7 +5292,8 @@ bool LVDocView::ParseDocument(doc_format_t format) {
 		CRLog::info("Cannot get document from cache, parsing...");
 	}
 
-	{
+    lString32 error;
+    do {
         ldomDocumentWriter writer(m_doc);
         ldomDocumentWriterFilter writerFilter(m_doc, false,
                 HTML_AUTOCLOSE_TABLE);
@@ -5395,13 +5395,8 @@ bool LVDocView::ParseDocument(doc_format_t format) {
         // unknown format (never reached)
         if (!parser) {
             setDocFormat( doc_format_none);
-            createDefaultDocument(cs32("ERROR: Unknown document format"),
-                    cs32("Cannot open document"));
-            if (m_callback) {
-                m_callback->OnLoadFileError(
-                        cs32("Unknown document format"));
-            }
-            return false;
+            error = cs32("Unknown document format");
+            break;
         }
 
 		if (m_callback) {
@@ -5419,12 +5414,8 @@ bool LVDocView::ParseDocument(doc_format_t format) {
 		parser->setProgressCallback(m_callback);
 		if (!parser->Parse()) {
 			delete parser;
-			if (m_callback) {
-                m_callback->OnLoadFileError(cs32("Bad document format"));
-			}
-            createDefaultDocument(cs32("ERROR: Bad document format"),
-                    cs32("Cannot open document"));
-			return false;
+            error = cs32("Bad document format");
+            break;
 		}
 		delete parser;
 		_pos = 0;
@@ -5506,7 +5497,14 @@ bool LVDocView::ParseDocument(doc_format_t format) {
             m_doc_props->setString(DOC_PROP_SERIES_NAME, seriesName);
             m_doc_props->setString(DOC_PROP_SERIES_NUMBER, seriesNumber);
         }
-	}
+    } while (0);
+    if (!error.empty()) {
+        if (m_callback)
+            m_callback->OnLoadFileError(error);
+        createDefaultDocument(cs32("ERROR: ") + error,
+                cs32("Cannot open document"));
+        return false;
+    }
 	//m_doc->persist();
 
 	m_showCover = !getCoverPageImage().isNull();

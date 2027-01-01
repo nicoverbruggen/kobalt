@@ -1366,6 +1366,25 @@ bool EngineDocument::openSource(std::shared_ptr<ReaderSource> source, QSize size
         return fail(OpeningFailureKind::InvalidContent,
                     strings::key("error.the_publication_has_no_pages"));
     }
+    // A window leaves unparsed chapters at their manifest paths. Merge only
+    // loaded slots so an earlier recovery survives a switch back to another window.
+    const bool pending =
+            windowFirst_ >= 0 && document->getProps()->getBoolDef("blaze.epub.pending_fallbacks");
+    auto &paths = source_->boundarySpine;
+    if (!pending || paths.size() != spineItemCount_) {
+        if (source_->pendingFallbacks && paths != spineItems())
+            source_->boundaries = {};
+        paths = spineItems();
+        source_->pendingFallbacks = pending;
+    } else if (source_->pendingFallbacks) {
+        const auto items = spineItems();
+        for (int i = windowFirst_; i <= windowLast_; ++i) {
+            if (paths.at(i) != items.at(i)) {
+                paths[i] = items.at(i);
+                source_->boundaries = {};
+            }
+        }
+    }
     // The first layout gives its pages too, also when the saved position
     // is in another slice. Each later layout observes itself.
     observeLayout();
@@ -1473,7 +1492,7 @@ void EngineDocument::carryBoundaries(EngineDocument &next) const
     // A new layout of the same spine can use them without rereading its chapters.
     if (from.boundaries.status == ReaderSource::Boundaries::Complete
         && to.boundaries.status == ReaderSource::Boundaries::Unchecked && !from.parent && !to.parent
-        && from.book == to.book && spineItems() == next.spineItems()
+        && from.book == to.book && !from.pendingFallbacks && from.boundarySpine == to.boundarySpine
         && nonLinearSpineItems() == next.nonLinearSpineItems())
         to.boundaries = from.boundaries;
 }
@@ -3173,15 +3192,7 @@ bool EngineDocument::openPreview(Engine &other, QSize size, QString *error,
         }
         return data;
     };
-    QXmlStreamReader descriptor(read("META-INF/container.xml"));
-    QString packagePath;
-    while (!descriptor.atEnd()) {
-        descriptor.readNext();
-        if (descriptor.isStartElement() && descriptor.name() == QStringLiteral("rootfile")) {
-            packagePath = descriptor.attributes().value("full-path").toString();
-            break;
-        }
-    }
+    const auto packagePath = Publication::packagePath(read("META-INF/container.xml"));
     if (packagePath.isEmpty())
         return fail(strings::get("error.the_publication_package_is_unavailable"));
     const auto package = read(packagePath);

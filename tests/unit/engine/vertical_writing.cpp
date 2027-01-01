@@ -1420,8 +1420,8 @@ static void checkMixedBoxes()
            });
 
     // A floated image in vertical text takes its width from the columns, not its height.
-    render("<div><img src='data:image/svg+xml,"
-           "%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2220%22 height=%22120%22%3E"
+    render("<div><img src='DaTa:image/svg+xml,"
+           "%3Csvg xmlns=%22http%3A%2F%2Fwww.w3.org/2000/svg%22 width=%2220%22 height=%22120%22%3E"
            "%3Crect width=%2220%22 height=%22120%22/%3E%3C/svg%3E' style='float:left'/><p>"
                    + QByteArray("本").repeated(60) + "</p></div>",
            "body{writing-mode:vertical-rl}", [&](EngineDocument &reader) {

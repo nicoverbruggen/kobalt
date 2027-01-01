@@ -1,3 +1,4 @@
+#include "engine/blaze/adapter/column_view.h"
 #include "engine/blaze/adapter/engine_document.h"
 
 #include "check.h"
@@ -9,6 +10,22 @@
 #include <QGuiApplication>
 #include <QMap>
 #include <QTemporaryDir>
+#include <lvrend.h>
+
+namespace kobalt {
+struct ReaderLocationProbe
+{
+    static int paragraphWidth(EngineDocument &model)
+    {
+        auto *doc = model.engine_->getDocument();
+        auto *paragraph = doc->getNodeById(doc->findAttrValueIndex(U"_doc_fragment_0_ sample"));
+        require(paragraph, "Indentation fixture is missing its paragraph");
+        int maximum = 0, minimum = 0;
+        getRenderedWidths(paragraph, maximum, minimum);
+        return maximum;
+    }
+};
+} // namespace kobalt
 
 namespace {
 std::shared_ptr<kobalt::ResourceCache> resources(const QByteArray &indent, bool inherited,
@@ -19,8 +36,9 @@ std::shared_ptr<kobalt::ResourceCache> resources(const QByteArray &indent, bool 
     const QByteArray chapter =
             "<html xmlns='http://www.w3.org/1999/xhtml'><head><style>body{text-indent:"
             + (inherited ? indent : QByteArray("0")) + "}p{margin:0 0 0 2em;padding:0;text-indent:"
-            + (inherited ? QByteArray("inherit") : indent) + "}</style></head><body><div><div><p>"
-            + text + "</p></div></div></body></html>";
+            + (inherited ? QByteArray("inherit") : indent)
+            + "}</style></head><body><div><div><p id='sample'>" + text
+            + "</p></div></div></body></html>";
     const auto data = kobalt::test::epub({ { "chapter.xhtml", chapter } }, { "Indentation" });
     sizes = kobalt::test::resourceSizes(data);
     return kobalt::test::memoryResources(data);
@@ -89,6 +107,12 @@ int main(int argc, char **argv)
                                     qPrintable(error));
                             require(offset(inherited) == expected,
                                     qPrintable("Inherited indent changed: " + context));
+                            if (ppi == 300 && !dark && !negative && QByteArray(unit) == "1.5em") {
+                                using kobalt::ReaderLocationProbe;
+                                require(ReaderLocationProbe::paragraphWidth(direct)
+                                                == ReaderLocationProbe::paragraphWidth(inherited),
+                                        qPrintable("Intrinsic indent changed: " + context));
+                            }
                             const auto image = inherited.image(0);
                             kobalt::EngineDocument preview(kobalt::test::readerFonts());
                             require(preview.openPreview(inherited, size, &error),

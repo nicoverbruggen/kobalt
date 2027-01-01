@@ -71,6 +71,8 @@
 // A page with only margin and padding lines is left out unless one of them
 // has this flag.
 #define RN_LINE_VISIBLE_SPACE 0x100000
+// Blaze: 0x2000 already marks justifiable text.
+#define RN_LINE_FRAGMENT_START 0x200000
 #define RN_PAGE_PARAGRAPH_PROTECTION_GAP 0x80
 #define RN_PAGE_KEEP_VERTICAL_SPACING 0x40
 
@@ -279,7 +281,7 @@ public:
     bool hasMixedWritingModes() { return has_mixed_writing_modes; }
     bool serialize( SerialBuf & buf );
     bool deserialize( SerialBuf & buf );
-    void replacePages( int old_y, int old_h, LVRendPageList * pages, int next_pages_shift_y );
+    void replacePages( int old_y, int old_h, LVRendPageList * pages, int next_pages_shift_y, bool is_last_fragment );
 };
 
 class LVFootNote;
@@ -474,6 +476,7 @@ class LVRendPageContext
     int max_flow;
     // to know if current flow got some lines
     bool current_flow_empty;
+    bool fragment_start_pending = false;
     // Blaze: per-page mixed writing-mode support.
     // current_writing_mode is stamped onto every AddLine()d line; the layout
     // (FlowState) updates it when it switches mode for a DocFragment.  When two
@@ -633,6 +636,9 @@ public:
     bool inlineBoxTableLines = false;
 
     void newFlow( bool nonlinear );
+
+    /// Flag the next non-discardable line as the start of a DocFragment
+    void newFragment() { fragment_start_pending = true; }
 
     /// Get the number of links in the current line links list, or
     // in link_ids when !gather_lines

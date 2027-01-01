@@ -245,9 +245,8 @@ void ReadEpubNavToc( ldomDocument * doc, ldomNode * mapRoot, LVTocItem * baseToc
         ldomNode * a = li->findChildElement(LXML_NS_ANY, a_id, -1);
         if ( a ) {
             lString32 href = a->getAttributeValue("href");
-            // Blaze: navLabel() builds the label from the text of the link and from the
-            // alt or title of images in it. It also returns an image for an image-only
-            // label. Upstream takes the text of the link, then its title attribute.
+            // Blaze: combine text with image alternatives, including image titles,
+            // and keep the image itself for an illustrated entry without text.
             lString32 image;
             lString32 title = blaze::navLabel(a, appender, image);
             if ( !href.empty() ) {
@@ -478,27 +477,32 @@ bool ExtractCoverFilenameFromCoverPageFragment( LVStreamRef stream, lString32 & 
 
 lString32 EpubGetRootFilePath(LVContainerRef m_arc)
 {
-    // check root media type
     lString32 rootfilePath;
-    lString32 rootfileMediaType;
     // read container.xml
     {
         LVStreamRef container_stream = m_arc->OpenStream(U"META-INF/container.xml", LVOM_READ);
         if ( !container_stream.isNull() ) {
             ldomDocument * doc = LVParseXMLStream( container_stream );
             if ( doc ) {
-                ldomNode * rootfile = doc->nodeFromXPath( cs32("container/rootfiles/rootfile") );
-                if ( rootfile && rootfile->isElement() ) {
-                    rootfilePath = rootfile->getAttributeValue("full-path");
-                    rootfileMediaType = rootfile->getAttributeValue("media-type");
+                // There may be multiple renditions (ie. a PDF one listed first):
+                // pick the first OPF one.
+                ldomNode * rootfiles = doc->nodeFromXPath( cs32("container/rootfiles") );
+                lUInt16 rootfile_id = doc->getElementNameIndex(U"rootfile");
+                int nb_rootfiles = (rootfiles && rootfiles->isElement()) ? rootfiles->getChildCount() : 0;
+                for (int i=0; i<nb_rootfiles; i++) {
+                    ldomNode * rootfile = rootfiles->getChildNode(i);
+                    if ( rootfile->getNodeId() != rootfile_id )
+                        continue;
+                    if ( rootfile->getAttributeValue("media-type") == "application/oebps-package+xml" ) {
+                        rootfilePath = rootfile->getAttributeValue("full-path");
+                        break;
+                    }
                 }
                 delete doc;
             }
         }
     }
 
-    if (rootfilePath.empty() || rootfileMediaType != "application/oebps-package+xml")
-        return lString32::empty_str;
     return rootfilePath;
 }
 
@@ -1003,6 +1007,21 @@ void createEncryptedEpubWarningDocument(ldomDocument * m_doc) {
     writer.OnTagClose(NULL, U"body");
 }
 
+// EPUB 2 still allows the deprecated OEB 1.x form, with the <dc:*> elements wrapped in
+// <dc-metadata> and the <meta> ones in <x-metadata>: move them up into <metadata>.
+static void flattenOpfMetadata( ldomDocument * doc )
+{
+    ldomNode * metadata = doc->nodeFromXPath(cs32("package/metadata"));
+    if ( !metadata || !metadata->isElement() )
+        return;
+    int nb_children = metadata->getChildCount();
+    for (int i=0; i<nb_children; i++) {
+        ldomNode * item = metadata->getChildNode(i);
+        if ( item->isElement() && (item->getNodeName() == "dc-metadata" || item->getNodeName() == "x-metadata") )
+            item->moveItemsTo( metadata, 0, item->getChildCount()-1 );
+    }
+}
+
 LVStreamRef GetEpubCoverpage(LVContainerRef arc)
 {
     // check root media type
@@ -1032,6 +1051,8 @@ LVStreamRef GetEpubCoverpage(LVContainerRef arc)
         ldomDocument * doc = LVParseXMLStream( content_stream );
         if ( !doc )
             return LVStreamRef();
+
+        flattenOpfMetadata(doc);
 
         // Iterate all package/metadata/meta
         ldomNode * metadata = doc->nodeFromXPath(lString32("package/metadata"));
@@ -1153,6 +1174,8 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
             if ( decryptor->hasIdpfObfuscatedItems() )
                 idpfUniqueIdentifier = package->getAttributeValue("unique-identifier");
         }
+
+        flattenOpfMetadata(doc);
 
         // We will gather interesting things from <package><metadata> and <package><manifest>
         ldomNode * metadata = doc->nodeFromXPath(lString32("package/metadata"));
@@ -1704,41 +1727,59 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
     writer.OnTagBody();
     int fragmentCount = 0;
     size_t spineItemsNb = spineItems.length();
-    // Blaze: use the same resolved paths as the DocFragments. Leave an
-    // ambiguous or missing chapter to the normal position resolver.
+    // Blaze: a native chapter hint names a spine entry first, then its
+    // selected replacement. Leave ambiguous matches to the position resolver.
     KoblazeSpineTarget *target = koblazeSpineTarget();
-    int matchedItem = -1;
+    int directItem = -1, matchedItem = -1;
+    // Blaze: register selected chains first. A possible retry from an earlier
+    // slot must not take a path already selected by another chapter.
+    LVHashTable<lString32, bool> speculativePaths(16);
+    auto addAliases = [&](size_t i, EpubItem *alias, bool speculative) {
+        const lString32 subst = cs32("_doc_fragment_") + fmt::decimal(i);
+        for (; alias && !alias->hasSpineAlias; alias = epubItems.findById(alias->fallback)) {
+            lString32 path = LVCombineEpubPaths(codeBase, alias->href);
+            if (appender.addSpineAlias(path, subst) && speculative)
+                speculativePaths.set(path, true);
+            // Embedded images must still resolve to files.
+            if (alias->mediaType.startsWith(U"image/") &&
+                    (!alias->image.selected || alias->image.selected == alias))
+                appender.addImageFallback(path, path);
+            alias->hasSpineAlias = true;
+            if (alias == spineItems[i])
+                break;
+        }
+    };
     for ( size_t i=0; i<spineItemsNb; i++ ) {
         if (relaxed_spine || spineItems[i]->is_xhtml) {
-            // ldomDocumentFragmentWriter will get all id=, href=, src=... prefixed
-            // with _doc_fragment_n, so they are unique in this single DOM.
-            lString32 name = LVCombineEpubPaths(codeBase, spineItems[i]->href);
-            if (target && name == target->path)
+            if (target && originalItems[i] != spineItems[i]
+                    && LVCombineEpubPaths(codeBase, spineItems[i]->href) == target->path)
                 matchedItem = matchedItem == -1 ? (int)i : -2;
-            lString32 subst = cs32("_doc_fragment_") + fmt::decimal(i);
-            appender.addSpineAlias(name, subst);
-            if (originalItems[i] != spineItems[i])
-                spineItems[i]->hasSpineAlias = true;
-            // Blaze: links may address the original manifest item.
-            for (EpubItem *alias = originalItems[i]; alias && alias != spineItems[i] && !alias->hasSpineAlias;
-                 alias = epubItems.findById(alias->fallback)) {
-                appender.addSpineAlias(LVCombineEpubPaths(codeBase, alias->href), subst);
-                alias->hasSpineAlias = true;
-            }
-            //CRLog::trace("subst: %s => %s", LCSTR(name), LCSTR(subst));
+            addAliases(i, originalItems[i], false);
         }
     }
-    if (target && matchedItem >= 0) {
-        target->index = matchedItem;
-        koblazeSetSpineWindow(matchedItem, matchedItem);
+    if (relaxed_spine) {
+        for (size_t i = 0; i < spineItemsNb; ++i) {
+            if (!spineItems[i]->fallback.empty())
+                addAliases(i, epubItems.findById(spineItems[i]->fallback), true);
+        }
     }
     // Blaze: a direct spine reference owns its href even when another slot uses it as a fallback.
     // Write direct destinations last, in reverse order so the first occurrence wins.
     for (size_t i = spineItemsNb; i-- > 0;) {
-        if (relaxed_spine || spineItems[i]->is_xhtml)
-            appender.addPathSubstitution(LVCombineEpubPaths(codeBase, originalItems[i]->href),
-                                         cs32("_doc_fragment_") + fmt::decimal(i));
+        if (relaxed_spine || spineItems[i]->is_xhtml) {
+            lString32 path = LVCombineEpubPaths(codeBase, originalItems[i]->href);
+            appender.addPathSubstitution(path, cs32("_doc_fragment_") + fmt::decimal(i));
+            if (target && path == target->path)
+                directItem = directItem == -1 ? (int)i : -2;
+        }
     }
+    if (directItem != -1)
+        matchedItem = directItem;
+    if (target && matchedItem >= 0) {
+        target->index = matchedItem;
+        koblazeSetSpineWindow(matchedItem, matchedItem);
+    }
+    bool pendingFallbacks = false;
     int lastProgressPercent = 5;
     for ( size_t i=0; i<spineItemsNb; i++ ) {
         if ( progressCallback ) {
@@ -1758,14 +1799,18 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
                 // ones and get all xpointers (highlights, last page) invalid
                 // because their DocFragment index has been shifted.
                 bool handled = false;
-                // Blaze: also pass the fragment name and, when a fallback was used, the href of
-                // the original manifest item.
-                appender.setCodeBase(name, cs32("_doc_fragment_") + fmt::decimal(i),
-                                     originalItems[i] == spineItems[i] ? lString32::empty_str
-                                             : LVCombineEpubPaths(codeBase, originalItems[i]->href));
+                // Blaze: each attempt keeps the slot and the original spine identity.
+                const lString32 prefix = cs32("_doc_fragment_") + fmt::decimal(i);
+                auto setSource = [&](EpubItem *item, const lString32 &path) {
+                    appender.setCodeBase(path, prefix, item == originalItems[i]
+                            ? lString32::empty_str : LVCombineEpubPaths(codeBase, originalItems[i]->href));
+                };
                 appender.setNonLinearFlag(!linearFlags[i]);
                 appender.setFragmentType(); // unset
                 if ( !koblazeSpineItemLoaded((int)i) ) {
+                    // Blaze: a skipped chapter may select a different source when parsed.
+                    pendingFallbacks |= relaxed_spine && !originalItems[i]->fallback.empty();
+                    setSource(spineItems[i], name);
                     // Blaze: keep an empty DocFragment so saved positions retain their spine indices.
                     appender.OnStart(NULL);
                     appender.OnTagOpenNoAttr(U"", U"html");
@@ -1776,16 +1821,20 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
                     fragmentCount++;
                     continue;
                 }
-                CRLog::debug("Checking fragment: %s", LCSTR(name));
-                LVStreamRef stream = m_arc->OpenStream(name.c_str(), LVOM_READ);
-                if ( !stream.isNull() ) {
+                auto parseChapter = [&](EpubItem *item, const lString32 &path) {
+                    CRLog::debug("Checking fragment: %s", LCSTR(path));
+                    LVStreamRef stream = m_arc->OpenStream(path.c_str(), LVOM_READ);
+                    if (stream.isNull())
+                        return;
+                    setSource(item, path);
                     // Blaze: a host can stop the load of a chapter.
                     KoblazeParserCanStop canStop;
                     // Blaze: a DTBook item goes through DtbookWriter first. When that finds no
                     // body, the HTML parser reads the stream as upstream does.
-                    if (spineItems[i]->mediaType == "application/x-dtbook+xml") {
+                    if (item->mediaType == "application/x-dtbook+xml") {
                         blaze::DtbookWriter dtbook(appender);
                         LVXMLParser xml(stream, &dtbook, false);
+                        xml.AutodetectEncoding(true);
                         handled = xml.Parse() && appender.hasMetBaseTag();
                         if (handled) ++fragmentCount;
                         stream->SetPos(0);
@@ -1825,8 +1874,24 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
                             fragmentCount++;
                         }
                     }
+                };
+                parseChapter(spineItems[i], name);
+                if (!handled && relaxed_spine && !originalItems[i]->fallback.empty()) {
+                    LVArray<EpubItem *> retries;
+                    blaze::chapterRetries(originalItems[i], spineItems[i], epubItems, retries);
+                    for (int j = 0; !handled && j < retries.length(); ++j) {
+                        const lString32 path = LVCombineEpubPaths(codeBase, retries[j]->href);
+                        parseChapter(retries[j], path);
+                        // Blaze: navigation uses the first successful retry unless
+                        // a direct or selected chapter already owns the path.
+                        if (handled && speculativePaths.get(path)) {
+                            appender.addPathSubstitution(path, prefix);
+                            speculativePaths.remove(path);
+                        }
+                    }
                 }
                 if ( !handled && relaxed_spine ) {
+                    setSource(spineItems[i], name);
                     CRLog::error("Document type is not XML/XHTML for fragment %s", LCSTR(name));
                     appender.setFragmentType(U"SpineItemUnsupported");
                     // Create a dummy DocFragment with info about what we couldn't handle
@@ -1848,6 +1913,9 @@ bool ImportEpubDocument( LVStreamRef stream, ldomDocument * m_doc, LVDocViewCall
             }
         }
     }
+
+    if (pendingFallbacks)
+        m_doc->getProps()->setBool("blaze.epub.pending_fallbacks", true);
 
     // Clear any toc items possibly added while parsing the HTML
     m_doc->getToc()->clear();

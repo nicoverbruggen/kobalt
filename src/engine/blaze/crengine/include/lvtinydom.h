@@ -2376,7 +2376,7 @@ public:
     };
 
     /// searches for specified text inside range
-    bool findText( lString32 pattern, bool caseInsensitive, bool reverse, ldomXRangeList & ranges, int maxCount, int maxHeight, int maxHeightCheckStartY = -1, bool checkMaxFromStart = false, bool patternIsRegex = false, lUInt32 searchFlags = LDOM_FIND_TEXT_NONE );
+    bool findText( lString32 pattern, bool caseInsensitive, bool reverse, ldomXRangeList & ranges, int maxCount, int maxHeight, int maxHeightCheckStartY = -1, bool checkMaxFromStart = false, bool patternIsRegex = false, lUInt32 searchFlags = LDOM_FIND_TEXT_NONE, bool maxHeightCheckStartOnExistingMatch = false );
 };
 
 class ldomMarkedText
@@ -3403,7 +3403,7 @@ public:
     /// get rendered block cache object
     CVRendBlockCache & getRendBlockCache() { return _renderedBlockCache; }
 
-    bool findText( lString32 pattern, bool caseInsensitive, bool reverse, int minY, int maxY, ldomXRangeList & ranges, int maxCount, int maxHeight, int maxHeightCheckStartY = -1, bool patternIsRegex = false, lUInt32 searchFlags = LDOM_FIND_TEXT_NONE );
+    bool findText( lString32 pattern, bool caseInsensitive, bool reverse, int minY, int maxY, ldomXRangeList & ranges, int maxCount, int maxHeight, int maxHeightCheckStartY = -1, bool patternIsRegex = false, lUInt32 searchFlags = LDOM_FIND_TEXT_NONE, bool maxHeightCheckStartOnExistingMatch = false );
 #endif
 };
 
@@ -3639,7 +3639,7 @@ public:
     ldomNode * getBaseElement() { return lastBaseElement; }
 
     lString32 convertId( lString32 id );
-    lString32 convertHref( lString32 href, bool image=false );
+    lString32 convertHref( lString32 href, bool image=false, bool * usedImageFallback=NULL );
 
     void addPathSubstitution( lString32 key, lString32 value )
     {
@@ -3647,10 +3647,12 @@ public:
     }
 
     // Blaze: the first occurrence of an indirect destination wins.
-    void addSpineAlias(const lString32 &path, const lString32 &fragment)
+    bool addSpineAlias(const lString32 &path, const lString32 &fragment)
     {
-        if (pathSubstitutions.get(path).empty())
-            pathSubstitutions.set(path, fragment);
+        if (!pathSubstitutions.get(path).empty())
+            return false;
+        pathSubstitutions.set(path, fragment);
+        return true;
     }
 
     bool epubPaths = false;

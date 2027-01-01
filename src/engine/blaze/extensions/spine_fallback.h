@@ -47,4 +47,23 @@ inline EpubItem *manifestFallback(EpubItem *item, EpubItems &manifest, LVContain
     }
     return result;
 }
+
+// Only walk the chain again when the metadata-based choice failed to parse.
+// Try further static alternatives before scripted ones, and retain the original
+// even when its declared media type was wrong. Bound retries on cyclic chains.
+inline void chapterRetries(EpubItem *original, EpubItem *preferred, EpubItems &manifest,
+                           LVArray<EpubItem *> &candidates)
+{
+    constexpr int maxFallbacks = 8;
+    LVArray<EpubItem *> scripted, seen;
+    auto *item = original;
+    while (item && seen.length() <= maxFallbacks && seen.indexOf(item) < 0) {
+        seen.add(item);
+        const bool raster = item->mediaType.startsWith(U"image/") && item->mediaType != "image/svg+xml";
+        if (item != preferred && !raster)
+            (item->scripted ? scripted : candidates).add(item);
+        item = manifest.findById(item->fallback);
+    }
+    candidates.add(scripted);
+}
 }

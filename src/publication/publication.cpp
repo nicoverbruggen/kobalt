@@ -90,6 +90,49 @@ bool declaredFontType(const QString &type)
             || type == "application/vnd.ms-fontobject";
 }
 
+// Match Blaze's first OPF rendition. The font check additionally validates
+// the entire descriptor and its namespace before trusting any package paths.
+QString containerPackage(const QByteArray &bytes, bool strict)
+{
+    QXmlStreamReader xml(bytes);
+    int depth = 0;
+    bool rootfiles = false, selected = false;
+    QString path;
+    while (!xml.atEnd()) {
+        xml.readNext();
+        if (xml.tokenType() == QXmlStreamReader::DTD
+            || xml.tokenType() == QXmlStreamReader::EntityReference)
+            return {};
+        if (xml.isEndElement()) {
+            --depth;
+            continue;
+        }
+        if (!xml.isStartElement())
+            continue;
+        ++depth;
+        if (strict
+            && xml.namespaceUri()
+                    != QStringLiteral("urn:oasis:names:tc:opendocument:xmlns:container"))
+            return {};
+        if (depth == 1 && xml.name() != QStringLiteral("container"))
+            return {};
+        if (depth == 2) {
+            rootfiles = xml.name() == QStringLiteral("rootfiles");
+            if (strict && !rootfiles)
+                return {};
+        }
+        if (depth == 3 && rootfiles && !selected && xml.name() == QStringLiteral("rootfile")
+            && xml.attributes().value("media-type")
+                    == QStringLiteral("application/oebps-package+xml")) {
+            path = xml.attributes().value("full-path").toString();
+            if (!strict)
+                return path;
+            selected = true;
+        }
+    }
+    return xml.hasError() ? QString() : path;
+}
+
 // Font obfuscation is an EPUB embedding convention, not content encryption.
 // CREngine decodes IDPF and Adobe fonts. Admit only metadata for those paths.
 bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes,
@@ -109,35 +152,8 @@ bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes
         return xml.tokenType() != QXmlStreamReader::DTD
                 && xml.tokenType() != QXmlStreamReader::EntityReference;
     };
-    QXmlStreamReader descriptor(read("META-INF/container.xml"));
-    QString packagePath;
-    int rootfiles = 0, descriptorDepth = 0;
-    while (!descriptor.atEnd()) {
-        descriptor.readNext();
-        if (!cleanXml(descriptor))
-            return false;
-        if (descriptor.isEndElement()) {
-            --descriptorDepth;
-            continue;
-        }
-        if (!descriptor.isStartElement())
-            continue;
-        ++descriptorDepth;
-        if (descriptor.namespaceUri()
-                    != QStringLiteral("urn:oasis:names:tc:opendocument:xmlns:container")
-            || (descriptorDepth == 1 && descriptor.name() != QStringLiteral("container"))
-            || (descriptorDepth == 2 && descriptor.name() != QStringLiteral("rootfiles")))
-            return false;
-        if (descriptorDepth == 3 && descriptor.name() == QStringLiteral("rootfile")) {
-            if (++rootfiles != 1)
-                return false;
-            packagePath = descriptor.attributes().value("full-path").toString();
-            if (descriptor.attributes().value("media-type")
-                != QStringLiteral("application/oebps-package+xml"))
-                return false;
-        }
-    }
-    if (descriptor.hasError() || !safeName(packagePath))
+    const auto packagePath = containerPackage(read("META-INF/container.xml"), true);
+    if (!safeName(packagePath))
         return false;
     QXmlStreamReader package(read(packagePath));
     QString identifierId, identifier;
@@ -146,6 +162,7 @@ bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes
             "^(?:urn:uuid:)?(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$");
     const QRegularExpression propertySeparator("\\s+");
     int matchingIdentifiers = 0, depth = 0, metadataDepth = -1, manifestDepth = -1, spineDepth = -1;
+    bool dcMetadata = false;
     QSet<QString> ids, paths, contentIds;
     QMap<QString, QString> declaredFonts;
     while (!package.atEnd()) {
@@ -153,6 +170,8 @@ bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes
         if (!cleanXml(package))
             return false;
         if (package.isEndElement()) {
+            if (depth == 3)
+                dcMetadata = false;
             if (depth == metadataDepth)
                 metadataDepth = -1;
             if (depth == manifestDepth)
@@ -185,7 +204,10 @@ bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes
         } else if (depth == spineDepth + 1 && spineDepth == 2
                    && package.name() == QStringLiteral("itemref"))
             contentIds.insert(package.attributes().value("idref").toString());
-        else if (depth == metadataDepth + 1 && metadataDepth == 2
+        else if (metadataDepth == 2 && depth == 3 && package.name() == QStringLiteral("dc-metadata")
+                 && package.namespaceUri() == QStringLiteral("http://www.idpf.org/2007/opf"))
+            dcMetadata = true;
+        else if (metadataDepth == 2 && depth == (dcMetadata ? 4 : 3)
                  && package.name() == QStringLiteral("identifier")
                  && package.namespaceUri() == QStringLiteral("http://purl.org/dc/elements/1.1/")) {
             const bool unique =
@@ -341,16 +363,7 @@ bool supportedFontMetadata(QIODevice &source, const QMap<QString, qint64> &sizes
 
 QString Publication::packagePath(const QByteArray &container)
 {
-    QXmlStreamReader xml(container);
-    while (!xml.atEnd()) {
-        xml.readNext();
-        if (xml.tokenType() == QXmlStreamReader::DTD
-            || xml.tokenType() == QXmlStreamReader::EntityReference)
-            return {};
-        if (xml.isStartElement() && xml.name() == QStringLiteral("rootfile"))
-            return xml.attributes().value("full-path").toString();
-    }
-    return {};
+    return containerPackage(container, false);
 }
 
 QByteArray Publication::documentPrefix(const QString &name)

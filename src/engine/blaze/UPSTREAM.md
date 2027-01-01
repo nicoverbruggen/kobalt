@@ -6,12 +6,11 @@ This is Blaze. It is a hard fork of KOReader's CREngine. This file lists what Bl
 
 Blaze started from `koreader/crengine` commit `4ce1aed17e9d7852e047e0b9b0bf6a637486fd97`. A `Blaze:` comment marks most changes in inherited files.
 
-- **Upstream baseline.** Blaze incorporates CREngine changes through [`a459d926`](https://github.com/koreader/crengine/commit/a459d926862ca92ce4701d2c1ecfb7244d2a2a68) (2026-11-21). We checked the Blaze patches against this revision. Each **Upstream** assessment refers to this baseline.
-- **Last check.** We compared Blaze at `ee6d10be` with the [December 29, 2026 commit `1243d335`](https://github.com/koreader/crengine/commit/1243d3359bcacb99f8ed1d57e86b67a1d3ff98c3) on `koreader/crengine` master. The **Last check** notes describe where [the 34 commits since the baseline](https://github.com/koreader/crengine/compare/a459d926862ca92ce4701d2c1ecfb7244d2a2a68...1243d3359bcacb99f8ed1d57e86b67a1d3ff98c3) overlap with Blaze. This source review did not change Blaze.
+We checked each entry against [`1243d335`](https://github.com/koreader/crengine/commit/1243d3359bcacb99f8ed1d57e86b67a1d3ff98c3) (2026-12-29).
 
 Each entry says how we know about the problem. "Reproduced" means that we took the Blaze change out again, ran a small input through Blaze with AddressSanitizer, and saw the failure go away with the change. "Reproduced in stock KOReader" means that a control EPUB failed in KOReader v2026.07.1. Otherwise we found the problem by reading the code.
 
-Each entry starts with a short summary and then gives the details. **Code:** names the Blaze source to read. **Upstream:** gives the state of upstream at `a459d926`:
+Each entry starts with a short summary and then gives the details. **Code:** names the Blaze source to read. **Upstream:** compares the change with the pinned revision.
 
 - "Present upstream" means that upstream still has the behavior that Blaze changed.
 - "Partly upstream" means that upstream has part of the change.
@@ -619,15 +618,15 @@ Horizontal rows support wrapping, grow and shrink factors, `flex-basis`, percent
 
 ### EPUB manifest fallbacks
 
-**Summary:** Blaze follows manifest fallbacks for unsupported chapters, scripted chapters and embedded images.
+**Summary:** Blaze prefers static alternatives to scripted chapters and resolves embedded images separately.
 
-The importer checks archive entries without decoding images. It caches the choice separately for chapters and images. If no static chapter is available, Blaze uses the first readable scripted chapter in the chain, even after an unsupported spine item or in a cycle. Each spine slot keeps its own identity, even when several slots share a fallback. Direct links take precedence over fallback aliases.
+The importer checks archive entries without decoding images. It caches the choice separately for chapters and images. If a chapter fails to parse, Blaze checks other static candidates before trying scripted ones. If no static chapter is available, Blaze uses the first readable scripted chapter in the chain, even after an unsupported spine item or in a cycle. Each spine slot keeps its own identity, even when several slots share a fallback. Direct spine paths take precedence over aliases. Among aliases, navigation prefers the selected chain, then the first successful retry, then an unused alternative. Keeping a spine image addressable at its own path preserves the text inside an unsupported `object`. A supported replacement image takes precedence over that text.
 
-**Code:** [spine_fallback.h](extensions/spine_fallback.h) and `ImportEpubDocument` in [epubfmt.cpp](crengine/src/epubfmt.cpp).
+For an `object` with an unsupported type, a supported image in the manifest chain takes precedence over the text inside the element. Blaze marks the substitution so the original type can stay available to CSS. Untyped objects also recognize AVIF and JPEG XL by extension.
 
-**Upstream:** not upstream. Reading `ImportEpubDocument` at the pinned revision showed that it adds the original manifest item directly to the spine.
+**Code:** [spine_fallback.h](extensions/spine_fallback.h), `ImportEpubDocument` in [epubfmt.cpp](crengine/src/epubfmt.cpp) and `ldomDocumentWriter::OnText` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
 
-**Last check.** In relaxed mode, [`9e30c938`](https://github.com/koreader/crengine/commit/9e30c9385a93a639fda2042eeac8f5690d4d258b) follows up to eight manifest fallbacks when a spine item fails to parse. Blaze also prefers static alternatives for scripted chapters and resolves image fallbacks separately.
+**Upstream:** partly upstream. In relaxed mode `ImportEpubDocument` tries up to eight fallbacks after a spine item fails to parse.
 
 ### EPUB typography
 
@@ -689,7 +688,7 @@ Tested with a synthetic EPUB in which the first of three note lines appeared on 
 
 **Code:** [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp), [lvdocview.cpp](crengine/src/lvdocview.cpp) and [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
 
-**Upstream:** at `a459d926`, the splitter places the main lines first, checks whether the first note line fits and can split the note after any line. Verified by source inspection.
+**Upstream:** the splitter places the main lines first, checks whether the first note line fits and can split the note after any line. Verified by source inspection.
 
 ### Thai line breaks without a dictionary
 
@@ -703,23 +702,13 @@ When a Thai line has no legal break, Blaze breaks between letter groups, not ins
 
 ### Small caps by script
 
-**Summary:** native small caps are used for each character's own script, and synthesized small caps keep the selected face.
+**Summary:** Blaze checks for native small caps in the script and language of each character.
 
-Upstream's `8d29401c` covers part of this. For all small caps in a font with `smcp` but no `c2sc`, it maps capitals to lowercase, so that the font's own `smcp` turns them into small caps. Blaze does the same, but decides for each character. On top of that, Blaze adds these points:
+A font may provide small caps for Latin but omit them for Greek. Blaze uses the font's own Latin small caps and synthesizes the Greek ones. If the face lacks the required capital, the original character goes to fallback at its normal size.
 
-- A character uses native `smcp` or `c2sc` only when the font has the feature for that character's script and language. Upstream decides once for each face, for any script.
-- A capital that the font does not have falls back at its original size.
-- Uncased letters keep their normal size. The pinned upstream code uses the hyphenation flag `CH_PROP_LOWER`, which also covers uncased letters. We reproduced the smaller glyphs in Blaze with Hebrew ש and Devanagari ह.
-- Combining marks stay in the small caps run with their base.
-- Synthesized small caps use the face that is already selected, with all its variations, so an embedded face is not lost.
+**Code:** `hasNativeCaps`, `hasOwnGlyph` and `LVFontSmallCapsTransform` in [lvfntman.cpp](crengine/src/lvfntman.cpp). The [fallback style tests](../../../tests/unit/engine/fallback_styles.cpp) compare mixed scripts with separately rendered runs.
 
-A test removes `c2sc` from a copy of Noto Serif and checks that all small caps then draw the font's own small caps (`embeddedSmallCaps` in [fallback_styles.cpp](../../../tests/unit/engine/fallback_styles.cpp)).
-
-**Code:** `hasNativeCaps`, `hasOwnGlyph` and `LVFontSmallCapsTransform` in [lvfntman.cpp](crengine/src/lvfntman.cpp).
-
-**Upstream:** partly upstream, through `8d29401c`, as described above.
-
-**Last check.** CREngine keeps the selected embedded face in [`8d7f5993`](https://github.com/koreader/crengine/commit/8d7f5993268e3220b2a933286f3cf82348df61fd) and handles uncased letters and combining marks in [`3a283d3e`](https://github.com/koreader/crengine/commit/3a283d3ea899807b0d48a8dde5524757b36c6caf). Blaze also checks which features the face supports for the script and language and whether it covers the capitals it needs.
+**Upstream:** partly upstream. CREngine selects native small caps for the face as a whole.
 
 ### Blue-noise dithering of individual images on a 32-bit page
 
@@ -737,17 +726,15 @@ On color panels, the reader checks small images after blending and before dither
 
 ### Images in navigation labels
 
-**Summary:** table of contents entries that are only an image get a label and keep the image.
+**Summary:** Blaze combines image alternatives with surrounding text and retains the image path for image-only entries.
 
 Blaze joins text and image alternatives in document order, treating `<br/>` as a space before collapsing whitespace. We reproduced an extra space before the question mark in `Who wrote <i>Hamlet</i>?` with the previous Blaze implementation.
 
-A navigation link that holds only an image takes its label from the image's `alt` or `title`, and the entry keeps the image path so that a reader can show it.
+If the image has no alternative text, Blaze tries the image's own title. The saved path follows the manifest image fallback. A reader can use the saved path to display the illustration in the table of contents.
 
 **Code:** [nav_labels.h](extensions/nav_labels.h), `_labelImage` in [lvtinydom.h](crengine/include/lvtinydom.h), and [epubfmt.cpp](crengine/src/epubfmt.cpp).
 
-**Upstream:** not upstream.
-
-**Last check.** In [`0d90682d`](https://github.com/koreader/crengine/commit/0d90682de310ca3a6843243a55d5d14c0264b5bc), CREngine uses image alt text for an otherwise empty label, then tries the enclosing element’s title. Blaze also reads the image’s own title, combines image alternatives with text and keeps the image path for image-only entries.
+**Upstream:** partly upstream. CREngine consults image alternatives only for otherwise empty labels and does not keep the path.
 
 ### DTBook chapters in EPUB 2
 
@@ -794,8 +781,6 @@ Both measurement and drawing end a run of missing glyphs when the next HarfBuzz 
 **Code:** `scriptFallbackFamily`, `LVFreeTypeFace::missingFont`, `measureText` and `DrawTextString` in [lvfntman.cpp](crengine/src/lvfntman.cpp). [Fallback style tests](../../../tests/unit/engine/fallback_styles.cpp) compare adjacent scripts with separately rendered runs.
 
 **Upstream:** Kobalt-specific policy for its bundled faces.
-
-**Last check.** Both engines now finish measuring pending fallback glyphs before deciding that a run exceeds the available width. See [`1243d335`](https://github.com/koreader/crengine/commit/1243d3359bcacb99f8ed1d57e86b67a1d3ff98c3). The choice of Sourcerer for Cyrillic remains specific to Kobalt.
 
 ### Reader policy for light font weights
 
@@ -859,7 +844,7 @@ A PocketBook user [reported a crash](https://github.com/nicoverbruggen/kobalt/di
 
 **Code:** `LVJpegImageSource::Decode` in [lvimg.cpp](crengine/src/lvimg.cpp).
 
-**Upstream:** present upstream at `a459d926` by source inspection.
+**Upstream:** present upstream by source inspection.
 
 ### Glyph cache items are allocated with 16-byte alignment
 
@@ -871,7 +856,7 @@ Found by reading and confirmed with `alignof` and allocation checks in the [engi
 
 **Code:** `LVFontGlyphCacheItem` in [lvfntman.h](crengine/include/lvfntman.h).
 
-**Upstream:** present upstream at `a459d926` by source inspection.
+**Upstream:** present upstream by source inspection.
 
 ### Non-linear sections with nested footnote asides stay in one flow
 
@@ -883,7 +868,7 @@ Reproduced in Blaze with a synthetic EPUB whose `linear="no"` spine item contain
 
 **Code:** `renderBlockElementEnhanced` in [lvrend.cpp](crengine/src/lvrend.cpp).
 
-**Upstream:** present upstream at `a459d926` by source inspection.
+**Upstream:** present upstream by source inspection.
 
 ### Reopening a large cached book no longer overwrites saved style chunks
 
@@ -895,7 +880,7 @@ Reproduced in Blaze with a 40,000-element EPUB under a reduced storage factor (`
 
 **Code:** `tinyNodeCollection::loadNodeData` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
 
-**Upstream:** present upstream at `a459d926` by source inspection.
+**Upstream:** present upstream by source inspection.
 
 ### Invisible colors bleed into scaled illustrations
 
@@ -917,7 +902,7 @@ Reproduced in Blaze with an EPUB paragraph styled with `background-color: rgba(2
 
 **Code:** `ApplyAlphaRGB` and `ApplyAlphaGray8` in [lvdrawbuf.cpp](crengine/src/lvdrawbuf.cpp).
 
-**Upstream:** present upstream at `a459d926` by source inspection.
+**Upstream:** present upstream by source inspection.
 
 ### Strict hit testing rejects text down a vertical column
 
@@ -929,7 +914,7 @@ Reproduced with a vertical Japanese EPUB. Presses on glyphs beyond the column th
 
 **Code:** `ldomDocument::createXPointer` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
 
-**Upstream:** the bounds check at `a459d926` uses the line width. Its horizontal formatter uses that field for the inline extent.
+**Upstream:** the bounds check uses the line width. Its horizontal formatter uses that field for the inline extent.
 
 ### Copying and growing DOM name tables can access invalid memory
 
@@ -941,21 +926,7 @@ AddressSanitizer reported use after free after clearing and copying a table, an 
 
 **Code:** `LDOMNameIdMap` in [lstridmap.cpp](crengine/src/lstridmap.cpp).
 
-**Upstream:** reproduced all three failures against `a459d926`.
-
-### A forward seek in a deflated ZIP member reads outside its buffer
-
-**Summary:** `LVZipDecodeStream::Seek` leaves the position after the decoded bytes, and the next read copies a negative length.
-
-For a target after the decoded bytes, `Seek` asked `skip()` for the distance from `total_out`. `skip()` counts from the start of the output buffer, which `total_out` already includes, so it stopped one buffer early. Blaze passes the distance from the start of the buffer.
-
-Reproduced in Blaze through the engine's archive stream: read 10 bytes of a 40,000-byte member, seek to byte 16,394, read again. AddressSanitizer reported `negative-size-param: (size=-15)` in `LVZipDecodeStream::Read`, and an ordinary build crashed. The [EPUB compatibility test](../../../tests/unit/engine/epub_compatibility.cpp) seeks to three such positions. Kobalt reads books through its own ZIP reader, so no reader path uses this stream.
-
-**Code:** `LVZipDecodeStream::Seek` in [lvstream.cpp](crengine/src/lvstream.cpp).
-
-**Upstream:** the same call is present at `a459d926` by source inspection.
-
-**Last check.** CREngine corrected forward seeks in deflated ZIP members in [`de106a17`](https://github.com/koreader/crengine/commit/de106a17163bdc566f53029ff2defc414c646e49).
+**Upstream:** all three paths remain in the pinned source by inspection.
 
 ### An empty MathML script element crashes the width measurement
 
@@ -967,7 +938,7 @@ Reproduced in Blaze: `<math><msup/></math>` in a chapter crashed while the book 
 
 **Code:** `MathML_fixupTableLayoutForRenderedWidths` in [mathml_table_ext.h](crengine/src/mathml_table_ext.h).
 
-**Upstream:** the same access is present at `a459d926` by source inspection.
+**Upstream:** the same access is present by source inspection.
 
 ### Scripts over and under an operator without italic correction
 
@@ -975,21 +946,7 @@ Reproduced in Blaze: `<math><msup/></math>` in a chapter crashed while the book 
 
 **Code:** [mathml_table_ext.h](crengine/src/mathml_table_ext.h). The [MathML test](../../../tests/unit/engine/mathml.cpp) lays out operators with scripts.
 
-**Upstream:** at `a459d926` the operator branch reads the result even when the lookup leaves it unset.
-
-### An empty MathML string quote never finishes parsing
-
-**Summary:** `<ms lquote="">` replaces the empty string in a loop that has no end.
-
-`getMathMLAdjustedText` escapes the quote characters inside an `<ms>` string with `while ( mtext.replace( lquote, … ) )`. An empty quote is valid MathML, and the empty string is found at position 0 every time. The chapter never finished parsing and the string kept growing. Blaze scans the original text once and escapes each nonempty quote where it occurs. This preserves the right quote and avoids searching the replacement text for a temporary character. Upstream uses the left quote for both sides and uses U+FFFF as a temporary character. We found the temporary character issue by reading the code.
-
-Reproduced in Blaze: opening a chapter with `<ms lquote="">text</ms>` was still running after 10 seconds. The [EPUB compatibility test](../../../tests/unit/engine/epub_compatibility.cpp) opens three such strings.
-
-**Code:** `MathMLHelper::getMathMLAdjustedText` in [mathml.cpp](crengine/src/mathml.cpp).
-
-**Upstream:** the same loops are present at `a459d926` by source inspection.
-
-**Last check.** CREngine handles empty quotes and escapes the right quote correctly in [`eb9a1a20`](https://github.com/koreader/crengine/commit/eb9a1a20f91869f34cebd5c1cb89789b1ff0ef97). Blaze still uses a single pass without temporary replacement characters.
+**Upstream:** the operator branch reads the result even when the lookup leaves it unset.
 
 ### A zero intrinsic image dimension cannot supply an aspect ratio
 
@@ -999,11 +956,11 @@ Reproduced in Blaze with integer checks enabled: an SVG with `width='0.4'` in an
 
 The same test reproduced a division by zero in `drawBackgroundImage` with `background-size:contain`. Blaze skips a background whose raster image has no pixels before it calculates the scale.
 
-An explicit zero in `background-size` also suppresses the background. At `a459d926` the sizing code treats zero as `auto`. Before the fix a 40 × 40 PNG with `background-size:0px auto` still painted at its full size.
+An explicit zero in `background-size` also suppresses the background. The upstream sizing code treats zero as `auto`. Before the fix a 40 × 40 PNG with `background-size:0px auto` still painted at its full size.
 
 **Code:** `imageSideFromRatio` and `getStyledImageSize` in [lvrend.cpp](crengine/src/lvrend.cpp), and `drawBackgroundImage` in [drawutil.cpp](crengine/src/drawutil.cpp).
 
-**Upstream:** the same divisions are present at `a459d926` by source inspection.
+**Upstream:** the same divisions are present by source inspection.
 
 ### Obfuscated fonts fail when the identifier contains whitespace
 
@@ -1075,7 +1032,9 @@ The [XML parser](crengine/src/lvxml.cpp) consumes SVG CDATA delimiters before th
 
 Reproduced in stock KOReader with two control EPUBs. In the first, the image area stayed blank, while the same PNG embedded in the SVG drew correctly. In the second, images with the same name in several folders showed that KOReader can silently draw the one at the package root. Kobalt checks the colors of an SVG-relative PNG in [tests/unit/engine/reader.cpp](../../../tests/unit/engine/reader.cpp) and the size of an external SVG image in [tests/unit/engine/image_proportions.cpp](../../../tests/unit/engine/image_proportions.cpp).
 
-**Code:** the `Blaze:` comment near `lunasvgGetImageSource` in [lvimg.cpp](crengine/src/lvimg.cpp).
+Without a document, the same loader can read a nested SVG from a data URL. Blaze keeps the stream produced by the base64 decoder. By inspection, upstream processes the URL again as plain SVG and replaces the decoded stream with the encoded text.
+
+**Code:** `lunasvgGetImageSource` in [lvimg.cpp](crengine/src/lvimg.cpp).
 
 **Upstream:** present upstream.
 
@@ -1091,7 +1050,7 @@ The refill also stopped with more than 512 unread characters, even when the clos
 
 If the closing tag exceeds the entire 4,096-character buffer, Blaze uses the normal XML parser for that element. It reads names across refills. The test verifies that the next paragraph survives in this case too.
 
-**Upstream:** the fixed lookahead, the 512-character refill limit and the single-buffer match are present at `a459d926` by source inspection.
+**Upstream:** the fixed lookahead, the 512-character refill limit and the single-buffer match are present by source inspection.
 
 ### UTF-16 separates supplementary characters into two values
 
@@ -1101,19 +1060,17 @@ Reproduced through EPUB import and document search. The UTF-8 edition found the 
 
 **Code:** `LVTextFileBase::ReadChars`, `LVTextFileBase::fillCharBuffer` and `LVFileParserBase::Seek` in [lvxml.cpp](crengine/src/lvxml.cpp).
 
-**Upstream:** the same separate-unit decoding and seek buffer-length assumption are present at `a459d926` by source inspection.
+**Upstream:** the same separate-unit decoding and seek buffer-length assumption are present by source inspection.
 
-### A tab or a quoted greater-than sign drops XML attributes
+### A tab after an XML name drops attributes
 
-**Summary:** an image can disappear when a tab separates its name from its attributes or when its alt text contains `>` before the source attribute.
+**Summary:** an image can disappear when a tab separates the element name from its attributes.
 
-Blaze accepts the same whitespace after a name as between attributes. It reads a quoted value up to the matching quote. HTML permits both angle brackets inside quotes. In XML a raw `<` lets the parser recover from a missing quote. Recovery consumes only `<` so it keeps the next tag name or closing slash.
+Blaze accepts the same whitespace after a name as between attributes.
 
-**Code:** `LVXMLParser::ReadIdent` and `LVXMLParser::Parse` in [lvxml.cpp](crengine/src/lvxml.cpp).
+**Code:** `LVXMLParser::ReadIdent` in [lvxml.cpp](crengine/src/lvxml.cpp).
 
-**Upstream:** present upstream by source inspection at `a459d926`.
-
-**Last check.** CREngine preserves quoted `>` characters in [`fc33bc65`](https://github.com/koreader/crengine/commit/fc33bc6569f2c5bf0afffd1fc819ca3b6f08d9d0). Its identifier parser still omits tabs from the list of separators.
+**Upstream:** by inspection, the list of separators after a name omits tabs.
 
 ### Western European text can contain Cyrillic letters
 
@@ -1123,7 +1080,7 @@ Blaze uses the Windows-1252 characters and keeps unassigned bytes as C1 controls
 
 **Code:** `__cp1252` in [crtxtenc.cpp](crengine/src/crtxtenc.cpp).
 
-**Upstream:** present upstream by source inspection at `a459d926`.
+**Upstream:** present upstream by source inspection.
 
 ### CMYK JPEGs do not appear
 
@@ -1133,7 +1090,7 @@ Blaze requests CMYK rows and converts them in place to opaque pixels. It treats 
 
 **Code:** [lvimg.cpp](crengine/src/lvimg.cpp).
 
-**Upstream:** present upstream by source inspection at `a459d926`.
+**Upstream:** present upstream by source inspection.
 
 ### Norwegian language tags select English hyphenation
 
@@ -1143,7 +1100,7 @@ Blaze maps `nb`, `nn` and their regional forms to the Norwegian patterns. It als
 
 **Code:** `TextLangMan::getHyphMethodForLang` in [textlang.cpp](crengine/src/textlang.cpp).
 
-**Upstream:** present upstream by source inspection at `a459d926`.
+**Upstream:** present upstream by source inspection.
 
 ### Short and offset interlaced GIF frames lose rows
 
@@ -1153,11 +1110,11 @@ Blaze maps `nb`, `nn` and their regional forms to the Norwegian patterns. It als
 
 Reproduced with a bounded receiver on Blaze's inherited decoder. A 4 × 3 frame emitted rows 0, 4 and 2. An offset frame in a 4 × 5 screen emitted row 1 twice and missed row 3. The fixtures in [tests/unit/engine/epub_compatibility.cpp](../../../tests/unit/engine/epub_compatibility.cpp) check that every row arrives once and has the expected pixels.
 
-When the frame has a local palette, only its pixels use that palette. The surrounding screen takes its background from the global palette. An offset frame with a different local color at the background index reproduced the wrong color in the surrounding rows. Blaze also keeps a two-color local table at its declared size. Both palette mistakes are present at `a459d926` by source inspection.
+When the frame has a local palette, only its pixels use that palette. The surrounding screen takes its background from the global palette. An offset frame with a different local color at the background index reproduced the wrong color in the surrounding rows. Blaze also keeps a two-color local table at its declared size. Both palette mistakes are present by source inspection.
 
 **Code:** `LVGifFrame::Draw` and `LVGifFrame::DecodeFromBuffer` in [lvimg.cpp](crengine/src/lvimg.cpp).
 
-**Upstream:** the same loop is present at `a459d926` by source inspection.
+**Upstream:** the same loop is present by source inspection.
 
 ### A line with only a hyphen can repeat forever
 
@@ -1167,7 +1124,7 @@ Forbidding a normal break at the repeated hyphen does not prevent a forced break
 
 **Code:** [lvtextfm.cpp](crengine/src/lvtextfm.cpp) and [lvtextfm_vert.cpp](extensions/vertical/lvtextfm_vert.cpp).
 
-**Upstream:** the horizontal formatter at `a459d926` also backs up over a lone hyphen. The vertical formatter is local.
+**Upstream:** the horizontal formatter also backs up over a lone hyphen. The vertical formatter is local.
 
 ### Oversized keep-together groups can leave widows and orphans
 
@@ -1179,7 +1136,7 @@ Reproduced in Blaze with a [synthetic EPUB](../../../tests/unit/engine/advanced_
 
 **Code:** [lvrend.cpp](crengine/src/lvrend.cpp) and `PageSplitState2::addLinesToPage` in [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp).
 
-**Upstream:** the same fallback is present at `a459d926` by source inspection.
+**Upstream:** the same fallback is present by source inspection.
 
 ### A line of text taller than the page is cut across two pages
 
@@ -1237,7 +1194,7 @@ Reproduced in Blaze with differently sized headings and with a one-pixel offset 
 
 **Code:** `addTallRowBreaks` in [lvrend.cpp](crengine/src/lvrend.cpp) and `lvtextLineFontBounds` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
 
-**Upstream:** verified by reading `a459d926`. `CCRTable::renderCells` registers each multi-column row as one line. `PageSplitState2::addLinesToPage` slices an oversized line at page height.
+**Upstream:** verified by reading the pinned source. `CCRTable::renderCells` registers each multi-column row as one line. `PageSplitState2::addLinesToPage` slices an oversized line at page height.
 
 ### A position in a block with a border or padding opens the page before
 
@@ -1261,7 +1218,7 @@ Reproduced in Blaze with chapters that start with such a heading and with a head
 
 **Code:** `FlowState::pushVerticalMargin` in [lvrend.cpp](crengine/src/lvrend.cpp).
 
-**Upstream:** present in `4ce1aed1`, the revision that Blaze started from.
+**Upstream:** present upstream. The negative margin branch still precedes the forced break check.
 
 ### A page of a tall table row has no position of its own
 
@@ -1297,33 +1254,15 @@ Reproduced in Blaze with both forms in two EPUBs and covered by the [image propo
 
 **Upstream:** By inspection at the recorded revision, upstream reads the first fragment’s indent and clears it for a directly floated image. It retains the indent for an inline image inside a floated paragraph.
 
-### An inherited odd-pixel text-indent becomes hanging
+### Inherited indents retain odd pixel widths
 
-**Summary:** an inherited `text-indent` with an odd pixel value can turn into a hanging indent.
+**Summary:** Blaze keeps the exact pixel width of an inherited indent.
 
-Upstream stores the `hanging` keyword in bit 0 of `text_indent.value` and tests `value & 1`. That works for parsed values, which are stored × 256. But when a block inherits an `em`, `ex`, `ch` or `%` indent, `inheritLength` turns it into plain pixels of type `css_val_screen_px`, and then every odd pixel count reads as hanging. For example, `<div style="font-size: 21px; text-indent: 1em"><div>…</div></div>` gives the inner block a 21 px indent on every line but the first. Publisher CSS that sets `text-indent` on a container of paragraphs does this. Blaze gives hanging indents their own length type, `css_val_screen_px_hanging`, and passes the flag separately to the formatter.
+For example, a child that inherits `text-indent: 1em` from a parent with a 21 px font gets a 21 px indent. Blaze represents hanging indents with a separate length type. The formatter and the intrinsic width calculation for table cells and floats use the same test.
 
-Reproduced with that example: with upstream's bit test, the first line started at x = 0 and the second at x = 21; with Blaze's change, at 21 and 0.
+**Code:** `isHangingTextIndent` and `getRenderedWidths` in [lvrend.cpp](crengine/src/lvrend.cpp), `css_val_screen_px_hanging` in [cssdef.h](crengine/include/cssdef.h), and the indent setup in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
 
-**Code:** `setNodeStyle` and `renderFinalBlock` in [lvrend.cpp](crengine/src/lvrend.cpp), `css_val_screen_px_hanging` in [cssdef.h](crengine/include/cssdef.h), and the indent setup in [lvtextfm.cpp](crengine/src/lvtextfm.cpp).
-
-**Upstream:** present upstream.
-
-**Last check.** In [`b04e9760`](https://github.com/koreader/crengine/commit/b04e9760a405561183ddbe6afb89889501801cbd), CREngine clears the low bit after conversion. This avoids an accidental hanging indent but rounds 21 pixels down to 20. Blaze keeps all 21 pixels.
-
-### Use after free when parsing fails
-
-**Summary:** `LVParseXMLStream` and `LVParseHTMLStream` delete the document while its writer still uses it.
-
-Both functions create `ldomDocumentWriter writer(doc)` on the stack. When `CheckFormat()` or `Parse()` fails, they `delete doc`. The writer is destroyed after that, at the end of the scope, and `~ldomDocumentWriter` reads `_document->isDefStyleSet()`. The EPUB importer uses `LVParseXMLStream` for `container.xml`, the OPF, the NCX and the navigation document, so a damaged EPUB can reach this. Blaze deletes the document after the writer is gone, through a small guard object declared before the writer. A simpler upstream fix is to delete the document after the writer's scope ends.
-
-Reproduced: `LVParseXMLStream` on a stream that is not XML gives a heap-use-after-free report in `~ldomDocumentWriter`.
-
-**Code:** `KoblazeStoppedDocument`, `LVParseXMLStream` and `LVParseHTMLStream` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
-
-**Upstream:** present upstream.
-
-**Last check.** CREngine also corrected the writer lifetime in both parsing functions in [`46925280`](https://github.com/koreader/crengine/commit/46925280ca21e9e00d318404394ef6ee787aed4b).
+**Upstream:** by inspection, `setNodeStyle` reserves the low bit for `hanging` after converting to pixels. It rounds the ordinary 21 px indent down to 20 px.
 
 ### PNG decoding leaks the bitmap on error
 
@@ -1363,7 +1302,7 @@ Reproduced with a live element in slot 4096. Changing that element from `display
 
 **Code:** `tinyNodeCollection::calcStyleHash` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
 
-**Upstream:** the same part-count calculation is present in the five passes at `a459d926` by source inspection.
+**Upstream:** the same part-count calculation is present in the five passes by source inspection.
 
 ### Converted FictionBooks share the parsed-book budget
 
@@ -1379,7 +1318,7 @@ On a Mac, limiting file writes to 12 bytes during a reorder left a 12-byte index
 
 **Code:** `ldomDocCacheImpl::writeIndex` and `writeDirectoryIndex` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
 
-**Upstream:** Present upstream at `a459d926` by source inspection.
+**Upstream:** present upstream by source inspection.
 
 ### The cache index is rewritten only when its length changes
 
@@ -1471,18 +1410,6 @@ Upstream stores `nonlinear` on the shared `EpubItem`, so the last spine referenc
 
 **Upstream:** present upstream.
 
-### Resize gives the old screen size to device media queries
-
-**Summary:** after a resize, `device-width`, `device-height` and `device-aspect-ratio` media queries see the previous screen size.
-
-`LVDocView::Resize` calls `m_doc->setScreenSize(m_dx, m_dy)` before it stores the new `dx` and `dy` in `m_dx` and `m_dy`. Blaze passes `dx` and `dy`. Only the `device-*` features read the screen size. `width`, `height`, `aspect-ratio` and `orientation` read the page size and are not affected, so few books see this.
-
-**Code:** `LVDocView::Resize` in [lvdocview.cpp](crengine/src/lvdocview.cpp).
-
-**Upstream:** present upstream.
-
-**Last check.** CREngine passes the new dimensions to `setScreenSize` in [`50b77f00`](https://github.com/koreader/crengine/commit/50b77f00f22b58a72e76b1e0a2f41131a429d636).
-
 ### Case-insensitive search misses uppercase spellings
 
 **Summary:** lowercasing each letter separately misses `Straße` when searching for `STRASSE`.
@@ -1493,7 +1420,7 @@ Page search also skips consecutive hits with the same source range. Otherwise se
 
 **Code:** `decomposeFindTextChar` and `appendFindTextMatchRange` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
 
-**Upstream:** the search at `a459d926` lowercases individual characters after decomposition and appends every matching range.
+**Upstream:** the search lowercases individual characters after decomposition and appends every matching range.
 
 ### Search joins words across a hard line break
 
@@ -1503,23 +1430,7 @@ The enhanced search walks visible text nodes in the same block. It skips `<br>` 
 
 **Code:** `buildForwardEnhancedSearchBlock`, `buildReverseEnhancedSearchBlock` and `isVisibleBreak` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp). The `hardBreaks` test in [search.cpp](../../../tests/unit/engine/search.cpp) covers search and lookup.
 
-**Upstream:** present upstream. We checked the search code at `a459d926`. The dictionary lookup uses Kobalt's adapter.
-
-### Page text can take the first line of the next page
-
-**Summary:** `getPageText` can return the first line of the following page, because the end of the page range is found by scanning from a row that already belongs to that page.
-
-`getPageDocumentRange` scans upward from `end_y = page->start + page->height` for the last position on the page, and accepts it when its top is at most `end_y`. The row at `end_y` is the first row of the next page. When a line starts exactly there, the scan finds that line and its top passes the check, so the page text takes it. The last page of a chapter, for example, can take the first line of the next chapter. This is not specific to one script: it happens with plain English text and with a right-to-left Arabic book.
-
-For page text, Blaze starts the scan one row higher, on the last row of the page, and keeps the check at `end_y`. The check has to stay there: the caret after the last character of a wrapped line sits at the top of the next line, which is `end_y` for the last line of a page. An earlier Blaze version moved `end_y` itself up one pixel, and that left out the last line of every page. Link collection keeps the old scan.
-
-Reproduced in Blaze: with upstream's scan, two tests fail, and with Blaze's scan, both pass. One is a paragraph of numbered words followed by a short chapter, which checks that each page keeps its last line and leaves out the next chapter (`pageExcerptsKeepTheirLastLine` in [page_layout.cpp](../../../tests/unit/engine/page_layout.cpp)). The other is the Arabic book (`pageExcerptsStopAtTheVisibleBoundary` in [multilingual.cpp](../../../tests/unit/engine/multilingual.cpp)).
-
-**Code:** `getPageDocumentRange` in [lvdocview.cpp](crengine/src/lvdocview.cpp).
-
-**Upstream:** present upstream.
-
-**Last check.** CREngine checks the last character against an exclusive page boundary in [`4ceabc02`](https://github.com/koreader/crengine/commit/4ceabc02c42ec545d592cc49bdc3ce3cdbca670e) and applies the change to links too. Blaze adjusts the scan for visible text only.
+**Upstream:** present upstream. We checked the search code. The dictionary lookup uses Kobalt's adapter.
 
 ### In-page footnotes miss links with percent-encoded ids
 
@@ -1549,7 +1460,7 @@ Reproduced with a live style declaration. The [native CSS test](../../../tests/u
 
 **Code:** `apply_cr_apply_func` in [lvstsheet.cpp](crengine/src/lvstsheet.cpp).
 
-**Upstream:** the same unsigned digit accumulation and relative subtraction are present at `a459d926` by source inspection.
+**Upstream:** the same unsigned digit accumulation and relative subtraction are present by source inspection.
 
 ### Changing the fallback list leaves the next font cached
 
@@ -1559,19 +1470,7 @@ Reproduced with a live fallback font. A glyph kept its old advance after replaci
 
 **Code:** `LVFreeTypeFontManager::clearInstanceFallbacks` and `LVFontProxy` in [lvfntman.cpp](crengine/src/lvfntman.cpp).
 
-**Upstream:** both setters clear only the first fallback, and the font wrapper lacks reset forwarding, at `a459d926` by source inspection.
-
-### Individual border corners drop the second radius
-
-An individual corner accepts a horizontal radius followed by an optional vertical radius. The parser used the horizontal radius for both dimensions when the values were separated by a space, and `@supports` rejected the declaration. Blaze reads the second value and continues to accept the previous slash form. Document cache format version 21 refreshes stored styles. [CSS Backgrounds and Borders, §4.1](https://www.w3.org/TR/css-backgrounds-3/#corner-radii)
-
-Reproduced with the declaration compiler. The [native CSS test](../../../tests/unit/engine/css_class_index.cpp) checks the computed radii and `@supports`.
-
-**Code:** `LVCssDeclaration::parse` in [lvstsheet.cpp](crengine/src/lvstsheet.cpp).
-
-**Upstream:** the same slash-only condition is present at `a459d926` by source inspection.
-
-**Last check.** CREngine accepts two space-separated values in [`60c05778`](https://github.com/koreader/crengine/commit/60c05778b806b62a50d25e36fb4364404db9a933). Blaze also accepts the older slash syntax.
+**Upstream:** both setters clear only the first fallback, and the font wrapper lacks reset forwarding by source inspection.
 
 ### Large CSS numbers wrap
 
@@ -1583,7 +1482,7 @@ Reproduced in Blaze: a `div` with `width: 8388608px` and a background was 1 pixe
 
 **Code:** `parse_number_value` in [lvstsheet.cpp](crengine/src/lvstsheet.cpp).
 
-**Upstream:** the same arithmetic is present at `a459d926` by source inspection.
+**Upstream:** the same arithmetic is present by source inspection.
 
 ### Recursive font fallback overwrites the active shaping run
 
@@ -1623,19 +1522,7 @@ We checked that `GetFallbackFont` returns the main font object itself when the m
 
 **Code:** `LVGifImageSource::DecodeFromBuffer` in [lvimg.cpp](crengine/src/lvimg.cpp).
 
-**Upstream:** the same allocation is present at `a459d926` by source inspection.
-
-### The last page loses a deferred footnote
-
-Upstream can start a page of deferred notes after the last flush. Blaze now places the note when processing its citation, so the last flush includes the note even if it needs a page of its own.
-
-Reproduced in Blaze with an EPUB whose last line links to an earlier note and in the [layout interrupt test](../../../tests/unit/engine/layout_interrupt.cpp). The reference remained visible, but the note did not appear below the text.
-
-**Code:** `PageSplitState2::addFootnoteToPage` and `splitToPages` in [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp).
-
-**Upstream:** found the same final flush by reading `a459d926`. [spfenwick’s fix](https://github.com/spfenwick/crengine/commit/06559e63d7) also handles notes carried between partially rendered fragments. Blaze only needs the end-of-book fix.
-
-**Last check.** CREngine explicitly flushes the remaining notes-only page in [`f1f721ba`](https://github.com/koreader/crengine/commit/f1f721ba21f992b315d4bd40f4bb7fd6b6e88a3f). Blaze accounts for the note while processing its citation.
+**Upstream:** the same allocation is present by source inspection.
 
 ### Expanding a full-page table drops its footnotes
 
@@ -1645,7 +1532,7 @@ Reproduced by laying out a full-page single-column table in an EPUB, in the [lay
 
 **Code:** `CCRTable::renderCells` in [lvrend.cpp](crengine/src/lvrend.cpp).
 
-**Upstream:** the full-page table expansion is specific to Blaze. The recorded revision `a459d926` does not switch the row split mode after recording the cell lines.
+**Upstream:** the full-page table expansion is specific to Blaze. The recorded revision does not switch the row split mode after recording the cell lines.
 
 ### Page continuations lose their writing mode
 
@@ -1667,7 +1554,7 @@ The stream links each block into its cache before it reads the bytes. On failure
 
 **Code:** `LVCachedStream::fillFragment` and `Read` in [lvstream.cpp](crengine/src/lvstream.cpp).
 
-**Upstream:** Present upstream at `a459d926` by source inspection.
+**Upstream:** present upstream by source inspection.
 
 ### Directory entries and large files
 
@@ -1677,7 +1564,7 @@ A file can disappear between `readdir` and `stat`. On 32-bit Linux a large inode
 
 **Code:** [lvstream.cpp](crengine/src/lvstream.cpp).
 
-**Upstream:** Present upstream at `a459d926` by source inspection.
+**Upstream:** present upstream by source inspection.
 
 ## Hardening
 
@@ -1731,7 +1618,7 @@ Reproduced in Blaze with AddressSanitizer: a stack overflow write in `CLZWDecode
 
 **Code:** `LVGifFrame::DecodeFromBuffer`, `LVGifImageSource::DecodeFromBuffer` and `CLZWDecoder::Decode` in [lvimg.cpp](crengine/src/lvimg.cpp).
 
-**Upstream:** the same code is present at `a459d926` by source inspection.
+**Upstream:** the same code is present by source inspection.
 
 ### A very large SVG size overflows and reaches the rasterizer
 
@@ -1747,7 +1634,7 @@ Reproduced in Blaze: `<img>` with an SVG of 1e8 by 1e8 crashed in `lunasvg::Docu
 
 **Code:** `scaleForRenderDPI` and `getStyledImageSize` in [lvrend.cpp](crengine/src/lvrend.cpp), `resizeImage` in [lvtextfm.cpp](crengine/src/lvtextfm.cpp), `LVSvgImageSource::LoadSVGDocument` and `LVSvgImageSource::Decode` in [lvimg.cpp](crengine/src/lvimg.cpp).
 
-**Upstream:** the 32-bit scaling and the cast are present at `a459d926` by source inspection. So are the 32-bit products in `resizeImage` and in the `getStyledImageSize` sizing rules. Rendering at the target size is a Blaze change.
+**Upstream:** the 32-bit scaling and the cast are present by source inspection. So are the 32-bit products in `resizeImage` and in the `getStyledImageSize` sizing rules. Rendering at the target size is a Blaze change.
 
 ### Deeply nested elements overflow the stack
 
@@ -1763,7 +1650,7 @@ Reproduced in Blaze: a chapter with 10,000 nested `div`, `span`, list or table e
 
 **Code:** `ldomDocumentWriter::OnTagOpen` and `ldomDocumentWriterFilter::OnTagOpen` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp), `MAX_ELEMENT_DEPTH` in [lvtinydom.h](crengine/include/lvtinydom.h).
 
-**Upstream:** the writers at `a459d926` have no depth limit, by source inspection.
+**Upstream:** the writers have no depth limit, by source inspection.
 
 ### A document can use up the 16-bit name ids
 
@@ -1777,7 +1664,7 @@ Reproduced in Blaze with a chapter of 65,100 element names and 65,000 attribute 
 
 **Code:** `addUnknownName` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp) and `LDOMNameIdMap::AddItem` in [lstridmap.cpp](crengine/src/lstridmap.cpp).
 
-**Upstream:** the same counters and the same sort are present at `a459d926` by source inspection.
+**Upstream:** the same counters and the same sort are present by source inspection.
 
 ### Obfuscated fonts inflate without a limit
 
@@ -1791,7 +1678,7 @@ Reproduced in Blaze through the engine's container stream. In Kobalt, `Publicati
 
 **Code:** `try_buffer_decompress` in [epubfmt.cpp](crengine/src/epubfmt.cpp).
 
-**Upstream:** the same loop is present at `a459d926` by source inspection.
+**Upstream:** the same loop is present by source inspection.
 
 ### SVG files that reference each other recurse without end
 
@@ -1839,7 +1726,7 @@ Reproduced in Blaze with AddressSanitizer: rectangles for a saved range with tha
 
 **Code:** `ldomXRange::getSegmentRects` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp).
 
-**Upstream:** the same code is present at `a459d926` by source inspection.
+**Upstream:** the same code is present by source inspection.
 
 ### Mutable nodes leak when a document is destroyed
 
@@ -2168,6 +2055,8 @@ A floated CSS first letter anchors the opening paragraph and all earlier lines o
 
 After page breaks are final, the page splitter records the lines that may move and their gaps. For each line, it checks the previous line’s page and the next page first. It uses binary search when a line goes back to an earlier page or skips ahead. Drawing and hit testing map between displayed and source coordinates. Cached pages store these fields.
 
+When a partial render cuts through a page, `replacePages` clears spacing and column geometry that described the old page.
+
 **Code:** [page_spacing.cpp](extensions/page_spacing.cpp) and the `Blaze:` comments in [lvrend.cpp](crengine/src/lvrend.cpp) and [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp).
 
 **Upstream:** not upstream.
@@ -2233,4 +2122,4 @@ Kobalt uses its own Qt interface. Blaze omits CoolReader's window and skin files
 
 ## Keeping this file current
 
-Kobalt updates this file in the same change as each Blaze change to inherited code. A new entry goes in the section for its kind, at the place that matches how useful it is likely to be. When checking master, update the revisions and the upstream commit date above and refresh the **Last check** notes. Keep the **Upstream** assessments until Blaze incorporates a newer baseline. At that point, recheck every entry and remove changes shared with that baseline. Also remove an entry when Blaze drops the change. When an entry is offered upstream, the link to the discussion or pull request goes at the end of its section.
+Update this file with each change to inherited code. When the baseline moves, check every entry against the new revision. Remove problems that CREngine has solved, even if the implementations differ. For partial matches, describe only what Blaze adds. Link any upstream discussion or pull request at the end of the entry.

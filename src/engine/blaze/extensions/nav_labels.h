@@ -42,15 +42,17 @@ inline lString32 navLabel(ldomNode *link, ldomDocumentFragmentWriter &writer, lS
             title << text;
             lString32 src = node->getAttributeValue("src");
             if (image.empty() && !src.empty() && src.pos(U":") < 0)
-                image = writer.convertHref(DecodeHTMLUrlString(src));
+                image = writer.convertHref(DecodeHTMLUrlString(src), true);
         }
         return true;
     });
     if (hasText)
         image.clear();
     title.trimDoubleSpaces(false, false, false);
-    if (title.empty())
+    if (title.empty()) {
         title = link->getAttributeValue("title");
+        title.trimDoubleSpaces(false, false, false);
+    }
     return title;
 }
 

@@ -334,6 +334,14 @@ int main(int argc, char **argv)
     QString reason;
     require(inspection.inspect(zip(obfuscatedFiles), &reason),
             "accept standard IDPF font metadata");
+    auto legacy = obfuscatedFiles;
+    legacy["META-INF/container.xml"].replace(
+            "<rootfiles>",
+            "<rootfiles><rootfile full-path='book.pdf' media-type='application/pdf'/>");
+    legacy["book.opf"].replace("<dc:identifier ", "<dc-metadata><dc:identifier ");
+    legacy["book.opf"].replace("</metadata>", "</dc-metadata></metadata>");
+    require(inspection.inspect(zip(legacy), &reason),
+            "Use the first OPF rendition and wrapped identifier for embedded fonts");
     const auto validMetadata = obfuscatedFiles.value("META-INF/encryption.xml");
     const auto validPackage = obfuscatedFiles.value("book.opf");
     auto adobeMetadata = validMetadata;

@@ -2072,7 +2072,7 @@ static void resolve_url_path( lString8 & str, lString32 codeBase ) {
     if (path.startsWith(U"\"") || path.startsWith(U"'")) path = path.substr(1);
     if (path.endsWith(U"\"") || path.endsWith(U"'")) path = path.substr(0, path.length() - 1);
     path.trim();
-    if (path.startsWith(lString32("data:image"))) {
+    if (path.substr(0, 10).startsWithNoCase(lString32("data:image"))) {
         // base64 encoded image: leave as-is
     }
     else {
@@ -5731,7 +5731,7 @@ bool LVCssDeclaration::parse( const char * &decl, bool higher_importance, lxmlDo
             case cssd_border_bottom_left_radius:
                 IF_g_PUSH_LENGTH_AND_break(2, false, css_val_screen_px, 0);
                 {
-                    // Two values set horizontal and vertical radii. Keep accepting the legacy slash.
+                    // Blaze: also accept the legacy slash between the two radii.
                     css_length_t h, v;
                     if (!parse_number_value( decl, h, true ))
                         break;

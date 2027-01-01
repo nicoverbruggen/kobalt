@@ -16,7 +16,8 @@ On Kobo, [installation validation](kobo-ota.md#first-boot-and-recovery) must fin
   - A file whose name is not UTF-8 is left out, so an image with such a name does not show.
   - A font that `encryption.xml` lists but the archive does not have is replaced by the book's font fallback.
 
-- Blaze follows the manifest fallback for an unsupported spine item or a scripted chapter. It can select an XHTML, SVG or DTBook chapter. If no usable alternative exists, Blaze keeps readable XHTML. Links to a repeated chapter open the first copy. A fragment link within the chapter stays in the current copy.
+- For an EPUB with several renditions, Kobalt selects the first OPF package. It also reads titles, authors and series from older metadata wrappers.
+- Blaze follows the manifest fallback for an unsupported spine item or a scripted chapter. If the selected chapter fails to parse, Blaze tries other entries in the chain, preferring static content. It can select an XHTML, SVG or DTBook chapter. If no usable alternative exists, Blaze keeps readable XHTML. Links to a repeated chapter open the first copy. A fragment link within the chapter stays in the current copy.
 - An embedded image in an unsupported format can use a supported image from the same manifest fallback chain. AVIF, JPEG XL and WebP illustrations use deferred loading and image size limits. Kobalt shows the first frame of an animation. Library covers and thumbnails also support AVIF and JPEG XL.
 - FreeType decodes embedded WOFF2 fonts. Reconstructed fonts are limited to 16 MiB.
 

@@ -735,9 +735,7 @@ void Reader::buildReadingPage()
         return true;
     };
     header = new ChapterHeader(page);
-    const auto chrome = kobalt::headerfooter::select(preferences, services.display.phoneLayout);
-    chromePreset = chrome.preset;
-    page->chrome = chrome.layout;
+    selectChrome();
 }
 
 QWidget *Reader::buildDictionaryPanel()

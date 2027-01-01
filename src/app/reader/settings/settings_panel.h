@@ -158,6 +158,8 @@ public:
 
     bool hasBook() const { return !inputs.library; }
 
+    ReaderBrand brand() const { return inputs.brand; }
+
     bool pageIsBuilt(SettingsPage page) const;
     // Repeated requests for the same section reuse its controls and bindings.
     void ensurePage(SettingsPage page);

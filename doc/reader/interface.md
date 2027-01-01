@@ -100,7 +100,7 @@ The reader centers the arrow in the return button. It aligns the caption using 7
 ## Screen sizes and orientation
 
 - A screen whose short edge is under 3.4 inches uses the phone form factor, measured from native pixels and reader density.
-  - Phones and the BOOX Palma (2.75 inches) use it; the six-inch Kobo Clara (3.57 inches) does not. Detection is independent of orientation and decides defaults such as the Phone header and footer preset. The arrangement follows the current orientation instead.
+  - Phones and the BOOX Palma (2.75 inches) use it. The six-inch Kobo Clara (3.57 inches) does not. Rotating the screen changes the arrangement of the controls but keeps the same form factor.
   - A window narrower than 3.4 inches shows bottom navigation icons without labels.
   - Sliders and segmented choices put their captions above the controls when a side caption would leave too little width; a slider's value then sits on the caption line, at the right.
   - A window shorter than 3.4 inches keeps both menu bars. Unless the menu uses two rows for Recent books, the clock and battery appear between the exit action and the actions on the right.
@@ -255,7 +255,7 @@ The reader centers the arrow in the return button. It aligns the caption using 7
 - Customize header and footer fills the space below the reader status bar. The font button beside Close selects the typeface for both strips and saves the same preference as Settings. Close returns to Layout. The desktop preview toolbar remains available.
 
 - The panel shows Kobalt, Bookish, Ember and Custom.
-  - Narrow phone screens also offer Phone. It has no header and keeps chapter pages left and book percentage in the footer. Phone is the initial choice when no header/footer choice has been saved. Existing choices remain unchanged.
+  - Narrow screens also offer Phone. It has no header and keeps chapter pages left and book percentage in the footer. With no saved choice, narrow PocketBook readers start with Kobalt and other narrow devices start with Phone.
   - Short screens page between complete rows so preset names, slot targets and sizing controls keep their height. The selected miniature has a heavy border and an inverted name; a held miniature already looks selected. Choosing one applies it at once.
 
 - Tap a slot in the full-width preview to change what it shows. This updates the Custom preset for every book that uses it. Turning off a header or footer hides its slots and keeps their assignments. Turn it back on to edit them.

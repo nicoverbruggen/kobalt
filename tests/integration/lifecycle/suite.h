@@ -244,6 +244,8 @@ private slots:
     void clockAsksPaceForTimeLeft();
     void liveBatteryIndicators_data();
     void liveBatteryIndicators();
+    void headerFooterDefaults_data();
+    void headerFooterDefaults();
     void headerFooterSlotOptions();
     void turnSkipsHiddenControls();
     void appearancePreviewInterruptsEstimate();

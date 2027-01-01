@@ -387,7 +387,7 @@ void ReaderLifecycleController::openInspected(BookOpen book, InspectedBook input
         const auto safe = safeArea(pixels);
         body.rheight() -= safe.top + safe.bottom;
     }
-    const auto viewport = readerInterface().readingViewport(body, settings);
+    const auto viewport = readerInterface().readingViewport(body, settings, host.hardware.brand);
     const bool reload = kept && keptPath == path;
     if (reload)
         opening = std::move(kept);

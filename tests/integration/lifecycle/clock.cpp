@@ -1,5 +1,6 @@
 #include "ui/controls/indicators/battery_indicator.h"
 #include "ui/controls/page_scrubber.h"
+#include "hosts/shared/reader_lifecycle_controller.h"
 #include "suite.h"
 #include "fixture.h"
 
@@ -393,6 +394,84 @@ void ReaderLifecycleTests::liveBatteryIndicators()
         QCOMPARE(warningRow->grab().toImage(), example);
     }
     QCOMPARE(host.session()->page(), startingPage);
+}
+
+void ReaderLifecycleTests::headerFooterDefaults_data()
+{
+    QTest::addColumn<bool>("pocketBook");
+    QTest::addColumn<QString>("saved");
+    QTest::addColumn<QString>("expected");
+    QTest::newRow("pocketbook") << true << QString() << QString("default");
+    QTest::newRow("android") << false << QString() << QString("phone");
+    QTest::newRow("pocketbook-saved-phone") << true << QString("phone") << QString("phone");
+    QTest::newRow("android-saved-kobalt") << false << QString("default") << QString("default");
+}
+
+// The first layout and the visible page must agree, even on a narrow PocketBook.
+void ReaderLifecycleTests::headerFooterDefaults()
+{
+    QFETCH(bool, pocketBook);
+    QFETCH(QString, saved);
+    QFETCH(QString, expected);
+    const auto paths = testPaths();
+    if (!saved.isEmpty())
+        QVERIFY(storage::writePreferences(paths.preferences(),
+                                          { { headerfooter::presetKey, saved } }));
+    ReaderLifecycleController controller(
+            paths, testFonts, testPlaceholder,
+            [pocketBook] {
+                auto host = desktop::readerHostServices();
+                host.display.desktopUi = false;
+                host.hardware.brand = pocketBook ? ReaderBrand::PocketBook : ReaderBrand::Other;
+                host.lifecycle.suspended = [] { return false; };
+                host.lifecycle.clock = [] { return QStringLiteral("09:00"); };
+                return host;
+            },
+            [](Qt::ScreenOrientation) {});
+    const auto drain = qScopeGuard([&] {
+        controller.closeForShutdown();
+        if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
+            QTest::qFail("Reader did not drain", __FILE__, __LINE__);
+    });
+    const QSize screen(824, 1648);
+    QSize opening;
+    controller.setOpeningResources([&](OpenRequest &request) { opening = request.size; });
+    controller.open(textBook, screen);
+    QTRY_VERIFY_WITH_TIMEOUT(controller.reading(), 30000);
+    auto *reader = controller.window();
+    reader->show();
+    QVERIFY(QTest::qWaitForWindowExposed(reader));
+    auto *page = static_cast<ReadingPage *>(reader->findChild<QWidget *>("readingPage"));
+    QVERIFY(page);
+    QTRY_VERIFY(!page->image.isNull() && !reader->automation().busy());
+    QCOMPARE(opening, screen - QSize(0, page->topHeight() + page->bottomHeight()));
+    QCOMPARE(page->chrome, headerfooter::presetLayout(headerfooter::preset(expected)));
+    const auto press = [reader](const char *name) {
+        auto *button = reader->findChild<QPushButton *>(name);
+        if (!button || !button->isVisible() || !button->isEnabled())
+            return false;
+        button->click();
+        return true;
+    };
+    QTest::mouseClick(page, Qt::LeftButton);
+    if (!saved.isEmpty()) {
+        QVERIFY(press("readingMenuSettings"));
+        QVERIFY(press("settingsDefaults"));
+        QVERIFY(press("settingsRestoreDefaults"));
+        QVERIFY(press("settingsConfirmDefaults"));
+        QVERIFY(press("settingsBack"));
+        QVERIFY(press("settingsClose"));
+        const auto reset = pocketBook ? headerfooter::Preset::Default : headerfooter::Preset::Phone;
+        QTRY_COMPARE(page->chrome, headerfooter::presetLayout(reset));
+        return;
+    }
+    QVERIFY(press("navigationLayout"));
+    QVERIFY(press("headerFooter"));
+    auto *phone = reader->findChild<QPushButton *>("headerFooterPreset_phone");
+    QVERIFY(phone && phone->isVisible() && phone->isEnabled());
+    QCOMPARE(phone->isChecked(), expected == "phone");
+    phone->click();
+    QTRY_VERIFY(!page->showHeader());
 }
 
 // Checks the slot options modal, its saved flags, and their effect on the reading strip.

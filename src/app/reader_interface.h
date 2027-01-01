@@ -52,7 +52,8 @@ struct ReaderInterface
                                                         PresentationFactory);
     std::unique_ptr<ReaderOpeningView> (*createOpeningSurface)(QWidget *, bool,
                                                                PresentationFactory);
-    QSize (*readingViewport)(QSize screen, const QJsonObject &preferences);
+    QSize readingViewport(QSize screen, const QJsonObject &preferences,
+                          ReaderBrand brand = ReaderBrand::Other) const;
     // Sizes the interface for a screen of this many pixels per inch. Call before
     // creating any view.
     void (*setDensity)(int ppi);

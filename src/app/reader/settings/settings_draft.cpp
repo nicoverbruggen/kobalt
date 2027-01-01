@@ -1,11 +1,11 @@
 #include "settings_draft.h"
+#include "header_footer_style.h"
 #include "engine/font_defaults.h"
 #include "support/strings.h"
 #include "ui/style/fonts.h"
 #include "assets/font_catalog.h"
 #include "model/page_turn_animation.h"
 #include "reading/appearance_settings.h"
-#include "reading/header_footer.h"
 #include "reading/reader_session.h"
 #include "settings/features.h"
 #include "settings/preferences.h"
@@ -206,11 +206,9 @@ QJsonObject SettingsDraft::preferencesForSave(const SettingsPanel &panel,
     if (restoringPresets)
         textpresets::store(next, textpresets::restoreExamples(textpresets::load(next)));
     if (restoringDefaults) {
-        const auto preset =
-                display.phoneLayout ? headerfooter::Preset::Phone : headerfooter::Preset::Default;
-        next[headerfooter::presetKey] = headerfooter::presetValue(preset);
-        next[headerfooter::textKey] =
-                headerfooter::textSettings(headerfooter::presetLayout(preset));
+        const auto chrome = selectHeaderFooter({}, display.phoneLayout, panel.brand());
+        next[headerfooter::presetKey] = headerfooter::presetValue(chrome.preset);
+        next[headerfooter::textKey] = headerfooter::textSettings(chrome.layout);
     }
     for (auto it = rotation.begin(); it != rotation.end(); ++it)
         next[it.key()] = it.value();

@@ -1,4 +1,5 @@
 #include "app/reader/settings/dialogs/control_choice.h"
+#include "app/reader/settings/header_footer_style.h"
 #include "reading/remaining_time.h"
 #include "settings/preferences.h"
 #include "render/page_content.h"
@@ -237,12 +238,18 @@ void Reader::syncStatusTimer()
         statusTimer->start();
 }
 
+void Reader::selectChrome()
+{
+    const auto chrome =
+            selectHeaderFooter(preferences, services.display.phoneLayout, services.hardware.brand);
+    chromePreset = chrome.preset;
+    page->chrome = chrome.layout;
+}
+
 void Reader::loadChrome()
 {
-    const auto chrome = kobalt::headerfooter::select(preferences, services.display.phoneLayout);
-    chromePreset = chrome.preset;
     const int top = page->topHeight(), bottom = page->bottomHeight();
-    page->chrome = chrome.layout;
+    selectChrome();
     showChapterText();
     syncChromeControls();
     if (top == page->topHeight() && bottom == page->bottomHeight())
@@ -806,9 +813,7 @@ void Reader::finishSettingsWrite(const QJsonObject &next, bool saved)
         dictionaryPanel->setWebSearchProvider(systemDraft.webSearchProvider);
     }
     navigation->setStatusVisible(!hideNativeStatus());
-    const auto chrome = kobalt::headerfooter::select(preferences, services.display.phoneLayout);
-    chromePreset = chrome.preset;
-    page->chrome = chrome.layout;
+    selectChrome();
     syncChromeControls();
     applyEdgeLight();
     if (chapterGraph.built())

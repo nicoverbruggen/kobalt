@@ -208,9 +208,6 @@ public:
 
     QByteArray readBounded(const QString &name, qint64 limit, ReadBatch *batch = nullptr);
     QByteArray readOptional(const QString &name, qint64 limit, ReadBatch *batch = nullptr);
-    // After advisory inspection, let the engine retry with its normal resource
-    // budget. Transfer, cancellation and changed-byte failures remain fatal.
-    bool resumeAfterInspection();
     // A chapter that could not be read must not keep the others closed.
     void retryAfterFailure();
     qint64 size(const QString &name);

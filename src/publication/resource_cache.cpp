@@ -448,15 +448,6 @@ void ResourceCache::evict()
     ++evictions_;
 }
 
-bool ResourceCache::resumeAfterInspection()
-{
-    if (failure_ == Failure::Limit) {
-        error_.clear();
-        failure_ = Failure::None;
-    }
-    return error_.isEmpty();
-}
-
 void ResourceCache::retryAfterFailure()
 {
     if (failure_ != Failure::Transfer && failure_ != Failure::Limit)

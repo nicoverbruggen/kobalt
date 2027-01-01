@@ -196,17 +196,6 @@ void ReaderSession::MarkupQueryService::annotationRange(const QString &startToke
             std::move(finished));
 }
 
-void ReaderSession::MarkupQueryService::annotationRange(const QString &start, const QString &end,
-                                                        std::function<void(TextRange)> finished)
-{
-    const auto job = session.scheduler.revision();
-    // A document range: see the token overload.
-    session.scheduler.query<TextRange>(
-            [start, end](Engine &engine) { return engine.annotationRange(start, end); },
-            [job](ReaderSession &owner) { return owner.scheduler.current(job); },
-            std::move(finished));
-}
-
 void ReaderSession::MarkupQueryService::textRange(const QString &start, const QString &end,
                                                   std::function<void(TextRange)> finished,
                                                   bool withContext)

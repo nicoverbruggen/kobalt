@@ -39,7 +39,8 @@ void ReaderLifecycleTests::staleSearchReplyIgnored()
     // The engine worker runs jobs in order. Once a later request answers,
     // every reply to the first search has been delivered or dropped.
     bool drained = false;
-    host.session()->pageSummary(host.session()->page(), [&](QString, QString) { drained = true; });
+    host.session()->pageSummary(host.session()->page(),
+                                [&](const kobalt::PageSummary &) { drained = true; });
     QTRY_VERIFY(drained);
     QCoreApplication::processEvents();
     QCOMPARE(status->text(), none);
@@ -167,7 +168,8 @@ void ReaderLifecycleTests::searchHighlightClearsOnReflow()
     QVERIFY(click(canvas, result));
     QTRY_VERIFY(!host.session()->busy());
     bool drained = false;
-    host.session()->pageSummary(host.session()->page(), [&](QString, QString) { drained = true; });
+    host.session()->pageSummary(host.session()->page(),
+                                [&](const kobalt::PageSummary &) { drained = true; });
     QTRY_VERIFY(drained);
     auto *page = static_cast<ReadingPage *>(host.window()->findChild<QWidget *>("readingPage"));
     QVERIFY(page);
@@ -573,7 +575,8 @@ void ReaderLifecycleTests::searchSurvivesReflow()
     QVERIFY(whole && click(canvas, whole));
     // Drain prior worker replies before intercepting this search's delivery.
     bool drained = false;
-    host.session()->pageSummary(host.session()->page(), [&](QString, QString) { drained = true; });
+    host.session()->pageSummary(host.session()->page(),
+                                [&](const kobalt::PageSummary &) { drained = true; });
     QTRY_VERIFY(drained);
     QCoreApplication::processEvents();
     auto *application = static_cast<NativeTestApplication *>(qApp);
@@ -674,7 +677,7 @@ void ReaderLifecycleTests::searchSurvivesReflow()
     if (interruption == "closed-query") {
         drained = false;
         host.session()->pageSummary(host.session()->page(),
-                                    [&](QString, QString) { drained = true; });
+                                    [&](const kobalt::PageSummary &) { drained = true; });
         QTRY_VERIFY(drained);
         QCoreApplication::processEvents();
         QVERIFY(!panel->isVisible());
@@ -699,7 +702,8 @@ void ReaderLifecycleTests::searchSurvivesReflow()
         QVERIFY(!first->accessibleName().isEmpty());
     }
     drained = false;
-    host.session()->pageSummary(host.session()->page(), [&](QString, QString) { drained = true; });
+    host.session()->pageSummary(host.session()->page(),
+                                [&](const kobalt::PageSummary &) { drained = true; });
     QTRY_VERIFY(drained);
     QCoreApplication::processEvents();
     QCOMPARE(status->text(),

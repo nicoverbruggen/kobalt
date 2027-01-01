@@ -356,8 +356,8 @@ static void hybridFontEdits(const QString &path, quint16 port)
     const auto page = [](ReaderSession &reader) {
         QEventLoop summary;
         QPair<QString, QString> result;
-        reader.pageSummary(reader.page(), [&](QString start, QString text) {
-            result = { start, text };
+        reader.pageSummary(reader.page(), [&](const kobalt::PageSummary &pageInfo) {
+            result = { pageInfo.start, pageInfo.excerpt };
             summary.quit();
         });
         summary.exec();
@@ -1265,9 +1265,9 @@ static void positionImportTransitions(const QString &path, const QString &replac
     for (const bool native : { false, true }) {
         open(path);
         QString target;
-        reader.pageSummary(2, [&](QString start, QString text) {
-            require(!text.isEmpty(), "The imported page must contain text");
-            target = start;
+        reader.pageSummary(2, [&](const kobalt::PageSummary &pageInfo) {
+            require(!pageInfo.excerpt.isEmpty(), "The imported page must contain text");
+            target = pageInfo.start;
             loop.quit();
         });
         loop.exec();
@@ -2046,8 +2046,8 @@ int run(int argc, char **argv)
                     const int target = fast->page() - 1;
                     QImage expectedImage;
                     QString expected;
-                    fast->pageSummary(target, [&](QString start, QString) {
-                        expected = start;
+                    fast->pageSummary(target, [&](const kobalt::PageSummary &pageInfo) {
+                        expected = pageInfo.start;
                         opened.quit();
                     });
                     opened.exec();
@@ -2060,8 +2060,8 @@ int run(int argc, char **argv)
                             "Cannot request the previous chapter-local page");
                     rendered.exec();
                     QString actual;
-                    fast->pageSummary(fast->page(), [&](QString start, QString) {
-                        actual = start;
+                    fast->pageSummary(fast->page(), [&](const kobalt::PageSummary &pageInfo) {
+                        actual = pageInfo.start;
                         opened.quit();
                     });
                     opened.exec();
@@ -2194,8 +2194,8 @@ int run(int argc, char **argv)
                     });
             opened.exec();
             QString later;
-            session->pageSummary(session->pages() - 1, [&](QString value, QString) {
-                later = value;
+            session->pageSummary(session->pages() - 1, [&](const kobalt::PageSummary &pageInfo) {
+                later = pageInfo.start;
                 opened.quit();
             });
             opened.exec();
@@ -3215,6 +3215,7 @@ int run(int argc, char **argv)
                     opened.quit();
             };
             opened.exec();
+            metadata.updated = {};
             AnnotationPageEdges live;
             metadata.annotationPageEdges([&](AnnotationPageEdges edges) {
                 live = edges;
@@ -3223,6 +3224,15 @@ int run(int argc, char **argv)
             opened.exec();
             require(!live.first.rectangles.isEmpty() && !live.last.end.isEmpty(),
                     "Expected selectable text on the displayed page");
+            TextRange selected;
+            metadata.annotationRange(live.first.start, live.first.end, live.last.start,
+                                     live.last.end, [&](TextRange range) {
+                                         selected = std::move(range);
+                                         opened.quit();
+                                     });
+            opened.exec();
+            require(!selected.text.isEmpty(),
+                    "The live selection must resolve before cancellation");
             bool comparisonStale = false;
             metadata.compareNativePosition(live.last.end, [&](PositionComparison comparison) {
                 comparisonStale = comparison.status == PositionComparison::Status::Stale;
@@ -3230,9 +3240,9 @@ int run(int argc, char **argv)
             int emptyReplies = 0;
             metadata.annotationPageEdges(
                     [&](AnnotationPageEdges edges) { emptyReplies += edges.first.text.isEmpty(); });
-            metadata.annotationRange(live.first.start, live.last.end, [&](TextRange range) {
-                emptyReplies += range.text.isEmpty();
-            });
+            metadata.annotationRange(
+                    live.first.start, live.first.end, live.last.start, live.last.end,
+                    [&](TextRange range) { emptyReplies += range.text.isEmpty(); });
             metadata.annotationTokenAt(
                     live.first.rectangles.first().center(),
                     [&](AnnotationToken token) { emptyReplies += token.text.isEmpty(); });

@@ -242,7 +242,6 @@ public:
     bool setThickness(int steps);
     void setDarkMode(bool enabled);
     bool setHyphenation(const QString &mode);
-    bool setBookBeautifier(bool enabled);
     // Keep at most one turn behind the current turn. The latest direction wins.
     bool turn(int direction);
     bool canTurn() const;
@@ -313,7 +312,6 @@ public:
                        bool rangeEndpoints = false);
     void bookmarkPageLabels(QStringList positions, std::function<void(BookmarkLocations)> finished,
                             bool rangeEndpoints = false, bool wantPrinted = true);
-    void pageSummary(int page, std::function<void(QString position, QString excerpt)> finished);
     void pageSummary(int page, std::function<void(PageSummary)> finished);
     // Renders a bounded thumbnail with saved highlights without moving the reading position. Only
     // the latest request can finish; navigation, reflow and cancellation drop it.
@@ -352,8 +350,6 @@ public:
                          const QString &endTokenStart, const QString &endTokenEnd,
                          std::function<void(TextRange)> finished, bool endTokenPolicy = false,
                          bool startTokenPolicy = false);
-    void annotationRange(const QString &start, const QString &end,
-                         std::function<void(TextRange)> finished);
     // `withContext` also reads the sentence around the range.
     void textRange(const QString &start, const QString &end,
                    std::function<void(TextRange)> finished, bool withContext = false);
@@ -882,8 +878,6 @@ private:
                              const QString &endTokenStart, const QString &endTokenEnd,
                              std::function<void(TextRange)> finished, bool endTokenPolicy,
                              bool startTokenPolicy);
-        void annotationRange(const QString &start, const QString &end,
-                             std::function<void(TextRange)> finished);
         void textRange(const QString &start, const QString &end,
                        std::function<void(TextRange)> finished, bool withContext);
         void imageAt(QPoint point, std::function<void(QImage)> finished, const QString &resource);

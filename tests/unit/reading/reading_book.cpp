@@ -1181,8 +1181,13 @@ int main(int argc, char **argv)
             book.onCheckpointFailed([&] { ++failures; });
             require(!book.session()->state().value("beautifier_initials").toBool(),
                     "Beautifier must default off");
-            require(book.session()->setBookBeautifier(true), "Cannot enable beautifier");
+            book.session()->editAppearance(appearance::Patch({ { "beautifier_initials", true },
+                                                               { "beautifier_spacing", true },
+                                                               { "beautifier_indent", true } }));
             waitUntil([&] { return !book.session()->busy(); });
+            for (const auto *key :
+                 { "beautifier_initials", "beautifier_spacing", "beautifier_indent" })
+                require(book.session()->state().value(key).toBool(), "Cannot enable beautifier");
             bool dictionarySaved = false;
             book.saveDictionaryChoice({}, [&](bool saved) {
                 require(saved, "Cannot clear an imported dictionary choice");

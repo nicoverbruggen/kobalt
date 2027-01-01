@@ -225,15 +225,17 @@ int main(int argc, char **argv)
         require(cache->readBounded("data.bin", 100).isNull()
                         && cache->failure() == ResourceCache::Failure::Limit,
                 "Local reads bypassed inspection limits");
-        require(cache->resumeAfterInspection()
-                        && cache->size("data.bin") == files["data.bin"].size(),
+        cache->retryAfterFailure();
+        require(cache->size("data.bin") == files["data.bin"].size(),
                 "A bounded inspection prevented a normal read");
         cache->releaseBytes();
         files["data.bin"].fill('b');
         write();
-        require(cache->size("data.bin") < 0 && cache->failure() == ResourceCache::Failure::Changed
-                        && !cache->resumeAfterInspection(),
+        require(cache->size("data.bin") < 0 && cache->failure() == ResourceCache::Failure::Changed,
                 "Changed resource bytes were reused");
+        cache->retryAfterFailure();
+        require(cache->failure() == ResourceCache::Failure::Changed && !cache->error().isEmpty(),
+                "Retry cleared changed local bytes");
         auto renewed =
                 localResourceFactory(path, std::make_shared<SourceLease>())(sizes(), {}, rejected);
         require(renewed->readBounded("data.bin", ResourceCache::budgetBytes) == files["data.bin"],

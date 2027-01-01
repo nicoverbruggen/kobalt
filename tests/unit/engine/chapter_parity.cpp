@@ -1329,7 +1329,7 @@ Action sessionLists()
                         "Cannot add session bookmark");
                 bool summarySettled = false;
                 session.pageSummary(session.page(),
-                                    [&](QString, QString) { summarySettled = true; });
+                                    [&](const kobalt::PageSummary &) { summarySettled = true; });
                 wait("bookmark save", [&] {
                     if (summarySettled && bookmarks.bookmarks().isEmpty() && !bookmarks.saving()) {
                         const auto state = session.state();

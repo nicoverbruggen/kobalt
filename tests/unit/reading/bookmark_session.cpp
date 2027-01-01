@@ -51,7 +51,7 @@ void drain(ReaderSession &model)
     // The engine worker runs jobs in order. Once this reply arrives, every
     // earlier reply has been delivered.
     bool done = false;
-    model.pageSummary(model.page(), [&](QString, QString) { done = true; });
+    model.pageSummary(model.page(), [&](const kobalt::PageSummary &) { done = true; });
     waitUntil([&] { return done; });
 }
 
@@ -342,7 +342,7 @@ void bookmarkAcrossSliceSwitch()
                 return;
             queued = true;
             bookmarks.sync();
-            reader.pageSummary(reader.page(), [&](QString, QString) {
+            reader.pageSummary(reader.page(), [&](const kobalt::PageSummary &) {
                 require(bookmarks.resolved(), "The turn did not resolve bookmark pages");
                 tapped = reader.state().value("slice_start");
                 require(bookmarks.toggle(reader.page()) == BookmarkSession::Toggle::Adding,
@@ -400,8 +400,8 @@ void bookmarkAfterPreparation()
         const auto start = [&](int page) {
             QString position;
             bool done = false;
-            whole.pageSummary(page, [&](QString value, QString) {
-                position = value;
+            whole.pageSummary(page, [&](const kobalt::PageSummary &pageInfo) {
+                position = pageInfo.start;
                 done = true;
             });
             waitUntil([&] { return done; });
@@ -990,8 +990,14 @@ int main(int argc, char **argv)
         waitUntil([&] { return !model.busy(); });
         const auto beforeBeautifier = session->bookmarks();
         for (bool enabled : { true, false }) {
-            require(model.setBookBeautifier(enabled), "Cannot toggle beautifier with bookmarks");
+            model.editAppearance(appearance::Patch({ { "beautifier_initials", enabled },
+                                                     { "beautifier_spacing", enabled },
+                                                     { "beautifier_indent", enabled } }));
             waitUntil([&] { return !model.busy(); });
+            for (const auto *key :
+                 { "beautifier_initials", "beautifier_spacing", "beautifier_indent" })
+                require(model.state().value(key) == QJsonValue(enabled),
+                        "Cannot toggle beautifier with bookmarks");
             waitUntil([&] {
                 session->sync();
                 return session->resolved();

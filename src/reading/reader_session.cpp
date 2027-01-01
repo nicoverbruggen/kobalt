@@ -757,16 +757,6 @@ bool ReaderSession::setOpticalSize(double points)
     return true;
 }
 
-bool ReaderSession::setBookBeautifier(bool enabled)
-{
-    if (temporaryTypography())
-        return false;
-    for (const auto *key : appearance::beautifierKeys)
-        desired[key] = enabled;
-    request(RequestKind::Reflow);
-    return true;
-}
-
 bool ReaderSession::setHyphenation(const QString &mode)
 {
     if (temporaryTypography())
@@ -1011,13 +1001,6 @@ void ReaderSession::bookmarkLocations(QStringList positions,
 {
     markupQueries.bookmarkLocations(std::move(positions), std::move(finished), rangeEndpoints,
                                     sourceOrder, std::move(cancelled), wantPrinted);
-}
-
-void ReaderSession::pageSummary(int page, std::function<void(QString, QString)> finished)
-{
-    pageSummary(page, [finished = std::move(finished)](const PageSummary &summary) {
-        finished(summary.start, summary.excerpt);
-    });
 }
 
 void ReaderSession::pageSummary(int page, std::function<void(PageSummary)> finished)
@@ -1280,12 +1263,6 @@ void ReaderSession::annotationRange(const QString &startTokenStart, const QStrin
 {
     markupQueries.annotationRange(startTokenStart, startTokenEnd, endTokenStart, endTokenEnd,
                                   std::move(finished), endTokenPolicy, startTokenPolicy);
-}
-
-void ReaderSession::annotationRange(const QString &start, const QString &end,
-                                    std::function<void(TextRange)> finished)
-{
-    markupQueries.annotationRange(start, end, std::move(finished));
 }
 
 void ReaderSession::textRange(const QString &start, const QString &end,

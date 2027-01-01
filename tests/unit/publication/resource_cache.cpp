@@ -140,18 +140,25 @@ int main(int argc, char **argv)
         require(bounded.readBounded("text", 4).isNull()
                         && bounded.failure() == ResourceCache::Failure::Limit,
                 "Inspection did not enforce its smaller budget");
-        require(bounded.resumeAfterInspection() && bounded.readBounded("text", 8) == "readable",
+        bounded.retryAfterFailure();
+        require(bounded.readBounded("text", 8) == "readable",
                 "Inspection budget prevented a normal engine read");
+        int attempts = 0;
         ResourceCache failed(
                 { "text" },
-                [](const QString &, const ResourceCache::Sink &, QString *error) {
+                [&](const QString &, const ResourceCache::Sink &sink, QString *error) {
+                    if (++attempts > 1)
+                        return sink("readable", 8);
                     *error = "Synthetic transfer failure";
                     return false;
                 },
                 cancelled);
-        require(failed.readBounded("text", 8).isNull() && !failed.resumeAfterInspection()
+        require(failed.readBounded("text", 8).isNull()
                         && failed.failure() == ResourceCache::Failure::Transfer,
-                "Advisory inspection cleared a transfer failure");
+                "A failed transfer lost its error");
+        failed.retryAfterFailure();
+        require(failed.readBounded("text", 8) == "readable" && attempts == 2,
+                "A failed transfer blocked the next chapter read");
     }
     {
         ResourceCache cache({ "a", "b" }, ResourceCache::Access{ {}, {}, {}, [](const QString &) {
@@ -407,7 +414,9 @@ int main(int argc, char **argv)
                     && cache.error()
                             == kobalt::strings::get("error.a_book_resource_changed_during_reading"),
             "Changed resource was mixed with existing document");
-    require(!cache.resumeAfterInspection(), "Advisory inspection cleared changed resource bytes");
+    cache.retryAfterFailure();
+    require(cache.failure() == ResourceCache::Failure::Changed && !cache.error().isEmpty(),
+            "Retry cleared changed resource bytes");
     ResourceCache oversized(
             { "large" },
             [](const QString &, const ResourceCache::Sink &sink, QString *) {

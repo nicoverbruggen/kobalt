@@ -319,8 +319,8 @@ int main(int argc, char **argv)
                         located = true;
                     },
                     true);
-            model.pageSummary(summaryPage, [&](QString start, QString excerpt) {
-                require(!start.isEmpty() && !excerpt.isEmpty(),
+            model.pageSummary(summaryPage, [&](const kobalt::PageSummary &pageInfo) {
+                require(!pageInfo.start.isEmpty() && !pageInfo.excerpt.isEmpty(),
                         "A page turn discarded a valid page summary");
                 summarized = true;
             });
@@ -515,9 +515,20 @@ int main(int argc, char **argv)
                 "Reflow lost or merged highlights");
         const auto beforeBeautifier = passages(session);
         for (bool enabled : { true, false }) {
-            require(model.setBookBeautifier(enabled),
-                    "Cannot toggle beautifier with saved highlights");
+            model.editAppearance(appearance::Patch({ { "beautifier_initials", enabled },
+                                                     { "beautifier_spacing", enabled },
+                                                     { "beautifier_indent", enabled } }));
             waitUntil([&] { return !model.busy(); });
+            for (const auto *key :
+                 { "beautifier_initials", "beautifier_spacing", "beautifier_indent" })
+                require(model.state().value(key) == QJsonValue(enabled),
+                        "Cannot toggle beautifier with saved highlights");
+            // Hybrid returns to a chapter after an appearance edit. Navigate needs
+            // the whole book to resolve both ends of this fixture.
+            model.requestPagination(true);
+            waitUntil([&] { return !model.paginationPending(); });
+            if (model.adoptWholeBookForNavigation())
+                waitUntil([&] { return !model.busy(); });
             waitUntil([&] {
                 session.sync();
                 return session.resolved();

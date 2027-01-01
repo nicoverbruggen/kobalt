@@ -555,21 +555,9 @@ void HomeSleepScreen::prepare(bool enabled, bool powerOff)
 void HomeSleepScreen::preparePowerOff(sleep::Snapshot next)
 {
     clear();
-    shutdownBackdrop = next;
     snapshot = std::move(next);
     poweredOff = true;
     compose();
-}
-
-void HomeSleepScreen::persistPowerOff(const QString &identity)
-{
-    if (poweredOff && !shutdownBackdrop.image.isNull()) {
-        save(shutdownBackdrop, identity);
-        // Nickel powers off once the shutdown continues.
-        mainthread::AllowBlocking allow("host checkpoint");
-        finishSave();
-    }
-    shutdownBackdrop = {};
 }
 
 BatteryTracker::State HomeSleepScreen::activity() const
@@ -705,7 +693,6 @@ void HomeSleepScreen::clearFrame()
     presentation->clearSleepScreen();
     snapshot = {};
     underlay.clear();
-    shutdownBackdrop = {};
     fontBackdrop = {};
     homeBackdrop = {};
     poweredOff = false;

@@ -158,36 +158,6 @@ bool pageAnimationSucceeded()
     return pageAnimationResult() == PageAnimationResult::Swept;
 }
 
-void beginPageRepair()
-{
-    animation.beginRepair();
-}
-
-bool endPageRepair()
-{
-    return animation.endRepair(nextAnimationIoctl);
-}
-
-void PageAnimation::beginRepair()
-{
-    repairing_ = true;
-    repairFailed_ = repairSent_ = false;
-    repairFd_ = -1;
-    repairMarker_ = 0;
-}
-
-bool PageAnimation::endRepair(Ioctl next)
-{
-    const bool sent = repairSent_, failed = repairFailed_;
-    const int fd = repairFd_;
-    const uint32_t marker = repairMarker_;
-    repairing_ = repairFailed_ = repairSent_ = false;
-    if (!sent || !next)
-        return false;
-    uint32_t completion[2] = { marker, 0 };
-    return next(fd, waitComplete, completion) >= 0 && !failed;
-}
-
 namespace {
 // NickelDissolve targets 0.687 inches per band on Allwinner because every
 // band waits for a full frame. Use Kobalt's panel density and the page width
@@ -295,19 +265,6 @@ int PageAnimation::submit(Ioctl next, int fd, unsigned long request, void *argum
     if (!next) {
         errno = ENOSYS;
         return -1;
-    }
-    if (repairing_ && (request == send || request == sendImx)) {
-        const int result = next(fd, request, argument);
-        if (result < 0 || !argument)
-            repairFailed_ = true;
-        else {
-            repairSent_ = true;
-            repairFd_ = fd;
-            // The driver writes the update marker in the seventh word.
-            std::memcpy(&repairMarker_, static_cast<const char *>(argument) + 6 * sizeof(uint32_t),
-                        sizeof(repairMarker_));
-        }
-        return result;
     }
     const bool imx = panel_ == AnimationPanel::Imx;
     const bool mono = panel_ != AnimationPanel::Color;

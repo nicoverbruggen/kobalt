@@ -74,7 +74,6 @@ public:
 
     bool waitingForFonts() const { return !fontBackdrop.image.isNull(); }
 
-    void persistPowerOff(const QString &identity);
     void present();
     // Drop the overlay while a sleep or tentative wake is in progress.
     void clearFrame();
@@ -103,7 +102,7 @@ private:
     quint64 generation = 0;
     bool released = false, paused = false;
     storage::Paths paths;
-    sleep::Snapshot snapshot, shutdownBackdrop, fontBackdrop;
+    sleep::Snapshot snapshot, fontBackdrop;
     // What lies under the status, so a battery change repaints only that.
     QVector<QImage> underlay;
     // Clean Home page or shared artwork, before the sleeping status was painted.

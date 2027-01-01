@@ -8,7 +8,7 @@ namespace {
 kobalt::PageAnimationResult result = kobalt::PageAnimationResult::None;
 bool success = true, available = true;
 kobalt::PageAnimationSupport support = kobalt::PageAnimationSupport::Supported;
-int arms = 0, repairs = 0;
+int arms = 0;
 kobalt::AnimationPanel panel = kobalt::AnimationPanel::Color;
 
 void checkRefreshHints()
@@ -171,17 +171,6 @@ void checkPageRefreshContent()
 } // namespace
 
 namespace kobalt {
-void beginPageRepair()
-{
-    ++repairs;
-}
-
-bool endPageRepair()
-{
-    ++repairs;
-    return false;
-}
-
 AnimationPanel pageAnimationPanel()
 {
     return panel;
@@ -241,7 +230,7 @@ int main(int argc, char **argv)
                             panel = mono ? kobalt::AnimationPanel::Mono
                                          : kobalt::AnimationPanel::Color;
                             success = succeeds;
-                            arms = repairs = 0;
+                            arms = 0;
                             kobalt::platform::setPageRefreshContent(
                                     &reader,
                                     { content == 1 || content == 2 ? QRegion(image) : QRegion(),
@@ -284,7 +273,6 @@ int main(int argc, char **argv)
                             if (!quality && !success)
                                 require(policies[1] == repair,
                                         "Failed sweep did not clean the entire page");
-                            require(repairs == 0, "Turn attempted a post-sweep regional repair");
                             require(*pixels == expected,
                                     "Transition changed retained backing-store pixels");
                         }

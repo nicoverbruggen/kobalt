@@ -32,8 +32,6 @@ public:
     }
 
     int submit(Ioctl next, int fd, unsigned long request, void *argument);
-    void beginRepair();
-    bool endRepair(Ioctl next);
 
     // Read this after the armed flush. Cancel clears it before the next flush.
     PageAnimationResult result() const { return result_; }
@@ -48,9 +46,6 @@ private:
     bool dark_ = false, vertical_ = false;
     std::chrono::steady_clock::time_point armed_;
     uint32_t marker_ = 0xe0000000;
-    bool repairing_ = false, repairFailed_ = false, repairSent_ = false;
-    int repairFd_ = -1;
-    uint32_t repairMarker_ = 0;
 };
 
 // NickelDissolve's runtime policy: hwtcon is supported, mxcfb and disp are best-effort.
@@ -66,8 +61,6 @@ void armPageAnimation(int direction, const QRect &update, bool dark,
 void cancelPageAnimation();
 PageAnimationResult pageAnimationResult();
 bool pageAnimationSucceeded();
-void beginPageRepair();
-bool endPageRepair();
 extern PageAnimation::Ioctl nextAnimationIoctl;
 
 namespace platform {

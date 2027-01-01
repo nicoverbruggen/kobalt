@@ -10,11 +10,6 @@
 using qsizetype = qptrdiff;
 #endif
 
-#if QT_VERSION < QT_VERSION_CHECK(5, 5, 0)
-// Qt 5.2 has no informational message stream.
-#  define qInfo qDebug
-#endif
-
 namespace kobalt::qt {
 inline QString character(char32_t codepoint)
 {

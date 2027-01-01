@@ -1338,33 +1338,48 @@ void paintSleepPreview(QPainter &painter, const QRectF &target, QSize size, cons
     const QRect screen(QPoint(), size);
     const auto colors = palette(snapshot.dark);
     sleep::Snapshot shot = snapshot;
-    switch (snapshot.mode) {
+    // Match SleepController::backdrop when the selected artwork is unavailable.
+    if ((shot.mode == sleep::Mode::Cover && cover.isNull())
+        || (shot.mode == sleep::Mode::Wallpaper && wallpaper.isNull()))
+        shot.mode = sleep::Mode::Page;
+    switch (shot.mode) {
     case sleep::Mode::Cover:
         painter.fillRect(screen, Qt::black);
-        if (!cover.isNull()) {
-            shot.coverArea = sleep::coverArea(cover.size(), size);
-            painter.drawImage(shot.coverArea, cover);
-        }
+        shot.coverArea = sleep::coverArea(cover.size(), size);
+        painter.drawImage(shot.coverArea, cover);
         break;
     case sleep::Mode::Wallpaper:
         painter.fillRect(screen, Qt::white);
         drawSleepWallpaper(painter, screen, wallpaper);
         break;
     case sleep::Mode::Page:
-    case sleep::Mode::Overlay:
-        if (!page.isNull())
-            painter.drawImage(screen, page);
-        else
+    case sleep::Mode::Overlay: {
+        const auto area = page.isNull() ? screen : sleep::coverArea(page.size(), size);
+        const bool hasOverlay = shot.mode == sleep::Mode::Overlay && !overlay.isNull();
+        if (page.isNull()) {
             painter.fillRect(screen, colors.paper);
-        painter.fillRect(screen, ui::themeColors(snapshot.dark).sleepDim);
-        if (snapshot.mode == sleep::Mode::Overlay && !overlay.isNull()) {
-            const QSize fitted = overlay.size().scaled(size, Qt::KeepAspectRatio);
-            painter.drawImage(QRect(QPoint((size.width() - fitted.width()) / 2,
-                                           (size.height() - fitted.height()) / 2),
-                                    fitted),
-                              overlay);
+        } else {
+            // A missing cover still uses the black frame of a cover.
+            if (area != screen)
+                painter.fillRect(screen,
+                                 snapshot.mode == sleep::Mode::Cover || snapshot.dark ? Qt::black
+                                                                                      : Qt::white);
+            painter.drawImage(area, page);
+        }
+        // A logo is composed on the dimmed page before the portrait fit.
+        // Without a logo the final sleep screen dims the entire fitted image.
+        painter.fillRect(hasOverlay ? area : screen, ui::themeColors(snapshot.dark).sleepDim);
+        if (hasOverlay) {
+            const auto source = page.isNull() ? size : page.size();
+            painter.save();
+            painter.translate(area.topLeft());
+            painter.scale(qreal(area.width()) / source.width(),
+                          qreal(area.height()) / source.height());
+            painter.drawImage(sleep::coverArea(overlay.size(), source), overlay);
+            painter.restore();
         }
         break;
+    }
     case sleep::Mode::Plain:
     case sleep::Mode::Stock:
         painter.fillRect(screen, colors.paper);

@@ -678,6 +678,69 @@ void ReaderLifecycleTests::sleepBackdropsUsePortrait()
         reader::portraitSleepSnapshot(shot);
         QCOMPARE(shot.image, portrait);
     }
+
+    // With no wallpaper, the preview gets the original landscape page while
+    // the sleep screen dims the page after fitting it into portrait.
+    QImage page(1448, 1072, QImage::Format_RGB32);
+    page.fill(Qt::gray);
+    for (bool dark : { false, true }) {
+        sleep::Snapshot shot;
+        shot.mode = sleep::Mode::Wallpaper;
+        shot.design = sleep::Design::Cover;
+        shot.dark = dark;
+        shot.dimPage = false;
+        QImage preview(page.size().transposed(), QImage::Format_RGB32);
+        preview.fill(Qt::red);
+        QPainter painter(&preview);
+        reader::paintSleepPreview(painter, QRectF(preview.rect()), preview.size(), {}, page, {},
+                                  shot);
+        painter.end();
+
+        shot.image = page;
+        shot.dimPage = true;
+        reader::portraitSleepSnapshot(shot);
+        QCOMPARE(preview,
+                 reader::sleepDesignImage(shot.image, shot, -1, reader::SleepStatus::Sleeping));
+    }
+
+    for (auto mode : { sleep::Mode::Cover, sleep::Mode::Overlay }) {
+        sleep::Snapshot shot;
+        shot.mode = mode;
+        shot.design = mode == sleep::Mode::Cover ? sleep::Design::Cover : sleep::Design::Overlay;
+        shot.tile = sleep::Tile::None;
+        shot.dark = false;
+        shot.dimPage = false;
+        QImage overlay;
+        if (mode == sleep::Mode::Overlay) {
+            overlay = QImage(536, 724, QImage::Format_ARGB32);
+            overlay.fill(Qt::transparent);
+            QPainter logo(&overlay);
+            logo.fillRect(236, 64, 64, 32, Qt::black);
+        }
+        QImage preview(page.size().transposed(), QImage::Format_RGB32);
+        preview.fill(Qt::red);
+        QPainter painter(&preview);
+        reader::paintSleepPreview(painter, QRectF(preview.rect()), preview.size(), {}, page,
+                                  overlay, shot);
+        painter.end();
+
+        // Mirror SleepController::backdrop before capture converts to portrait.
+        shot.image = page;
+        shot.dimPage = overlay.isNull();
+        if (!overlay.isNull()) {
+            reader::dimSleepPage(shot.image, false);
+            sleep::drawOverlay(shot.image, overlay);
+        }
+        reader::portraitSleepSnapshot(shot);
+        const auto actual =
+                reader::sleepDesignImage(shot.image, shot, -1, reader::SleepStatus::Sleeping);
+        QCOMPARE(preview.pixel(536, 160), actual.pixel(536, 160));
+        if (mode == sleep::Mode::Overlay) {
+            // The center of the logo lies inside the fitted page.
+            QCOMPARE(qGray(actual.pixel(536, 414)), 0);
+            QCOMPARE(preview.pixel(536, 414), actual.pixel(536, 414));
+        }
+    }
 }
 
 void ReaderLifecycleTests::sleepSnapshotMatchesTheDisplayedPage_data()

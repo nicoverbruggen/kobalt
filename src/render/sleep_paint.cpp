@@ -83,9 +83,7 @@ QImage coverBackground(const QImage &cover, QSize size)
 
 void drawOverlay(QImage &page, const QImage &overlay)
 {
-    const QSize size = overlay.size().scaled(page.size(), Qt::KeepAspectRatio);
-    const QRect area(QPoint((page.width() - size.width()) / 2, (page.height() - size.height()) / 2),
-                     size);
+    const auto area = coverArea(overlay.size(), page.size());
     QPainter painter(&page);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.drawImage(area, overlay);

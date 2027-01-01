@@ -88,4 +88,17 @@ void ReaderUiTests::customSleepPreview()
     }
     QCOMPARE(preview.pixelColor(upper), overlay.pixelColor(0, 0));
     QCOMPARE(preview.pixelColor(lower), split ? cover.pixelColor(0, 0) : overlay.pixelColor(0, 0));
+    if (split) {
+        // An empty wallpaper folder and a book without a cover both show the dimmed page.
+        QImage page(size, QImage::Format_RGB32);
+        page.fill(QColor(160, 160, 160));
+        gallery.setPage(page);
+        gallery.setCover({});
+        custom.sleep.backdrop = sleep::Mode::Wallpaper;
+        gallery.setCustom(custom);
+        preview = grid->grab().toImage();
+        reader::dimSleepPage(page, false);
+        QCOMPARE(preview.pixelColor(upper), page.pixelColor(0, 0));
+        QCOMPARE(preview.pixelColor(lower), page.pixelColor(0, 0));
+    }
 }

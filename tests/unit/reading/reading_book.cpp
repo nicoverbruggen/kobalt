@@ -732,14 +732,20 @@ int main(int argc, char **argv)
                 require(book.offerFinish(), "Fast mode must offer to finish at 90% on exit");
             }
             const QString identity = "page-estimate";
+            const auto waitForMeasurement = [](ReaderSession &session) {
+                // Neighbour work ends before measurement. Turning again can interrupt it.
+                // Chapter word counts become available after every item is measured.
+                waitUntil([&] {
+                    return !session.busy() && !session.preparingNeighbours()
+                            && session.totalWords() >= 0;
+                });
+            };
             QJsonObject shown;
             {
-                // The page numbers come once the idle work has measured the
-                // book, at the next turn.
                 auto session = open(QSize(758, 900), {}, identity);
-                for (int turn = 0; turn < 3 || session->state().value("rough_page").toInt() <= 0;
-                     ++turn) {
-                    require(turn < 20 && session->turn(1), "Cannot turn in chapter mode");
+                waitForMeasurement(*session);
+                for (int turn = 0; turn < 3; ++turn) {
+                    require(session->turn(1), "Cannot turn in chapter mode");
                     waitUntil([&] { return !session->busy() && !session->preparingNeighbours(); });
                 }
                 shown = session->state();
@@ -766,12 +772,7 @@ int main(int argc, char **argv)
             const auto turnOnce = [&](ReaderSession &session) {
                 require(session.state().value("rough_page").toInt() == 0,
                         "A page number before the book was measured");
-                // Neighbour work ends independently of measurement. Chapter
-                // word counts become available after every item is measured.
-                waitUntil([&] {
-                    return !session.busy() && !session.preparingNeighbours()
-                            && session.totalWords() >= 0;
-                });
+                waitForMeasurement(session);
                 require(session.turn(1), "Cannot turn in chapter mode");
                 waitUntil([&] { return !session.busy(); });
                 return session.state();

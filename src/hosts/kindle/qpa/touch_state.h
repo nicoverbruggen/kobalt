@@ -122,8 +122,6 @@ struct TouchState
         }
     }
 
-    bool acceptsPosition() const { return !skipPacket && (primarySlot < 0 || slot == primarySlot); }
-
     void forgetPositions() { positions.fill({ 0, 0, false, false }); }
 
     bool hasPosition() const

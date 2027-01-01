@@ -284,6 +284,9 @@ void KindleWindowTests::updateFromSettings()
 {
     QFETCH(QString, action);
     show();
+    // The bridge's initial active state must arrive before the simulated sleep event.
+    if (action == "sleep")
+        QTRY_VERIFY(window->deviceInitialized());
     auto *start = window->findChild<shell::StartScreen *>();
     QVERIFY(start && start->library());
     auto *view = start->library();

@@ -581,12 +581,15 @@ cp "$SUPERVISOR" "$TEST_DIR/run/supervisor.sh"
 : >"$TEST_DIR/actions"
 result=0
 sh "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" "$TEST_DIR/app/runtime/kindle-armhf" || result=$?
-[ "$result" = 1 ] && [ ! -e "$TEST_DIR/run" ] && [ ! -s "$TEST_DIR/actions" ]
+test "$result" = 1
+test ! -e "$TEST_DIR/run"
+test ! -s "$TEST_DIR/actions"
 case "$(ps -o stat= -p "$KINDLE_TEST_VOLUME_PID")" in *T*) ;; *) echo 'Another reader lost its volume guard.' >&2; exit 1 ;; esac
 kill -CONT "$KINDLE_TEST_VOLUME_PID"
 
 run_case
-[ "$result" = 0 ] && [ ! -e "$TEST_DIR/run" ]
+test "$result" = 0
+test ! -e "$TEST_DIR/run"
 [ "$(cat "$TEST_DIR/delays")" = delay ]
 [ "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nstart')" ]
 sed 's/^[^ ]*: //' "$TEST_DIR/app/logs/launcher.log" >"$TEST_DIR/handoff"
@@ -688,22 +691,26 @@ unset KOBALT_KINDLE_DISPLAY_PROFILE KOBALT_KINDLE_SCRIPTLET KINDLE_TEST_KPP_WAIT
 # Execution can still fail after preflight, for example after a mount change.
 chmod -x "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt"
 run_case
-[ "$result" = 126 ] && [ ! -e "$TEST_DIR/run" ]
+test "$result" = 126
+test ! -e "$TEST_DIR/run"
 [ "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\nstart')" ]
 chmod +x "$TEST_DIR/app/runtime/kindle-armhf/bin/kobalt"
 export KINDLE_TEST_APP_EXIT=23
 run_case
-[ "$result" = 23 ] && [ ! -e "$TEST_DIR/run" ]
+test "$result" = 23
+test ! -e "$TEST_DIR/run"
 [ "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nstart')" ]
 # QPA initialization may abort even after the read-only compatibility checks.
 export KINDLE_TEST_APP_EXIT=134
 run_case
-[ "$result" = 134 ] && [ ! -e "$TEST_DIR/run" ]
+test "$result" = 134
+test ! -e "$TEST_DIR/run"
 [ "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nstart')" ]
 export KINDLE_TEST_APP_EXIT=23
 export KINDLE_TEST_STOP_FAIL=1
 run_case
-[ "$result" = 1 ] && [ ! -e "$TEST_DIR/run" ]
+test "$result" = 1
+test ! -e "$TEST_DIR/run"
 [ ! -s "$TEST_DIR/delays" ]
 [ "$(cat "$TEST_DIR/actions")" = stop ]
 export KINDLE_TEST_STOP_FAIL=0 KINDLE_TEST_START_FAIL=1
@@ -722,7 +729,8 @@ grep -q 'Could not restore stock screensaver' "$TEST_DIR/app/logs/launcher.log"
 # A screensaver module that was absent before launch is not ours to reload.
 export KINDLE_TEST_MODULES=
 run_case
-[ "$result" = 23 ] && [ ! -e "$TEST_DIR/run" ]
+test "$result" = 23
+test ! -e "$TEST_DIR/run"
 unset KINDLE_TEST_MODULES KINDLE_TEST_SCREEN_RESTORE_FAIL
 
 # Interrupt exactly after STOP, before its shell command returns. Recording
@@ -745,7 +753,9 @@ cp "$SUPERVISOR" "$TEST_DIR/run/supervisor.sh"
 : >"$TEST_DIR/actions"
 result=0
 sh "$TEST_DIR/interrupt-after-stop" "$TEST_DIR/run/supervisor.sh" "$TEST_DIR/app" "$TEST_DIR/run" "$TEST_DIR/app/runtime/kindle-armhf" || result=$?
-[ "$result" = 143 ] && [ ! -e "$TEST_DIR/run" ] && [ ! -s "$TEST_DIR/actions" ]
+test "$result" = 143
+test ! -e "$TEST_DIR/run"
+test ! -s "$TEST_DIR/actions"
 case "$(ps -o stat= -p "$KINDLE_TEST_VOLUME_PID")" in *T*) echo 'Interrupted STOP leaked volume ownership.' >&2; exit 1 ;; esac
 
 # An already stopped framework belongs to somebody else.
@@ -755,7 +765,8 @@ if [ "$1" = volumd ]; then echo "volumd start/running, process $KINDLE_TEST_VOLU
 echo 'lab126_gui stop/waiting'
 EOF
 run_case
-[ "$result" = 1 ] && [ ! -e "$TEST_DIR/run" ]
+test "$result" = 1
+test ! -e "$TEST_DIR/run"
 [ ! -s "$TEST_DIR/actions" ]
 
 # TERM must let the app checkpoint before restoring the framework.
@@ -794,7 +805,8 @@ done
 kill -TERM "$supervisor_pid"
 result=0
 wait "$supervisor_pid" || result=$?
-[ "$result" = 143 ] && [ ! -e "$TEST_DIR/run" ]
+test "$result" = 143
+test ! -e "$TEST_DIR/run"
 [ "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nsaved\nstart')" ]
 # A pending trial must see the existing dictionary preference without
 # importing files into the profile before confirmation.
@@ -924,7 +936,8 @@ done
 kill -TERM "$supervisor_pid"
 result=0
 wait "$supervisor_pid" || result=$?
-[ "$result" = 143 ] && [ ! -e "$TEST_DIR/run" ]
+test "$result" = 143
+test ! -e "$TEST_DIR/run"
 [ "$(cat "$TEST_DIR/actions")" = "$(printf 'stop\napp\nstart')" ]
 case "$(ps -o stat= -p "$KINDLE_TEST_VOLUME_PID")" in *T*) exit 1 ;; esac
 echo 'Kindle supervisor checks passed.'

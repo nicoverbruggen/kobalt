@@ -63,12 +63,16 @@ int main()
     kindle::TouchState touch;
     touch.slot = 3;
     touch.tracking(100);
+    touch.position(true, 41);
+    touch.position(false, 67);
     check(touch.down && touch.primarySlot == 3, "first contact owns the pointer");
     touch.frameSent();
     check(touch.slot == 3, "protocol B slot persists across SYN_REPORT");
     touch.slot = 4;
     touch.tracking(101);
-    check(!touch.acceptsPosition(), "second contact cannot move the primary pointer");
+    touch.position(true, 103);
+    touch.position(false, 209);
+    check(touch.x == 41 && touch.y == 67, "second contact cannot move the primary pointer");
     touch.tracking(-1);
     check(touch.down, "second contact release cannot end the drag");
     touch.slot = 3;
@@ -81,6 +85,7 @@ int main()
     touch.frameSent();
     touch.tracking(103);
     check(touch.down && touch.primarySlot == 4, "new contact can start after release");
+    check(touch.x == 103 && touch.y == 209, "new owner lost its slot coordinates");
     touch.contact(false);
     check(!touch.down, "BTN_TOUCH release works without tracking-id lift");
     touch.frameSent();

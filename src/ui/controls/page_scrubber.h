@@ -1,4 +1,5 @@
 #pragma once
+#include "model/chapter.h"
 #include "ui/controls/sliders/setting_slider.h"
 #include "ui/controls/sliders/range_overview.h"
 #include "page_thumbnail_cache.h"
@@ -35,9 +36,8 @@ public:
     }
 
     void setChapterBar(bool enabled, bool keepNavigation = false);
-    void setChapterPosition(int index, int count, QString title, int percent, int bookPage,
-                            int bookPages, const QVector<int> &chapterPages,
-                            const QString &printed = {});
+    void setChapterPosition(int index, const QVector<ChapterLink> &links, QString title,
+                            int percent, const QString &printed = {});
     void setBookmarkedPages(const QVector<int> &pages);
 
     const QVector<int> &markedPages() const { return bookmarkedPages; }
@@ -90,7 +90,8 @@ private:
     SettingSlider *position;
     SettingSlider *indicator;
     int bookPercent = 0;
-    int chapterIndex = -1, chapterCount = 0;
+    int chapterIndex = -1;
+    QVector<QPair<int, QString>> chapterTargets;
     QString chapterTitle, chapterPrintedPage;
     QPushButton *previous, *next, *zoomOut, *zoomIn, *overviewToggle;
     RangeOverview *overview;

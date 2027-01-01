@@ -628,13 +628,8 @@ void Reader::syncReadingControls()
         const bool after = session->page() + 1 < session->pages() || session->continuesAfter();
         pageScrubber->setBook(int(before), 1 + int(before) + int(after), {},
                               session->image().size());
-        QVector<int> chapterPages;
-        chapterPages.reserve(chapters.size());
-        for (const auto &chapter : chapters)
-            chapterPages.append(chapter.page);
-        pageScrubber->setChapterPosition(session->contentsSelection().current, chapters.size(),
+        pageScrubber->setChapterPosition(session->contentsSelection().current, chapters,
                                          session->chapterTitle(), session->mainPercent(),
-                                         session->bookPage(), session->bookPages(), chapterPages,
                                          currentPrintedPage());
     } else {
         QVector<QPair<int, QString>> chapterLinks;

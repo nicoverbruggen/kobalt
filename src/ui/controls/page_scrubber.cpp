@@ -90,6 +90,14 @@ PageScrubber::PageScrubber(QWidget *parent)
     indicator->setDotMarkers(true);
     indicator->setObjectName("bookPositionIndicator");
     indicator->setAccessibleName(strings::get("reader.book_position"));
+    connect(indicator, &QSlider::valueChanged, this, [this] {
+        if (chapterBar && indicator->interacting())
+            updateCaption();
+    });
+    indicator->committed = [this](int chapter) {
+        if (chapterBar && chapter >= 0 && chapter < chapterTargets.size() && chapterRequested)
+            chapterRequested(chapterTargets[chapter].first);
+    };
     indicator->hide();
     preceding = new NavigationButton<PageThumbnail>(this, ControlIcon::Previous);
     following = new NavigationButton<PageThumbnail>(this, ControlIcon::Next);
@@ -530,19 +538,44 @@ void PageScrubber::setChapterBar(bool enabled, bool keepNavigation)
     arrange();
 }
 
-void PageScrubber::setChapterPosition(int index, int count, QString title, int percent,
-                                      int bookPage, int bookPages, const QVector<int> &chapterPages,
-                                      const QString &printed)
+void PageScrubber::setChapterPosition(int currentEntry, const QVector<ChapterLink> &links,
+                                      QString title, int percent, const QString &printed)
 {
     chapterPrintedPage = printed;
-    chapterIndex = index;
-    chapterCount = count;
     chapterTitle = std::move(title);
     bookPercent = percent;
-    indicator->setRange(0, bookPages > 0 ? qMax(1, bookPages - 1) : 100);
-    indicator->setValue(bookPages > 0 ? bookPage : percent);
-    indicator->setMarkers(chapterPages);
-    indicator->setAccessibleDescription(strings::localizedPercent(percent));
+    // A native contents list may have unresolved entries. Keep the original
+    // index of each destination, even when two chapters share a page.
+    QVector<QPair<int, QString>> targets;
+    targets.reserve(links.size());
+    int index = -1;
+    for (int i = 0; i < links.size(); ++i) {
+        if (links[i].position.isEmpty())
+            continue;
+        if (i <= currentEntry)
+            index = targets.size();
+        targets.append({ i, links[i].title });
+    }
+    // Publishing a new page estimate must not interrupt a drag.
+    const bool seek = targets.size() > 1;
+    if (chapterTargets != targets || chapterIndex != index) {
+        indicator->setReadOnlyIndicator(!seek);
+        indicator->setAccessibleName(
+                strings::get(seek ? "chapter_contents.chapters" : "reader.book_position"));
+        indicator->setRange(seek && index < 0 ? -1 : 0, seek ? int(targets.size()) - 1 : 100);
+        QVector<int> markers;
+        if (seek) {
+            markers.reserve(targets.size());
+            for (int i = 0; i < targets.size(); ++i)
+                markers.append(i);
+        }
+        indicator->setMarkers(markers);
+    }
+    chapterIndex = index;
+    chapterTargets = std::move(targets);
+    if (!indicator->interacting())
+        indicator->setValue(seek ? index : percent);
+    indicator->setAccessibleDescription(seek ? chapterTitle : strings::localizedPercent(percent));
     syncRange();
     updateCaption();
 }
@@ -553,7 +586,7 @@ void PageScrubber::updateButtons()
     const int page = selecting() ? candidate : current;
     previous->setEnabled(chapterBar ? chapterIndex > 0
                                     : !chapters.isEmpty() && page > chapters.first().first);
-    next->setEnabled(chapterBar ? chapterIndex + 1 < chapterCount
+    next->setEnabled(chapterBar ? chapterIndex + 1 < chapterTargets.size()
                                 : !chapters.isEmpty() && page < chapters.last().first);
     zoomOut->setEnabled(zoomLevel > 0);
     zoomIn->setEnabled(zoomSpan(zoomLevel + 1) < zoomSpan(zoomLevel));
@@ -563,8 +596,8 @@ void PageScrubber::step(int direction)
 {
     if (chapterBar) {
         const int target = chapterIndex + direction;
-        if (target >= 0 && target < chapterCount && chapterRequested)
-            chapterRequested(target);
+        if (target >= 0 && target < chapterTargets.size() && chapterRequested)
+            chapterRequested(chapterTargets[target].first);
         return;
     }
     const int page = selecting() ? selectedPage() : current;
@@ -1140,13 +1173,20 @@ void PageScrubber::updateCaption()
                             .arg(lastMainPage - firstMainPage + 1);
     else
         pageLabel = screenLabel(pageLabel, useScreens);
-    if (chapterBar && !chapterPrintedPage.isEmpty()) {
-        pageLabel = strings::get("search_panel.page_number").arg(chapterPrintedPage);
-        chapterName = chapterTitle.toUpper();
+    QString label;
+    if (chapterBar && indicator->interacting() && indicator->value() >= 0
+        && indicator->value() != chapterIndex) {
+        const auto title = chapterTargets.value(indicator->value()).second.trimmed();
+        label = (title.isEmpty() ? strings::get("reader.untitled_chapter") : title).toUpper();
+    } else if (chapterBar && chapterPrintedPage.isEmpty()) {
+        label = chapterTitle.toUpper();
+    } else {
+        if (chapterBar) {
+            pageLabel = strings::get("search_panel.page_number").arg(chapterPrintedPage);
+            chapterName = chapterTitle.toUpper();
+        }
+        label = chapterName.isEmpty() ? pageLabel : pageLabel + QStringLiteral(" · ") + chapterName;
     }
-    const QString label = chapterBar && chapterPrintedPage.isEmpty() ? chapterTitle.toUpper()
-            : chapterName.isEmpty()                                  ? pageLabel
-                                    : pageLabel + QStringLiteral(" · ") + chapterName;
     captionBackground->setGeometry(0, panelBounds().top(), width(), scrubber::captionHeight);
     captionBackground->show();
     const int toggleWidth = zoomAvailable() ? int(metrics::chrome::cellWidth) : 0;

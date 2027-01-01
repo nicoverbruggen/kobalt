@@ -69,7 +69,7 @@ On Kobo, Tolino and PocketBook, System starts with System Integration. You can c
 - Controls: Navigation contains page navigation, hardware buttons when available, tap zones and long press duration.
   - Each Controls row has an icon beside its title. Reading Menu follows Navigation and contains Default menu style. Links contains Tappable links and [Footnote detection](navigation.md#links-and-footnotes). Annotations contains Highlighting, which chooses Toggleable annotation mode or Quick annotation mode. The Annotations section is hidden when the feature is hidden.
   - Chapter List follows Annotations and contains Collapsible chapters. The frontlight edge swipe controls follow Chapter List. More accurate rendering includes the Navigate slider and book map.
-  - Hybrid rendering, until it has the whole book, shows a read-only position indicator, chapter buttons and adjacent page previews. Minimal annotation mode is hidden for now; saved preferences remain in effect.
+  - Hybrid rendering, until it has the whole book, shows a chapter slider, chapter buttons and adjacent page previews. Minimal annotation mode is hidden for now; saved preferences remain in effect.
 - Defaults: New Book contains Text for new books.
   - It opens the text preset grid with Book default, Same as last book (the default) and every text preset, each as a sample paragraph. It applies to books without saved text settings. Layout settings apply to all books.
   - Default Global Font contains Default font, which includes Publisher Fonts and selects the same new-book font as Make default in Text. Existing books keep their selected font. Restore book defaults, Restore appearance defaults and Restore default presets share the Restore defaults section.

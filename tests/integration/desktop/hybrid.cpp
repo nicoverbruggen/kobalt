@@ -447,6 +447,17 @@ void DesktopTests::hybridNavigateHandoff()
     if (!alreadyReady) {
         QTRY_VERIFY(navigate->previewReady());
         QVERIFY(fixture.visible("bookPositionIndicator"));
+        if (!turn) {
+            // A chapter drag that spans the handoff must not commit a stale
+            // chapter or move the newly available whole-book slider.
+            auto *track = fixture.widget("bookPositionIndicator");
+            QTest::mousePress(track, Qt::LeftButton, Qt::NoModifier,
+                              QPoint(track->width() - 2, track->height() / 2));
+            QVERIFY(fixture.widget("previewChapterCaption")
+                            ->accessibleName()
+                            .startsWith("EPILOGUE"));
+            QCOMPARE(fixture.state().value("position"), origin);
+        }
     }
     if (turn) {
         if (touch) {
@@ -469,6 +480,13 @@ void DesktopTests::hybridNavigateHandoff()
     QVERIFY(navigate->isVisible());
     QTRY_VERIFY(navigate->previewReady());
     QVERIFY(!fixture.visible("bookPositionIndicator"));
+    if (!turn && !alreadyReady) {
+        auto *track = fixture.widget("bookPositionIndicator");
+        QTest::mouseRelease(track, Qt::LeftButton, Qt::NoModifier,
+                            QPoint(track->width() - 2, track->height() / 2));
+        QVERIFY(!fixture.state().value("busy").toBool());
+        QCOMPARE(fixture.state().value("position"), origin);
+    }
     QVERIFY(fixture.visible("bookPosition"));
     const int readingPage = fixture.state().value("page").toInt();
     const auto readingPosition = fixture.state().value("position");

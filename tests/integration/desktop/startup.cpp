@@ -251,6 +251,20 @@ void DesktopTests::memoryLimitWarning()
         QTRY_VERIFY_WITH_TIMEOUT(fixture.state().value("whole_book_memory_limited").toBool(),
                                  10000);
         QVERIFY(!fixture.visible("memoryLimitWarning"));
+
+        // Dismissing the warning leaves Navigate in chapter mode.
+        QTRY_VERIFY(fixture.state().value("rough_pages").toInt() > 1);
+        QVERIFY(fixture.press("navigationSeek"));
+        QTRY_VERIFY(fixture.visible("bookPositionIndicator"));
+        auto *track = fixture.widget("bookPositionIndicator");
+        const QPoint last(track->width() - 2, track->height() / 2);
+        const QPoint first(2, track->height() / 2);
+        QVERIFY(fixture.click(track, last));
+        QTRY_VERIFY(fixture.state().value("chapter_title").toString().startsWith("Epilogue"));
+        QVERIFY(fixture.visible("bookPositionIndicator"));
+        QVERIFY(fixture.drag(track, last, first));
+        QTRY_COMPARE(fixture.state().value("chapter_title").toString(), QString("Title Page"));
+        QVERIFY(fixture.visible("bookPositionIndicator"));
     }
 }
 

@@ -651,9 +651,12 @@ void ReaderLifecycleTests::turnSkipsHiddenControls()
             dynamic_cast<ui::PageScrubber *>(host.window()->findChild<QWidget *>("pageScrubber"));
     QVERIFY(page && menu && scrubber);
     auto *bookPosition = scrubber->findChild<QSlider *>("bookPositionIndicator");
-    QVERIFY(bookPosition);
+    auto *range = scrubber->findChild<QLabel *>("scrubberRange");
+    QVERIFY(bookPosition && range);
     const auto controlsPosition = [&] {
-        return qMakePair(scrubber->slider()->value(), bookPosition->value());
+        // The chapter slider can stay on the same entry across page turns.
+        return qMakePair(qMakePair(scrubber->slider()->value(), bookPosition->value()),
+                         range->text());
     };
     const auto shownPosition = [&] {
         return host.session()->state().contains("book_fraction") ? bookPosition->value()
@@ -662,8 +665,8 @@ void ReaderLifecycleTests::turnSkipsHiddenControls()
     const auto expectedPosition = [&] {
         if (!host.session()->state().contains("book_fraction"))
             return host.session()->page();
-        return host.session()->bookPages() > 0 ? host.session()->bookPage()
-                                               : host.session()->mainPercent();
+        return host.session()->chapters().size() > 1 ? host.session()->contentsSelection().current
+                                                     : host.session()->mainPercent();
     };
     // Opening syncs the controls once, hidden.
     QCoreApplication::processEvents();

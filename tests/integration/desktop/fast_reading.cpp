@@ -671,6 +671,32 @@ void DesktopTests::fastFirstNavigateJump()
     const auto center = resized.previewBounds();
     QVERIFY(center.width() != oldWidth);
     QCOMPARE(next->x(), center.right() + 1 + int(ui::metrics::scrubber::gap));
+
+    // Two entries on one page remain separate stops. Neither the slider
+    // nor the arrows may send an unresolved contents index.
+    resized.setChapterBar(true);
+    int target = -1;
+    resized.chapterRequested = [&](int index) { target = index; };
+    const QVector<ChapterLink> links{ { "Missing", {}, -1 },
+                                      { "First", "a", 3 },
+                                      { "Missing", {}, -1 },
+                                      { "Second", "b", 3 },
+                                      { "Missing", {}, -1 } };
+    resized.setChapterPosition(1, links, "First", 30);
+    auto *track = resized.findChild<QSlider *>("bookPositionIndicator");
+    QVERIFY(track);
+    QCOMPARE(track->maximum(), 1);
+    QTest::mouseClick(track, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(track->width() - 2, track->height() / 2));
+    QCOMPARE(target, 3);
+    resized.setChapterPosition(3, links, "Second", 30);
+    QTest::mouseClick(track, Qt::LeftButton, Qt::NoModifier, QPoint(2, track->height() / 2));
+    QCOMPARE(target, 1);
+    target = -1;
+    auto *previous = resized.findChild<QPushButton *>("navigationPrevious");
+    QVERIFY(previous);
+    previous->click();
+    QCOMPARE(target, 1);
 }
 
 void DesktopTests::fastLocateText()
@@ -877,23 +903,29 @@ void DesktopTests::fastProgressSurfaces()
     auto *track = fixture.widget("bookPositionIndicator");
     QVERIFY(!fixture.visible("scrubberZoomIn"));
     const auto chapterPosition = fixture.state().value("position").toString();
-    const auto chapterTitle = fixture.state().value("chapter_title").toString();
     QTest::mousePress(track, Qt::LeftButton, Qt::NoModifier, QPoint(1, track->height() / 2));
     QTest::mouseMove(track, QPoint(track->width() - 1, track->height() / 2));
+    QCOMPARE(fixture.state().value("position").toString(), chapterPosition);
+    QVERIFY(fixture.widget("previewChapterCaption")->accessibleName().startsWith("EPILOGUE"));
     QTest::mouseRelease(track, Qt::LeftButton, Qt::NoModifier,
                         QPoint(track->width() - 1, track->height() / 2));
-    QCOMPARE(fixture.state().value("position").toString(), chapterPosition);
+    QTRY_VERIFY(fixture.state().value("chapter_title").toString().startsWith("Epilogue"));
+    QTRY_VERIFY(navigator->previewReady());
+    QVERIFY(fixture.click(track, QPoint(2, track->height() / 2)));
+    QTRY_COMPARE(fixture.state().value("chapter_title").toString(), QString("Title Page"));
+    QTRY_VERIFY(navigator->previewReady());
+    const auto firstPosition = fixture.state().value("position").toString();
     const auto center = navigator->previewBounds().center();
     QVERIFY(fixture.drag(navigator, center + QPoint(0, 80), center - QPoint(0, 80)));
     QVERIFY(!fixture.state().value("busy").toBool());
-    QCOMPARE(fixture.state().value("position").toString(), chapterPosition);
+    QCOMPARE(fixture.state().value("position").toString(), firstPosition);
     QVERIFY(fixture.press("navigationNext"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
-    QTRY_VERIFY(fixture.state().value("chapter_title").toString() != chapterTitle);
+    QTRY_VERIFY(fixture.state().value("chapter_title").toString().startsWith("Prologue"));
     QVERIFY(navigator->isVisible());
     QTRY_VERIFY(navigator->previewReady());
     QTRY_VERIFY(fixture.visible("navigationPrevious"));
     QVERIFY(fixture.press("navigationPrevious"));
     QTRY_VERIFY(!fixture.state().value("busy").toBool());
-    QTRY_COMPARE(fixture.state().value("chapter_title").toString(), chapterTitle);
+    QTRY_COMPARE(fixture.state().value("chapter_title").toString(), QString("Title Page"));
 }

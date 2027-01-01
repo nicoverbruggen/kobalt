@@ -567,7 +567,7 @@ void Reader::tearDownOverlay(PreparedControls *keep)
         pageScrubber->setBookmarkedPages({});
         pageScrubber->setCurrentPageBookmarked(false);
         pageScrubber->setBook(0, 1, {}, {});
-        pageScrubber->setChapterPosition(-1, 0, {}, 0, 0, 1, {});
+        pageScrubber->setChapterPosition(-1, {}, {}, 0);
         navigationController->releaseSearch(*searchPanel.built());
         removeEventFilter(bookmarkList.built());
         static_cast<PreparedWidgets &>(*keep) = reusable;

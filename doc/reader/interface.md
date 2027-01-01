@@ -47,10 +47,10 @@ The reader centers the arrow in the return button. It aligns the caption using 7
   - Reopen the controls to use Return to page and go back to the exact page you left. Scrubbing does not save a new position until you select the preview. Selecting another bottom tab hides the navigation panel and cancels the preview.
   - Sleeping or closing the reader also cancels the preview.
 
-- With the Hybrid rendering engine, until it has the whole book, Navigate replaces the scrubber and book map with a read-only book-progress indicator.
+- In chapter mode, Navigate shows a chapter slider in place of the page scrubber and book map. Fast uses it throughout the book. Hybrid uses it while counting pages and when the whole book cannot fit in memory.
   - When pagination finishes, Navigate switches to the whole-book scrubber without a page turn. You can preview other chapters immediately. Your reading position changes only when you confirm a preview.
   - The arrow buttons jump directly to the previous or next chapter. Swipe left across the previews for the next page or right for the previous page. Swipes, side thumbnail taps and page buttons turn one page, even across chapter boundaries. Page turns and chapter jumps keep Navigate open and refresh the previews.
-  - Chapter dots remain on the rail, with a thin vertical rectangle showing the current position. Dragging the indicator does not seek. Rendering the side previews leaves the reading position unchanged.
+  - Tap a chapter dot or drag to see the chapter title. Release to jump to that entry in the table of contents. Each entry with a known destination gets its own evenly spaced stop, even when chapters share a page. With fewer than two destinations the rail only shows book progress. Rendering the side previews leaves the reading position unchanged.
   - More accurate rendering keeps the full scrubber behavior described above.
 
 ## Reader panels and controls

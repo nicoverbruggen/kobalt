@@ -121,6 +121,17 @@ The default checks both lanes. To check one lane, put `-DSDK=qt5` or `-DSDK=qt6`
 
 Set `CMAKE_BUILD_PARALLEL_LEVEL` to a positive integer to limit simultaneous syntax checks. The check is incremental. A later run checks only the sources whose files, headers or flags changed. To check only some sources, give their paths as arguments. Each selected lane that compiles a source checks it. A header argument checks all sources of the selected lanes again, because the recorded dependencies decide which sources include it. The Ninja file, response files and recorded dependencies stay in `build/kobo-syntax/` in each worktree.
 
+For a focused check, compare the checkout with a local commit or branch.
+
+```sh
+cmake -DSDK=qt5 -DCHANGED_FROM=develop -P cmake/kobo/syntax.cmake
+```
+
+- Git compares the current files directly with the named commit, including staged and unstaged edits. The check also includes untracked files that Git does not ignore. Use `HEAD` for local edits only.
+- Each selected lane checks the changed sources it compiles. The command lists skipped paths. Headers, header templates (`.h.in`), included fragments, `CMakeLists.txt`, CMake scripts under `src/` and files under `cmake/`, `assets/` or `dependencies/` select the full lanes so Ninja can follow dependencies.
+- The checker compares desktop headers and their template and asset inputs with hashes recorded at configuration. If the record is missing or a header is stale, rerun `cmake --preset mac` or `cmake --preset linux` from the repository root, then retry.
+- If no targets match, the command reports that it checked nothing. Use the full command for integration. Omit `CHANGED_FROM` when passing explicit paths. Unsupported explicit sources are errors.
+
 The first run of a lane copies its SDK headers out of the prepared image into `sdk-headers/` in the [dependency cache](#dependency-cache), so all worktrees share one copy for each image. This needs a running container engine and the image from `cmake/sdk-image.sh`. Later runs do not use the container engine until that image pin or the copy recipe in the script changes. The check never pulls or builds an image.
 
 On the development Mac, a first run of one lane, including the header copy, took 7 to 12 seconds. A first check of both lanes with copied headers took 15 seconds while other builds ran. A run with no changes takes less than a second.

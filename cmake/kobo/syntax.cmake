@@ -14,7 +14,11 @@
 # checks the evaluation package of each selected SDK: every source again with
 # KOBALT_SCENARIO_PLAYER, and the scenario player.
 #
-# Without file arguments it checks every source of the selected lanes. One
+#   cmake -DSDK=qt5 -DCHANGED_FROM=develop -P cmake/kobo/syntax.cmake
+#
+# CHANGED_FROM selects changed sources compiled by these lanes, including
+# untracked files. It cannot be combined with explicit paths.
+# Without either selector it checks every source of the selected lanes. One
 # generated Ninja file with clang depfiles holds all lanes and keeps the check
 # incremental: a later run checks only the files whose sources, headers or
 # flags changed. File arguments check just those sources, in each selected
@@ -215,6 +219,57 @@ function(prepare_sdk sdk image entry)
     endif()
 endfunction()
 
+# cmake/kobo/sources.cmake holds what the Kobo builds compile. Read it
+# once for each SDK. The check compiles the sources, not the headers.
+set(KOBALT_ROOT "${root}")
+# A syntax check has no version and no cache policy.
+set(KOBALT_VERSION "syntax-check")
+set(KOBALT_ASSETS "${root}/assets")
+# The standalone updater has its own CMake project.
+file(GLOB updater_sources "${root}/src/hosts/kobo/update/*.cpp")
+set(layout_policy "syntax-check")
+set(rendering_policy "syntax-check")
+include("${root}/cmake/shared-inputs.cmake")
+foreach(sdk qt5 qt6)
+    string(REPLACE "qt" "" KOBALT_QT_MAJOR "${sdk}")
+    include("${root}/cmake/kobo/sources.cmake")
+    set(${sdk}_cxx_sources ${kobo_shared_sources} ${kobo_adapter_sources})
+    list(FILTER ${sdk}_cxx_sources INCLUDE REGEX "\\.(cpp|cc)$")
+    list(APPEND ${sdk}_cxx_sources ${updater_sources})
+    list(SORT ${sdk}_cxx_sources)
+    set(${sdk}_c_sources ${kobo_c_sources} ${kobo_hook_sources})
+    # An evaluation package adds the scenario player.
+    set(${sdk}-eval_cxx_sources ${${sdk}_cxx_sources} ${kobo_eval_sources})
+    set(${sdk}-eval_c_sources ${${sdk}_c_sources})
+    set(${sdk}-eval_test_sources "")
+    list(APPEND ${sdk}_c_sources "${kobo_core_loading_module}")
+    set(${sdk}_wifi_log_test_sources ${kobo_wifi_log_test_sources})
+    # KOBALT_BUILD_TESTS adds the pewter tests. The Qt5 lane also has the Qt5
+    # refresh check.
+    set(${sdk}_test_sources ${kobo_pewter_sources} ${kobo_test_sources} ${kobo_pewter_sdk_sources}
+        ${kobo_sdk_test_sources})
+    set(${sdk}_defines "-DKOBALT_SYSTEM_FONT_DIRECTORY=\"${kobo_system_font_directory}\"")
+endforeach()
+set(hooks "${kobo_hooks}")
+
+# The file arguments follow `-P <script>`; -D options come before it.
+set(index 1)
+while(index LESS CMAKE_ARGC AND NOT CMAKE_ARGV${index} STREQUAL "-P")
+    math(EXPR index "${index} + 1")
+endwhile()
+math(EXPR index "${index} + 2")
+set(paths "")
+while(index LESS CMAKE_ARGC)
+    list(APPEND paths "${CMAKE_ARGV${index}}")
+    math(EXPR index "${index} + 1")
+endwhile()
+include("${root}/cmake/kobo/syntax-targets.cmake")
+kobo_syntax_targets(targets ${paths})
+if(NOT targets)
+    message(STATUS "No changed sources for the selected Kobo lanes (${lanes}). Nothing checked.")
+    return()
+endif()
+
 # Find the SDK header entries of both SDKs. Ninja needs the paths of every
 # lane, also of lanes that this run does not check.
 kobalt_dependency_cache_root("${root}" "$ENV{KOBALT_DEPENDENCY_CACHE}" cache)
@@ -255,6 +310,8 @@ endforeach()
 if(NOT desktop)
     message(FATAL_ERROR "No configured desktop build. Run `cmake --preset mac` from the repository root first.")
 endif()
+include("${root}/cmake/kobo/syntax-headers.cmake")
+kobo_syntax_headers(CHECK "${root}" "${desktop}")
 file(STRINGS "${desktop}/build.ninja" includes REGEX "^  INCLUDES = .*/crengine/include" LIMIT_COUNT 1)
 string(REGEX MATCHALL "-isystem [^ ]+" includes "${includes}")
 set(dependency_includes "")
@@ -276,7 +333,7 @@ if(NOT EXISTS "${desktop}/bundled_font_data.inc")
     execute_process(COMMAND "${CMAKE_COMMAND}" --build "${desktop}" --target kobalt-font-metadata
         --parallel 2 COMMAND_ERROR_IS_FATAL ANY)
 endif()
-foreach(name build_info.h bundled_font_data.inc kobalt_strings.inc reader_styles.h reader_hyphenation.h dictionary_catalog.h annotation_export_html.h)
+foreach(name bundled_font_data.inc ${kobo_configured_headers})
     if(NOT EXISTS "${desktop}/${name}")
         message(FATAL_ERROR "Missing ${desktop}/${name}. Configure the desktop build again.")
     endif()
@@ -286,39 +343,6 @@ endforeach()
 # matter to a syntax check.
 write_if_changed("${generated}/embedded_resources.h"
     "#include <resources.h>\nstatic const struct nh_resource nh_embedded_resources[] = {{NULL, NULL, 0}};\n")
-
-# cmake/kobo/sources.cmake holds what the Kobo builds compile. Read it
-# once for each SDK. The check compiles the sources, not the headers.
-set(KOBALT_ROOT "${root}")
-# A syntax check has no version and no cache policy.
-set(KOBALT_VERSION "syntax-check")
-set(KOBALT_ASSETS "${root}/assets")
-# The standalone updater has its own CMake project.
-file(GLOB updater_sources "${root}/src/hosts/kobo/update/*.cpp")
-set(layout_policy "syntax-check")
-set(rendering_policy "syntax-check")
-include("${root}/cmake/shared-inputs.cmake")
-foreach(sdk qt5 qt6)
-    string(REPLACE "qt" "" KOBALT_QT_MAJOR "${sdk}")
-    include("${root}/cmake/kobo/sources.cmake")
-    set(${sdk}_cxx_sources ${kobo_shared_sources} ${kobo_adapter_sources})
-    list(FILTER ${sdk}_cxx_sources INCLUDE REGEX "\\.(cpp|cc)$")
-    list(APPEND ${sdk}_cxx_sources ${updater_sources})
-    list(SORT ${sdk}_cxx_sources)
-    set(${sdk}_c_sources ${kobo_c_sources} ${kobo_hook_sources})
-    # An evaluation package adds the scenario player.
-    set(${sdk}-eval_cxx_sources ${${sdk}_cxx_sources} ${kobo_eval_sources})
-    set(${sdk}-eval_c_sources ${${sdk}_c_sources})
-    set(${sdk}-eval_test_sources "")
-    list(APPEND ${sdk}_c_sources "${kobo_core_loading_module}")
-    set(${sdk}_wifi_log_test_sources ${kobo_wifi_log_test_sources})
-    # KOBALT_BUILD_TESTS adds the pewter tests. The Qt5 lane also has the Qt5
-    # refresh check.
-    set(${sdk}_test_sources ${kobo_pewter_sources} ${kobo_test_sources} ${kobo_pewter_sdk_sources}
-        ${kobo_sdk_test_sources})
-    set(${sdk}_defines "-DKOBALT_SYSTEM_FONT_DIRECTORY=\"${kobo_system_font_directory}\"")
-endforeach()
-set(hooks "${kobo_hooks}")
 
 # AUTOMOC output is not available here. An empty file is enough for a syntax
 # check; -Wno-undefined-internal accepts the missing moc definitions.
@@ -463,8 +487,7 @@ foreach(lane qt5 qt6 qt5-eval qt6-eval)
         foreach(source IN LISTS ${lane}_${kind}_sources)
             file(RELATIVE_PATH relative "${root}" "${source}")
             get_filename_component(name "${source}" NAME)
-            set(stamp "${lane}/stamps/${relative}.stamp")
-            set(stamp_${lane}_${relative} "${stamp}")
+            kobo_syntax_stamp(stamp "${lane}" "${relative}")
             ninja_path(stamp_line "${stamp}")
             ninja_path(source_line "${source}")
             set(source_defines "${defines_${name}}")
@@ -492,48 +515,12 @@ foreach(lane qt5 qt6 qt5-eval qt6-eval)
             string(APPEND ninja "build ${stamp_line}: ${lane}_${kind} ${source_line} | ${response} ${extra_response}\n"
                 "  source = ${relative}\n  defines = ${source_defines}\n")
             list(APPEND lane_stamps "${stamp_line}")
-            list(APPEND ${lane}_relative "${relative}")
         endforeach()
     endforeach()
     list(JOIN lane_stamps " " lane_stamps)
     string(APPEND ninja "build check-${lane}: phony ${lane_stamps}\n")
 endforeach()
 write_if_changed("${work}/build.ninja" "${ninja}")
-
-# Choose the targets from the arguments.
-set(targets "")
-set(all_targets "")
-foreach(lane IN LISTS lanes)
-    list(APPEND all_targets "check-${lane}")
-endforeach()
-# The file arguments follow `-P <script>`; -D options come before it.
-set(index 1)
-while(index LESS CMAKE_ARGC AND NOT CMAKE_ARGV${index} STREQUAL "-P")
-    math(EXPR index "${index} + 1")
-endwhile()
-math(EXPR index "${index} + 2")
-while(index LESS CMAKE_ARGC)
-    file(REAL_PATH "${CMAKE_ARGV${index}}" argument)
-    file(RELATIVE_PATH relative "${root}" "${argument}")
-    if(relative MATCHES "\\.(h|inc)$")
-        set(targets "")
-        break()
-    endif()
-    set(found OFF)
-    foreach(lane IN LISTS lanes)
-        if(relative IN_LIST ${lane}_relative)
-            list(APPEND targets "${stamp_${lane}_${relative}}")
-            set(found ON)
-        endif()
-    endforeach()
-    if(NOT found)
-        message(FATAL_ERROR "No selected Kobo build compiles ${CMAKE_ARGV${index}} (lanes: ${lanes})")
-    endif()
-    math(EXPR index "${index} + 1")
-endwhile()
-if(NOT targets)
-    set(targets ${all_targets})
-endif()
 
 find_program(ninja_program ninja REQUIRED)
 set(parallel)

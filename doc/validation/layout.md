@@ -4,6 +4,19 @@ Label `layout`. Build `mac-tests`, then run `ctest --preset mac -L layout` from 
 
 These checks cover the CREngine layout groups, publisher markup, the document cache, advanced text, columns, page spacing, paragraph adjustments, custom CSS, book normalization and the representative literary corpus. The `engine` checks render through CREngine directly and compare pixels, geometry and source positions. The `desktop` checks apply the same settings through the production reader. `component.ui`, in [Settings and controls](settings.md), checks the paragraph sliders and continuation hints.
 
+## Synthetic pagination cases
+
+Start with small fixtures that exercise different ways the content can break. Then vary the page size, text size and position of the break within each fixture. A sweep of positions in a single document cannot expose interactions that require different markup.
+
+For example, when testing footnotes, cover these cases where they affect the change.
+
+- Cite one note, cite the same note twice, and cite two different notes in one protected group. Let the first note fit by itself while the second would push the group onto another page.
+- Compare a single paragraph with several paragraphs containing the same number of text lines. Include margins and padding so that spacing affects the height without counting as text.
+- Try a note that fits beside its reference, one that fits only on an empty page and one that spans pages. Check just below, at and just above each cutoff.
+- Move the reference across a paragraph boundary with widow and orphan protection enabled and disabled. Include a case where the body alone forces the break.
+
+Check consecutive pages for missing, repeated or reordered content. Verify that references and notes stay together when the policy permits, and that protected lines move together when they fit. Use screenshots to judge blank space and readability. Keep the smallest reproducer for each failure as a regression test.
+
 ## Engine checks
 
 `engine.image-decode-cache` compares the streamed scaler with the full image filter byte for byte. It checks that a retained document keeps only the current page, drops source images and discards the page after an appearance change. It also checks placeholders and low memory.

@@ -2,6 +2,10 @@ add_test(NAME build.nativeParity COMMAND "${CMAKE_COMMAND}"
     "-DTEST_ROOT=${CMAKE_CURRENT_BINARY_DIR}/native-parity-test"
     -P "${KOBALT_ROOT}/tests/build/test-native-parity.cmake")
 set_tests_properties(build.nativeParity PROPERTIES LABELS "fast;build" TIMEOUT 30)
+add_test(NAME build.koboSyntaxTargets COMMAND "${CMAKE_COMMAND}"
+    "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}"
+    -P "${KOBALT_ROOT}/tests/build/test-kobo-syntax-targets.cmake")
+set_tests_properties(build.koboSyntaxTargets PROPERTIES LABELS "fast;build" TIMEOUT 30)
 add_test(NAME build.validationRecord COMMAND "${CMAKE_COMMAND}"
     "-DTEST_TMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}"
     -P "${KOBALT_ROOT}/tests/build/test-validation-record.cmake")

@@ -87,6 +87,8 @@ set(source "${KOBALT_ROOT}/src")
 include("${KOBALT_ROOT}/cmake/shared-inputs.cmake")
 include("${KOBALT_ROOT}/cmake/source-info.cmake")
 kobalt_desktop_build_info("${KOBALT_ROOT}")
+include("${KOBALT_ROOT}/cmake/kobo/syntax-headers.cmake")
+kobo_syntax_headers(RECORD "${KOBALT_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}")
 kobalt_add_core_modules(Qt6)
 add_dependencies(kobalt_support kobalt-build-info)
 

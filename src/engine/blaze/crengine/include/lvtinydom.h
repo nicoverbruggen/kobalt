@@ -2831,6 +2831,7 @@ class TextLangCfg;
 
 class ldomDocument : public lxmlDocBase
 {
+    friend struct ldomNode; // Blaze: route layout writes through the active slice.
     friend class ldomDocumentWriter;
     friend class ldomDocumentWriterFilter;
 private:
@@ -2879,7 +2880,16 @@ private:
     std::unordered_map<lUInt32, int> _koblazeChapterWritingModes;
     // Blaze: original render method of each node changed by layout. An alternate
     // layout may have no record of these changes.
-    std::unordered_map<lUInt32, lUInt8> _koblazeChangedMethods;
+    struct SliceMethods {
+        std::unordered_map<lUInt32, lUInt8> sparse;
+        // Blaze: a private slice allocates its whole history at admission.
+        // On publication the document takes the array until the next layout.
+        std::vector<lUInt8> indexed;
+        void clear() {
+            sparse.clear();
+            indexed.clear();
+        }
+    } _koblazeChangedMethods;
     bool _koblazeChangedMethodsKnown = false;
     bool _koblazeRelayout = false;
 #if USE_LIBUNIBREAK == 1
@@ -2905,7 +2915,7 @@ private:
         css_style_ref_t style;
         lvdom_element_render_method method;
     };
-    // Blaze: Alternate layouts retain styles as well as geometry. Chapter-slice snapshots below reuse the current styles.
+    // Blaze: Alternate layouts retain all styles as well as geometry.
     struct LayoutSnapshot {
         std::vector<LayoutNode> nodes;
         SerialBuf pages;
@@ -2916,21 +2926,36 @@ private:
     };
     std::unique_ptr<LayoutSnapshot> _alternateLayout;
     // Blaze: the layout that koblazeSaveLayout() kept: the geometry and
-    // the layout method of every element, the pages and the slice. The
-    // styles are not part of it: they stay as they are.
+    // the layout method of every element, the pages and the slice. Layout
+    // can still replace individual styles without a full style pass.
     struct KoblazeSavedLayout {
         std::vector<lvdomElementFormatRec> rects;
         std::vector<lUInt8> methods;
+        // Blaze: an empty index selects the dense snapshot. Otherwise this
+        // is the new layout. Zero inherits, -1 masks a rectangle, and a
+        // positive entry names a private record (one-based).
+        std::vector<int> index;
+        static constexpr lUInt8 unchanged = 0xff;
+        bool rejected = false;
+        void writeRect( size_t item, const lvdomElementFormatRec * rect );
+        std::unordered_map<lUInt32, css_style_ref_t> styles;
         SerialBuf pages;
         DocFileHeader header;
         int elements, texts;
         int sliceFirst, sliceLast, spineItemChars, sliceNextEnd;
-        bool sliceHasFloats;
-        std::unordered_map<lUInt32, lUInt8> changedMethods;
+        bool sliceHasFloats, keepAfter, keepStartMargin, hadStartMargin;
+        ldomNode * firstBlock;
+        int keepEnd;
+        bool keepNext;
+        SliceMethods changedMethods;
         bool changedMethodsKnown;
-        KoblazeSavedLayout(int pageBytes) : pages(pageBytes, false) {}
+        KoblazeSavedLayout(int pageBytes) : pages(pageBytes) {}
     };
     std::unique_ptr<KoblazeSavedLayout> _koblazeSavedLayout;
+    KoblazeSavedLayout * koblazeCandidate() const {
+        return _koblazeSavedLayout && !_koblazeSavedLayout->index.empty()
+                ? _koblazeSavedLayout.get() : NULL;
+    }
 
     // Blaze: the rows of each child of the node that holds the spine items,
     // so a lookup or a draw starts at the right child. See child_rows.cpp.
@@ -3090,7 +3115,17 @@ public:
     bool koblazeSliceHasFloats() const { return _koblazeSliceHasFloats; }
     /// Blaze: keeps the current layout aside. False when the document has
     /// no layout. A full style pass drops what was kept.
-    bool koblazeSaveLayout();
+    bool koblazeSaveLayout( size_t candidateBytes = 0 );
+    /// Blaze: publish only after the render and all its accessors have ended.
+    bool koblazeAcceptLayout();
+    bool koblazeLayoutRejected() const {
+        return _koblazeSavedLayout && _koblazeSavedLayout->rejected;
+    }
+    /// Blaze: keep the original style once, including across margin retries.
+    void koblazeRememberStyle( lUInt32 index ) {
+        if ( _koblazeSavedLayout )
+            _koblazeSavedLayout->styles.emplace( index, _styles.get(getNodeStyleIndex(index)) );
+    }
     /// Blaze: brings back the layout that koblazeSaveLayout() kept, after
     /// a layout with the same styles was stopped or is not wanted. False
     /// when nothing was kept or the tree changed; render again then.

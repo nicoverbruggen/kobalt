@@ -12,8 +12,12 @@
 lvdom_element_render_method ldomDocument::koblazeSourceMethod( ldomNode * node, lvdom_element_render_method method ) const
 {
     if ( method == erm_invisible && _koblazeChangedMethodsKnown ) {
-        const auto found = _koblazeChangedMethods.find( node->getDataIndex() );
-        if ( found != _koblazeChangedMethods.end() )
+        const auto & history = _koblazeChangedMethods;
+        const size_t item = node->getDataIndex() >> 4;
+        if ( item < history.indexed.size() && history.indexed[item] != KoblazeSavedLayout::unchanged )
+            return (lvdom_element_render_method)history.indexed[item];
+        const auto found = history.sparse.find( node->getDataIndex() );
+        if ( found != history.sparse.end() )
             return (lvdom_element_render_method)found->second;
     }
     return method;
@@ -21,7 +25,19 @@ lvdom_element_render_method ldomDocument::koblazeSourceMethod( ldomNode * node, 
 
 void ldomDocument::koblazeChangeRendMethod( ldomNode * node, lvdom_element_render_method method )
 {
-    _koblazeChangedMethods.emplace( node->getDataIndex(), (lUInt8)node->getRendMethod() );
+    auto & history = _koblazeChangedMethods;
+    if ( history.indexed.empty() )
+        history.sparse.emplace( node->getDataIndex(), (lUInt8)node->getRendMethod() );
+    else {
+        const size_t item = node->getDataIndex() >> 4;
+        if ( item >= history.indexed.size() ) {
+            if ( auto * candidate = koblazeCandidate() )
+                candidate->rejected = true;
+            return;
+        }
+        if ( history.indexed[item] == KoblazeSavedLayout::unchanged )
+            history.indexed[item] = (lUInt8)node->getRendMethod();
+    }
     node->setRendMethod( method );
 }
 
@@ -29,9 +45,19 @@ bool ldomDocument::koblazeRelayout()
 {
     if ( !_koblazeChangedMethodsKnown )
         return false;
-    for ( const auto & change : _koblazeChangedMethods )
+    auto & history = _koblazeChangedMethods;
+    for ( const auto & change : history.sparse )
         getTinyNode( change.first )->setRendMethod( (lvdom_element_render_method)change.second );
-    _koblazeChangedMethods.clear();
+    history.sparse.clear();
+    for ( size_t i = 0; i < history.indexed.size(); ++i ) {
+        if ( history.indexed[i] == KoblazeSavedLayout::unchanged )
+            continue;
+        ldomNode * node = &_elemList[i >> TNC_PART_SHIFT][i & TNC_PART_MASK];
+        node->setRendMethod( (lvdom_element_render_method)history.indexed[i] );
+        history.indexed[i] = KoblazeSavedLayout::unchanged;
+    }
+    if ( !koblazeCandidate() )
+        std::vector<lUInt8>().swap(history.indexed);
     // A full render clears these with the styles.
     _renderedBlockCache.clear();
     resetNodeNumberingProps();
@@ -39,20 +65,67 @@ bool ldomDocument::koblazeRelayout()
     return true;
 }
 
-bool ldomDocument::koblazeSaveLayout()
+void ldomDocument::KoblazeSavedLayout::writeRect( size_t item, const lvdomElementFormatRec * rect )
 {
-    _koblazeSavedLayout.reset();
-    if ( !_rendered || _partial_rerendering_enabled || _pagesData.error() )
+    // RenderRectAccessor can write from its destructor during cancellation.
+    // Never allocate or throw here. The next safe stop check sees rejection.
+    if ( rejected || item >= index.size() ) {
+        rejected = true;
+        return;
+    }
+    int & slot = index[item];
+    if ( slot > 0 ) {
+        if ( rect )
+            rects[slot - 1] = *rect;
+        else
+            rects[slot - 1].clear();
+    }
+    else if ( !rect )
+        slot = -1;
+    else if ( rects.size() < rects.capacity() ) {
+        rects.push_back(*rect);
+        slot = (int)rects.size();
+    }
+    else
+        rejected = true;
+}
+
+bool ldomDocument::koblazeSaveLayout( size_t candidateBytes )
+{
+    if ( _koblazeSavedLayout || !_rendered || _partial_rerendering_enabled || _pagesData.error() )
         return false;
+    const size_t count = size_t(_elemCount) + 1;
+    size_t records = 0;
+    if ( candidateBytes ) {
+        // Keep the original history by moving it and charge the fixed-size
+        // replacement, both indexes and the copy of the displayed pages.
+        // Relayout reuses the active page buffer without growing it.
+        if ( !_koblazeChangedMethodsKnown || _koblazeSliceLast <= 0 )
+            return false;
+        const size_t base = sizeof(KoblazeSavedLayout) + _pagesData.size()
+                + count * (sizeof(int) + 2 * sizeof(lUInt8));
+        if ( candidateBytes <= base )
+            return false;
+        records = std::min(count, (candidateBytes - base) / sizeof(lvdomElementFormatRec));
+        if ( !records )
+            return false;
+    }
     std::unique_ptr<KoblazeSavedLayout> saved( new KoblazeSavedLayout(_pagesData.size()) );
-    saved->rects.resize(_elemCount + 1);
-    saved->methods.resize(_elemCount + 1);
-    for ( int i = 0; i <= _elemCount; ++i ) {
-        ldomNode * node = &_elemList[i >> TNC_PART_SHIFT][i & TNC_PART_MASK];
-        if ( !node->isElement() )
-            continue;
-        node->getRenderData(saved->rects[i]);
-        saved->methods[i] = (lUInt8)node->getRendMethod();
+    if ( candidateBytes ) {
+        saved->index.resize(count);
+        saved->methods.assign(count, KoblazeSavedLayout::unchanged);
+        saved->rects.reserve(records);
+    }
+    else {
+        saved->rects.resize(count);
+        saved->methods.resize(count);
+        for ( int i = 0; i <= _elemCount; ++i ) {
+            ldomNode * node = &_elemList[i >> TNC_PART_SHIFT][i & TNC_PART_MASK];
+            if ( !node->isElement() )
+                continue;
+            node->getRenderData(saved->rects[i]);
+            saved->methods[i] = (lUInt8)node->getRendMethod();
+        }
     }
     saved->pages << _pagesData;
     if ( saved->pages.error() )
@@ -65,9 +138,61 @@ bool ldomDocument::koblazeSaveLayout()
     saved->spineItemChars = _koblazeSpineItemChars;
     saved->sliceNextEnd = _koblazeSliceNextEnd;
     saved->sliceHasFloats = _koblazeSliceHasFloats;
-    saved->changedMethods = _koblazeChangedMethods;
+    saved->keepAfter = _koblazeSliceKeepAfter;
+    saved->keepStartMargin = _koblazeKeepSliceStartMargin;
+    saved->hadStartMargin = _koblazeSliceHadStartMargin;
+    saved->firstBlock = _koblazeFirstBlock;
+    saved->keepEnd = _koblazeKeepEnd;
+    saved->keepNext = _koblazeKeepNext;
+    if ( candidateBytes ) {
+        // Copy the original methods into bounded storage before switching.
+        // A second candidate can follow an accepted one without a relayout.
+        SliceMethods next;
+        next.indexed.assign(count, KoblazeSavedLayout::unchanged);
+        if ( !_koblazeChangedMethods.indexed.empty() ) {
+            if ( _koblazeChangedMethods.indexed.size() != count )
+                return false;
+            std::copy(_koblazeChangedMethods.indexed.begin(), _koblazeChangedMethods.indexed.end(),
+                      next.indexed.begin());
+        }
+        for ( const auto & change : _koblazeChangedMethods.sparse ) {
+            const size_t item = change.first >> 4;
+            if ( item >= count )
+                return false;
+            next.indexed[item] = change.second;
+        }
+        saved->changedMethods = std::move(_koblazeChangedMethods);
+        _koblazeChangedMethods = std::move(next);
+    }
+    else
+        saved->changedMethods = _koblazeChangedMethods;
     saved->changedMethodsKnown = _koblazeChangedMethodsKnown;
     _koblazeSavedLayout = std::move(saved);
+    return true;
+}
+
+bool ldomDocument::koblazeAcceptLayout()
+{
+    if ( !_koblazeSavedLayout || _koblazeSavedLayout->rejected
+            || _koblazeSavedLayout->elements != _elemCount || _koblazeSavedLayout->texts != _textCount )
+        return false;
+    std::unique_ptr<KoblazeSavedLayout> saved = std::move(_koblazeSavedLayout);
+    if ( saved->index.empty() )
+        return true;
+    // Switch back to the ordinary stores before writing through node APIs.
+    for ( int i = 0; i <= _elemCount; ++i ) {
+        const int slot = saved->index[i];
+        const lUInt8 method = saved->methods[i];
+        if ( !slot && method == KoblazeSavedLayout::unchanged )
+            continue;
+        ldomNode * node = &_elemList[i >> TNC_PART_SHIFT][i & TNC_PART_MASK];
+        if ( slot > 0 )
+            node->setRenderData(saved->rects[slot - 1]);
+        else if ( slot < 0 )
+            node->clearRenderData();
+        if ( method != KoblazeSavedLayout::unchanged )
+            node->setRendMethod((lvdom_element_render_method)method);
+    }
     return true;
 }
 
@@ -80,14 +205,28 @@ bool ldomDocument::koblazeRestoreLayout( LVRendPageList * pages )
         return false;
     clearRendBlockCache();
     resetNodeNumberingProps();
-    for ( int i = 0; i <= _elemCount; ++i ) {
-        ldomNode * node = &_elemList[i >> TNC_PART_SHIFT][i & TNC_PART_MASK];
-        if ( !node->isElement() )
-            continue;
-        node->setRenderData(saved->rects[i]);
-        node->setRendMethod((lvdom_element_render_method)saved->methods[i]);
+    koblazeDropChildRows();
+    _koblazeChapterWritingModes.clear();
+    for ( auto & style : saved->styles ) {
+        if ( style.second.isNull() ) {
+            // No style had been assigned. Zero is the empty index. Interning
+            // a null style would compare absent records on the next restore.
+            _styles.release(getNodeStyleIndex(style.first));
+            setNodeStyleIndex(style.first, 0);
+        }
+        else
+            setNodeStyle( style.first, style.second );
     }
-    _koblazeChangedMethods = saved->changedMethods;
+    if ( saved->index.empty() ) {
+        for ( int i = 0; i <= _elemCount; ++i ) {
+            ldomNode * node = &_elemList[i >> TNC_PART_SHIFT][i & TNC_PART_MASK];
+            if ( !node->isElement() )
+                continue;
+            node->setRenderData(saved->rects[i]);
+            node->setRendMethod((lvdom_element_render_method)saved->methods[i]);
+        }
+    }
+    _koblazeChangedMethods = std::move(saved->changedMethods);
     _koblazeChangedMethodsKnown = saved->changedMethodsKnown;
     _koblazeRelayout = false;
     _koblazeSliceFirst = saved->sliceFirst;
@@ -95,6 +234,12 @@ bool ldomDocument::koblazeRestoreLayout( LVRendPageList * pages )
     _koblazeSpineItemChars = saved->spineItemChars;
     _koblazeSliceNextEnd = saved->sliceNextEnd;
     _koblazeSliceHasFloats = saved->sliceHasFloats;
+    _koblazeSliceKeepAfter = saved->keepAfter;
+    _koblazeKeepSliceStartMargin = saved->keepStartMargin;
+    _koblazeSliceHadStartMargin = saved->hadStartMargin;
+    _koblazeFirstBlock = saved->firstBlock;
+    _koblazeKeepEnd = saved->keepEnd;
+    _koblazeKeepNext = saved->keepNext;
     _pagesData.swap(saved->pages);
     _hdr = saved->header;
     _nodeStyleHash = 0;
@@ -435,8 +580,8 @@ bool LVDocView::swapLayout() {
     return true;
 }
 
-bool LVDocView::koblazeSaveLayout() {
-    return m_doc && m_is_rendered && m_doc->koblazeSaveLayout();
+bool LVDocView::koblazeSaveLayout( size_t candidateBytes ) {
+    return m_doc && m_is_rendered && m_doc->koblazeSaveLayout(candidateBytes);
 }
 
 bool LVDocView::koblazeRestoreLayout() {

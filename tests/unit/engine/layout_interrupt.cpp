@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <initializer_list>
 #include <random>
+#include <lvrend.h>
 #include <lvtextfm.h>
 #if __has_include(<koblaze.h>)
 #  include <koblaze.h>
@@ -445,6 +446,87 @@ void cancelledPageSplit()
             "The retry did not produce a restorable page list");
 }
 
+// A slice can replace the same node's style more than once, for example
+// when resolving a percentage width or retrying the first block's margin.
+void restoreLayoutStyles()
+{
+    EngineDocument reader(test::readerFonts());
+    open(reader, test::engineBook(false, 1, 30));
+    auto &view = ReaderLocationProbe::view(reader);
+    auto *node = view.getDocument()->getRootNode();
+    const auto original = node->getStyle();
+    require(!original.isNull() && view.koblazeSaveLayout(), "Cannot save the styled page");
+    for (int width : { 41, 73 }) {
+        css_style_ref_t changed(new css_style_rec_t);
+        copystyle(node->getStyle(), changed);
+        changed->width = css_length_t(css_val_px, width * 256);
+        node->setStyle(changed);
+        require(node->getStyle()->width.value == width * 256, "The new width was ignored");
+    }
+    require(view.koblazeRestoreLayout() && node->getStyle().get() == original.get(),
+            "The cancelled layout left its width on the displayed tree");
+
+    // Two previously unstyled elements must return to having no style.
+    // A null reference cannot be interned like an ordinary style record.
+    const auto tag = view.getDocument()->getElementNameIndex("span");
+    auto *one = node->insertChildElement(tag);
+    auto *two = node->insertChildElement(tag);
+    require(one->getStyle().isNull() && two->getStyle().isNull() && view.koblazeSaveLayout(),
+            "Cannot save elements without a style");
+    auto assigned = original;
+    one->setStyle(assigned);
+    two->setStyle(assigned);
+    require(view.koblazeRestoreLayout() && one->getStyle().isNull() && two->getStyle().isNull(),
+            "A cancelled layout left a new style on an unstyled node");
+}
+
+void privateSliceWrites()
+{
+    EngineDocument reader(test::readerFonts());
+    open(reader, test::engineBook(false, 1, 120));
+    reader.setChapterSlices(1);
+    require(reader.showSpineItems(0, 0) && reader.go(0), "Cannot display a slice");
+    auto &view = ReaderLocationProbe::view(reader);
+    auto *doc = view.getDocument();
+    auto *root = doc->getRootNode();
+    constexpr size_t budget = 1024 * 1024;
+    for (bool persistent : { true, false }) {
+        auto *node = persistent ? root->persist() : root->modify();
+        const auto method = node->getRendMethod();
+        const int width = RenderRectAccessor(node).getWidth();
+        require(method != erm_invisible && width > 0 && view.koblazeSaveLayout(budget),
+                "The displayed root needs a rectangle and a rendering method");
+        node->clearRenderData();
+        require(!RenderRectAccessor(node).getWidth(), "A cleared rectangle reappeared");
+        {
+            RenderRectAccessor delayed(node);
+            delayed.setWidth(71);
+            delayed.push();
+            delayed.setWidth(97);
+        }
+        require(RenderRectAccessor(node).getWidth() == 97, "A delayed rectangle write was lost");
+        node->setRendMethod(erm_invisible);
+        require(node->getRendMethod() == erm_invisible && !RenderRectAccessor(node).getWidth(),
+                "A hidden block kept its old geometry");
+        node->setRendMethod(method);
+        require(!RenderRectAccessor(node).getWidth(), "An excluded rectangle resurfaced");
+        node->clearRenderDataRecursive();
+        require(view.koblazeRestoreLayout() && node->getRendMethod() == method
+                        && RenderRectAccessor(node).getWidth() == width,
+                "A private clear or rendering method escaped after cancellation");
+    }
+
+    const auto style = root->getStyle();
+    require(view.koblazeSaveLayout(budget), "Cannot start a private layout");
+    css_style_ref_t changed(new css_style_rec_t);
+    copystyle(style, changed);
+    changed->width = css_length_t(css_val_px, 71 * 256);
+    root->setStyle(changed);
+    require(doc->koblazeLayoutRejected() && !doc->koblazeAcceptLayout()
+                    && root->getStyle().get() == style.get() && view.koblazeRestoreLayout(),
+            "A style replacement must defer private layout without changing the displayed tree");
+}
+
 // A style pass can stop with a fragment stylesheet active after the old page geometry was saved.
 void cancelledStylesDiscardSavedLayout()
 {
@@ -581,6 +663,8 @@ int main(int argc, char **argv)
     }
     koblazeSetCancelCheck(nullptr, nullptr);
     interruptedViewportChange();
+    restoreLayoutStyles();
+    privateSliceWrites();
     cancelledStylesDiscardSavedLayout();
     pageSplitterTrial();
     rejectedPageList();

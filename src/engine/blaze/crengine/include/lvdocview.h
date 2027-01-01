@@ -587,7 +587,7 @@ public:
     /// restore the alternate layout and invalidate view-derived navigation data
     bool swapLayout();
     /// Blaze: see ldomDocument::koblazeSaveLayout() and koblazeRestoreLayout().
-    bool koblazeSaveLayout();
+    bool koblazeSaveLayout( size_t candidateBytes = 0 );
     bool koblazeRestoreLayout();
     /// invalidate document data, request reload
     void requestReload();

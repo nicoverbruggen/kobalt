@@ -6119,6 +6119,9 @@ bool ldomDocument::render( LVRendPageList * pages, LVDocViewCallback * callback,
     }
     bool was_just_rendered_from_cache = _just_rendered_from_cache; // cleared by checkRenderContext()
     if ( !checkRenderContext() ) {
+        // Blaze: the private slice cannot cross a style pass or a tree change.
+        if ( koblazeCandidate() )
+            throw KoblazeRenderCancelled();
         // Blaze: saved page geometry belongs to the styles that are about to change.
         _koblazeSavedLayout.reset();
         // Remember these, in case we later do partial rerenderings
@@ -6297,7 +6300,18 @@ bool ldomDocument::render( LVRendPageList * pages, LVDocViewCallback * callback,
             }
             updateRenderContext();
             _pagesData.reset();
-            pages->serialize( _pagesData );
+            if ( auto * candidate = koblazeCandidate() ) {
+                // Blaze: borrow the existing buffer without allowing growth.
+                // A larger page list needs a later foreground render.
+                SerialBuf bounded(_pagesData.buf(), _pagesData.size());
+                if ( !pages->serialize(bounded) ) {
+                    candidate->rejected = true;
+                    throw KoblazeRenderCancelled();
+                }
+                _pagesData.setPos(bounded.pos());
+            }
+            else
+                pages->serialize( _pagesData );
         }
         catch ( const KoblazeRenderCancelled & ) {
             // Forget the render context of the last complete layout, so the
@@ -22015,7 +22029,27 @@ void ldomNode::getRenderData( lvdomElementFormatRec & dst)
         dst.clear();
         return;
     }
-    getDocument()->_rectStorage.getRendRectData(_handle._dataIndex, &dst);
+    // Blaze: use the same sequential element index as _rectStorage. A
+    // cleared block must not inherit the displayed slice's rectangle.
+    ldomDocument * doc = getDocument();
+    if ( auto * candidate = doc->koblazeCandidate() ) {
+        const size_t item = _handle._dataIndex >> 4;
+        if ( item >= candidate->index.size() ) {
+            candidate->rejected = true;
+            dst.clear();
+            return;
+        }
+        const int slot = candidate->index[item];
+        if ( slot > 0 ) {
+            dst = candidate->rects[slot - 1];
+            return;
+        }
+        if ( slot < 0 ) {
+            dst.clear();
+            return;
+        }
+    }
+    doc->_rectStorage.getRendRectData(_handle._dataIndex, &dst);
 }
 
 /// sets new value for render data structure
@@ -22024,8 +22058,13 @@ void ldomNode::setRenderData( lvdomElementFormatRec & newData)
     ASSERT_NODE_NOT_NULL;
     if ( !isElement() )
         return;
-    getDocument()->_rectStorage.setRendRectData(_handle._dataIndex, &newData);
-    getDocument()->koblazeLayoutChanged(this);
+    // Blaze: delayed RenderRectAccessor writes follow the same route.
+    ldomDocument * doc = getDocument();
+    if ( auto * candidate = doc->koblazeCandidate() )
+        candidate->writeRect(_handle._dataIndex >> 4, &newData);
+    else
+        doc->_rectStorage.setRendRectData(_handle._dataIndex, &newData);
+    doc->koblazeLayoutChanged(this);
 }
 
 /// sets node rendering structure pointer
@@ -22034,9 +22073,15 @@ void ldomNode::clearRenderData()
     ASSERT_NODE_NOT_NULL;
     if ( !isElement() )
         return;
-    lvdomElementFormatRec rec;
-    getDocument()->_rectStorage.setRendRectData(_handle._dataIndex, &rec);
-    getDocument()->koblazeLayoutChanged(this);
+    // Blaze: a clear is an explicit write, even on a previously untouched node.
+    ldomDocument * doc = getDocument();
+    if ( auto * candidate = doc->koblazeCandidate() )
+        candidate->writeRect(_handle._dataIndex >> 4, NULL);
+    else {
+        lvdomElementFormatRec rec;
+        doc->_rectStorage.setRendRectData(_handle._dataIndex, &rec);
+    }
+    doc->koblazeLayoutChanged(this);
 }
 /// reset node rendering structure pointer for sub-tree
 void ldomNode::clearRenderDataRecursive()
@@ -22044,9 +22089,7 @@ void ldomNode::clearRenderDataRecursive()
     ASSERT_NODE_NOT_NULL;
     if ( !isElement() )
         return;
-    lvdomElementFormatRec rec;
-    getDocument()->_rectStorage.setRendRectData(_handle._dataIndex, &rec);
-    getDocument()->koblazeLayoutChanged(this);
+    clearRenderData(); // Blaze: include recursive clears in the active slice.
     int cnt = getChildCount();
     for (int i=0; i<cnt; i++) {
         ldomNode * child = getChildNode( i );
@@ -22604,6 +22647,14 @@ lvdom_element_render_method ldomNode::getRendMethod()
     ASSERT_NODE_NOT_NULL;
     if ( isElement() ) {
 #if BUILD_LITE!=1
+        // Blaze: a candidate covers both persistent and ordinary nodes.
+        if ( auto * candidate = getDocument()->koblazeCandidate() ) {
+            const size_t item = _handle._dataIndex >> 4;
+            if ( item >= candidate->methods.size() )
+                candidate->rejected = true;
+            else if ( candidate->methods[item] != ldomDocument::KoblazeSavedLayout::unchanged )
+                return (lvdom_element_render_method)candidate->methods[item];
+        }
         if ( !isPersistent() ) {
 #endif
             return NPELEM->_rendMethod;
@@ -22623,6 +22674,19 @@ void ldomNode::setRendMethod( lvdom_element_render_method method )
     ASSERT_NODE_NOT_NULL;
     if ( isElement() ) {
 #if BUILD_LITE!=1
+        // Blaze: keep a hidden block's old position out of the candidate.
+        if ( auto * candidate = getDocument()->koblazeCandidate() ) {
+            const size_t item = _handle._dataIndex >> 4;
+            if ( item >= candidate->methods.size() ) {
+                candidate->rejected = true;
+                return;
+            }
+            candidate->methods[item] = (lUInt8)method;
+            if ( method == erm_invisible )
+                candidate->writeRect(item, NULL);
+            getDocument()->koblazeLayoutChanged(this);
+            return;
+        }
         if ( !isPersistent() ) {
 #endif
             NPELEM->_rendMethod = method;
@@ -22674,6 +22738,12 @@ void ldomNode::setStyle( css_style_ref_t & style )
 {
     ASSERT_NODE_NOT_NULL;
     if  ( isElement() ) {
+        // Blaze: a slice can replace styles during layout, e.g. collapsed borders.
+        if ( auto * candidate = getDocument()->koblazeCandidate() ) {
+            candidate->rejected = true;
+            return;
+        }
+        getDocument()->koblazeRememberStyle( _handle._dataIndex );
         getDocument()->setNodeStyle( _handle._dataIndex, style );
     }
 }

@@ -2000,7 +2000,11 @@ In Kobalt, the check asks whether other work waits for the engine. That is how a
 
 ### Keeping a layout while trying the next one
 
-`koblazeSaveLayout()` keeps the current layout aside: the geometry and layout method of every element, the pages and the slice, with what the layout found out about its end. Styles are not part of it. `koblazeRestoreLayout()` brings it back. Kobalt uses this near the end of a slice, and at its start when the user turns back. It lays out the next or the previous slice in idle time, and if the user turns a page meanwhile, that layout stops and the current slice comes back. The turn does not wait for a layout that it did not need yet.
+`koblazeSaveLayout()` keeps the current layout while Kobalt prepares the next or previous slice in idle time. If the reader turns a page, `koblazeRestoreLayout()` restores the displayed pages, block geometry, rendering methods, margin and break decisions. It invalidates the indexes built from the discarded layout.
+
+Even when the stylesheet stays the same, layout can replace a node’s style to collapse table borders, adjust a float or resolve image dimensions. The first call to `ldomNode::setStyle` on each affected element keeps the original style reference until the layout is accepted or discarded. Restoration puts an unstyled node back at index zero. The style cache compares records by value and cannot compare two absent records. The regression test changes a width twice and restores two previously unstyled elements. The recorded upstream revision has no slice snapshots.
+
+Native tests can pass a byte budget to `koblazeSaveLayout` for an alternative on the same styled tree. This path keeps new rectangles and rendering methods private. A missing record inherits the old rectangle. Clearing an element or excluding a block masks its old geometry. Both ordinary and persistent elements consult the same method table. The budget covers the saved page buffer, both indexes, a fixed array for the original methods and the rectangle pool. The document moves its existing method history aside until acceptance or rollback. The candidate serializes pages into the existing buffer without growing it. An unsupported style write, an exhausted rectangle pool or a larger serialization rejects the candidate. This limits the private geometry storage only. The formatter, live page list and reader caches have their own allocations. A delayed write from a `RenderRectAccessor` destructor cannot throw. The reader checks for rejection after layout and relocation, then commits the records or restores the saved pages. The ordinary reader still uses the full snapshot.
 
 ### Building the whole book in the background
 
@@ -2093,9 +2097,9 @@ The host selects a character range of each spine item. The block renderer calls 
 
 **Summary:** a document can keep its layout aside, restore it, or swap between two layouts without a new render.
 
-`koblazeSaveLayout` keeps the geometry, the layout method of every element, the pages and the slice. `koblazeRestoreLayout` brings it back after a stopped or unwanted layout. Alternate layouts also keep their styles. A full style pass drops what was kept.
+`koblazeSaveLayout` keeps the geometry, the layout method of every element, the pages and the slice. It retains styles only for nodes that layout changes. `koblazeRestoreLayout` brings them back after a stopped or unwanted layout. Alternate layouts retain every style. A full style pass drops the slice snapshot.
 
-**Code:** `koblazeSaveLayout`, `koblazeRestoreLayout` and `LayoutSnapshot` in [lvtinydom.h](crengine/include/lvtinydom.h), and [chapter_layout.cpp](extensions/chapter_layout.cpp).
+**Code:** `koblazeSaveLayout`, `koblazeRestoreLayout` and `LayoutSnapshot` in [lvtinydom.h](crengine/include/lvtinydom.h), `ldomNode::setStyle` in [lvtinydom.cpp](crengine/src/lvtinydom.cpp) and [chapter_layout.cpp](extensions/chapter_layout.cpp).
 
 **Upstream:** not upstream.
 

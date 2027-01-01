@@ -101,6 +101,27 @@ void checkWrappedLineTint()
 void checkPrivateTextDrawing()
 {
     using namespace kobalt::ui;
+    {
+        // Recent Books on a 1072 px reader. The second line starts with a Latin name.
+        const auto title = QStringLiteral("تعلم لغة البرمجة Python بسهولة");
+        const auto face = brandFontForText(30, title);
+        QImage caption(178, 180, QImage::Format_ARGB32_Premultiplied);
+        caption.fill(Qt::transparent);
+        QPainter painter(&caption);
+        painter.setFont(face);
+        QVector<QRect> lines;
+        drawWrappedInterfaceText(painter, caption.rect(), title, Qt::AlignLeft | Qt::AlignTop, 3, 0,
+                                 &lines);
+        painter.end();
+        const auto rtl = renderPrivateText(QStringLiteral("Python بسهولة"), face, -1, {}, {},
+                                           PrivateTextEmphasis::Synthetic, Qt::RightToLeft);
+        require(lines.size() == 2 && lines.last().width() == rtl.advance,
+                "Recent Books fixture did not wrap before Python");
+        const auto actual = caption.copy(lines.last());
+        const auto expected = referenceTint(rtl.image, Qt::black);
+        require(actual.copy(visibleInk(actual)) == expected.copy(visibleInk(expected)),
+                "Wrapped book title lost its RTL direction on the second line");
+    }
     const auto font = interfaceFont(32);
     const QString text = QStringLiteral("Glyphs");
     const auto line = renderPrivateText(text, font);

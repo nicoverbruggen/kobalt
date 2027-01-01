@@ -508,7 +508,8 @@ void drawWrappedInterfaceText(QPainter &painter, const QRect &bounds, const QStr
     painter.setClipRect(bounds, Qt::IntersectClip);
     const auto ink = painter.pen().color();
     for (const auto &line : lines) {
-        const auto rendered = renderPrivateText(line.text, painter.font());
+        const auto rendered = renderPrivateText(line.text, painter.font(), -1, {}, {},
+                                                PrivateTextEmphasis::Synthetic, line.direction);
         if (rendered.image.isNull())
             continue;
         const auto visual = QStyle::visualAlignment(line.direction, alignment);

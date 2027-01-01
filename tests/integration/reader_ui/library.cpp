@@ -191,7 +191,10 @@ void ReaderUiTests::libraryTransfer()
     QCOMPARE(scan->text(), strings::get("transfer.scan"));
     QCOMPARE(manual->text(), strings::get("transfer.manual"));
     const bool stacked = manual->y() > qr->geometry().bottom();
-    QVERIFY(stacked || scan->x() < manual->x());
+    if (!stacked) {
+        QCOMPARE(scan->geometry().center().y(), manual->geometry().center().y());
+        QVERIFY(scan->x() < manual->x());
+    }
     auto *open = dialog->findChild<QLabel *>("transferOpen");
     QVERIFY(open);
     const auto pairingOffset = [&] {

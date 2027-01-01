@@ -504,12 +504,47 @@ void DesktopTests::readerReleasesClosedBook()
     QVERIFY(open(copy));
     QVERIFY(leave());
 
-    // A replacement at the same path must open its own publication.
-    const auto previous = controller.lastBook().value("title");
-    QVERIFY(QFile::remove(copy));
-    QVERIFY(writeBook(directory.path(), "copy.epub", test::lookupBook()));
+    // Replace a book at its original path while its reader has released storage for USB.
+    controller.setDocumentCacheDirectory(paths.documentCache());
+    controller.setOpeningResources([&](OpenRequest &request) { access = request.lease; });
     QVERIFY(open(copy));
-    QTRY_VERIFY(controller.lastBook().value("title") != previous);
+    QVERIFY(!access.expired());
+    controller.setOpeningResources({});
+    controller.window()->automation().scriptedPageButton(1);
+    QTRY_VERIFY(controller.window()->readyForPresentation() && position() != start);
+    const auto oldPosition = position();
+    const auto identity = QUrl::fromLocalFile(copy).toString();
+    const auto oldFingerprint =
+            controller.window()->automation().inspect().value("fingerprint").toString();
+    QVERIFY(!oldFingerprint.isEmpty());
+    QSignalSpy replacementHandoff(&controller, &ReaderLifecycleController::closed);
+    controller.requestClose(ReaderLifecycleController::CloseReason::Usb);
+    QTRY_COMPARE_WITH_TIMEOUT(replacementHandoff.count(), 1, 10000);
+    QVERIFY(controller.idle() && access.expired());
+    QCOMPARE(storage::readBookState(paths, identity).object.value("position"), oldPosition);
+
+    {
+        storage::closeProfile(true);
+        const auto reopenStorage = qScopeGuard([] { storage::reopenProfile(); });
+        QVERIFY(QFile::remove(copy));
+        auto replacement = test::lookupBook();
+        replacement["one.xhtml"].replace("Hello, world!", "Remountmarker");
+        QVERIFY(writeBook(directory.path(), "copy.epub", replacement));
+    }
+    QVERIFY(open(copy));
+    const auto reopened = controller.window()->automation().inspect();
+    const auto fingerprint = reopened.value("fingerprint").toString();
+    QVERIFY(!fingerprint.isEmpty() && fingerprint != oldFingerprint);
+    QVERIFY(position() != oldPosition);
+    QCOMPARE(reopened.value("page").toInt(-1), 0);
+    const auto marker = std::make_shared<std::optional<QPoint>>();
+    controller.window()->automation().locateText("Remountmarker",
+                                                 [marker](QPoint point) { *marker = point; });
+    QTRY_VERIFY(marker->has_value());
+    QVERIFY(marker->value().x() >= 0);
+    QVERIFY(leave());
+    QCOMPARE(storage::readBookState(paths, identity).object.value("fingerprint").toString(),
+             fingerprint);
 }
 
 // Checks that a host with a parsed-book folder saves the book
@@ -597,6 +632,9 @@ void DesktopTests::readerFindsMovedBook()
         QCOMPARE(initial.value("document_fingerprint").toString().toLatin1(), contentKey);
 
         SavedWord word;
+        const bool verifyMarks = legacy && suffix == "txt";
+        Highlight originalHighlight;
+        Bookmark originalBookmark;
         if (legacy || contentOnly) {
             // Simulate records created with only one of the two keys.
             profile.reset();
@@ -617,6 +655,34 @@ void DesktopTests::readerFindsMovedBook()
             bookmarks.setBookmarks(
                     { { passage, {}, "The boat", QDateTime::currentDateTimeUtc() } });
             QVERIFY(bookmarks.save());
+            if (verifyMarks) {
+                QVERIFY(bookmarks.load());
+                QCOMPARE(bookmarks.bookmarks().size(), 1);
+                originalBookmark = bookmarks.bookmarks().first();
+                QVERIFY(!originalBookmark.localId.isEmpty());
+                HighlightStore highlights(profile->paths.annotations(), identity, fingerprint,
+                                          "Lake", profile->paths.database());
+                originalHighlight = { "kept-highlight",
+                                      start.toString(),
+                                      passage,
+                                      "The boat drifted slowly across the lake.",
+                                      {},
+                                      QDateTime::currentDateTimeUtc() };
+                originalHighlight.style = "underline";
+                originalHighlight.note = "Café — 12";
+                highlights.setHighlights({ originalHighlight });
+                QVERIFY(highlights.save());
+
+                word.word = "boat";
+                word.identity = identity;
+                word.sourceKey = file.fileName();
+                word.title = "Lake";
+                word.context = originalHighlight.text;
+                SavedWords words(profile->paths.directory);
+                bool recorded = false;
+                words.record(word, [&](bool ok) { recorded = ok; });
+                QTRY_VERIFY(recorded);
+            }
             if (resetFirst) {
                 auto *screen = profile->window.findChild<shell::StartScreen *>();
                 QVERIFY(screen && screen->library());
@@ -695,9 +761,15 @@ void DesktopTests::readerFindsMovedBook()
             auto *screen = profile->window.findChild<shell::StartScreen *>();
             QVERIFY(screen && screen->library());
             QVERIFY(passage != start.toString());
+            if (verifyMarks) {
+                auto withAppearance = saved;
+                withAppearance["font_pixels"] = 48;
+                QVERIFY(storage::writeBookState(profile->paths, identity, withAppearance));
+            }
             screen->library()->markBook(file.fileName(), library::Book::Mark::Unread);
             const auto reset = storage::readBookState(profile->paths, identity).object;
             QVERIFY(!reset.contains("position"));
+            QVERIFY(!reset.contains("font_pixels"));
             QCOMPARE(reset.value("document_fingerprint"), saved.value("document_fingerprint"));
             reopened.clear();
             profile->window.openBook(file.fileName());
@@ -714,13 +786,56 @@ void DesktopTests::readerFindsMovedBook()
                                         .toLatin1();
             QCOMPARE(BookmarkStore::bookKey(identity, digest), word.book);
 
+            if (verifyMarks) {
+                QVERIFY(storage::profileTransaction(profile->paths.directory, [&](QSqlDatabase &db) {
+                    QSqlQuery query(db);
+                    query.prepare(
+                            "SELECT COUNT(*) FROM reading_sessions WHERE book=CAST(? AS TEXT) "
+                            "AND identity=CAST(? AS TEXT) AND end_position=CAST(? AS TEXT) "
+                            "AND status='completed'");
+                    query.addBindValue(storage::profileBytes(word.book));
+                    query.addBindValue(storage::profileBytes(identity));
+                    query.addBindValue(storage::profileBytes(passage));
+                    return query.exec() && query.next() && query.value(0).toInt() > 0;
+                }));
+
+                SavedWords words(profile->paths.directory);
+                QVector<SavedWord> stored;
+                words.load(key, [&](bool ok, QVector<SavedWord> rows) {
+                    QVERIFY(ok);
+                    stored = std::move(rows);
+                });
+                QTRY_COMPARE(stored.size(), 1);
+                QCOMPARE(stored.first().context, word.context);
+                QCOMPARE(stored.first().position, passage);
+                QCOMPARE(stored.first().sourceKey, file.fileName());
+                word = stored.first();
+            }
+
             reopened.clear();
             screen->library()->openPassage(file.fileName(), word);
             QTRY_COMPARE(reopened.count(), 1);
             QTRY_VERIFY(profile->readingReady());
             QTRY_COMPARE(profile->state().value("position").toString(), passage);
+            QTRY_VERIFY(profile->state().value("bookmarked").toBool());
             profile->window.readerWindow()->close();
             QTRY_VERIFY(profile->window.idle());
+
+            if (verifyMarks) {
+                BookmarkStore bookmarks(profile->paths.annotations(), identity, hash, "Lake",
+                                        profile->paths.database());
+                QVERIFY(bookmarks.load());
+                QCOMPARE(bookmarks.bookmarks().size(), 1);
+                QCOMPARE(bookmarks.bookmarks().first(), originalBookmark);
+                QCOMPARE(bookmarks.bookmarks().first().localId, originalBookmark.localId);
+
+                HighlightStore highlights(profile->paths.annotations(), identity, hash, "Lake",
+                                          profile->paths.database());
+                QVERIFY(highlights.load());
+                QCOMPARE(highlights.highlights().size(), 1);
+                QCOMPARE(highlightJson(highlights.highlights().first()),
+                         highlightJson(originalHighlight));
+            }
         }
         QFile other(directory.filePath("Other edition." + suffix));
         QVERIFY(other.open(QIODevice::WriteOnly));
@@ -749,6 +864,7 @@ void DesktopTests::readerFindsMovedBook()
     };
     for (const auto *suffix : { "txt", "md", "fb2" })
         renameDocument(suffix, false);
+    renameDocument("txt", true);
     renameDocument("md", false, true);
     renameDocument("md", true, false, true);
     renameDocument("md", true, false, true, true);

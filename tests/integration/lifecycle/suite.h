@@ -22,6 +22,7 @@ private slots:
     void kosyncCrosspointLayoutChange();
     void kosyncCrosspointRestart();
     void cleanup();
+    void cancelMovedBookDuringPagination();
     void benchmarkChapterNavigation();
     void developmentOptions_data();
     void developmentOptions();

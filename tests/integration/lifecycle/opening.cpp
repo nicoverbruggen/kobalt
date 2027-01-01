@@ -1,8 +1,97 @@
 #include "suite.h"
 #include "fixture.h"
+#include "hosts/shared/reader_lifecycle_controller.h"
 #include "reading/appearance_settings.h"
 
 using namespace lifecycle;
+
+// Back during the moved copy's first layout preserves the old checkpoint.
+void ReaderLifecycleTests::cancelMovedBookDuringPagination()
+{
+    const auto paths = testPaths();
+    const auto original = QDir(paths.directory).filePath("original.epub");
+    const auto moved = QDir(paths.directory).filePath("moved.epub");
+    QVERIFY(test::writeBook(paths.directory, "original.epub", test::songbook(100)));
+    renderingMode::setOverride(0);
+    const auto mode = qScopeGuard([] { renderingMode::setOverride(-1); });
+
+    ReaderLifecycleController controller(
+            paths, testFonts, testPlaceholder,
+            [] {
+                auto services = desktop::readerHostServices();
+                services.lifecycle.suspended = [] { return false; };
+                return services;
+            },
+            [](Qt::ScreenOrientation) {});
+    const auto drain = qScopeGuard([&] {
+        if (!controller.idle())
+            controller.closeForShutdown();
+        if (!QTest::qWaitFor([&] { return controller.idle(); }, 10000))
+            QTest::qFail("Opening controller did not drain", __FILE__, __LINE__);
+    });
+    controller.setDocumentCacheDirectory({});
+    QSignalSpy opened(&controller, &ReaderLifecycleController::opened);
+    QSignalSpy closed(&controller, &ReaderLifecycleController::closed);
+    QSignalSpy failed(&controller, &ReaderLifecycleController::failed);
+    connect(&controller, &ReaderLifecycleController::opened, &controller,
+            [&] { controller.window()->show(); });
+    const auto position = [&] {
+        return controller.window()->automation().inspect().value("position").toString();
+    };
+    controller.open(original, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QTRY_VERIFY(!position().isEmpty());
+    const auto first = position();
+    controller.window()->automation().scriptedPageButton(1);
+    QTRY_VERIFY(!position().isEmpty() && position() != first);
+    const auto checkpoint = position();
+    controller.close();
+    QTRY_COMPARE(closed.count(), 1);
+    const auto originalState = controller.savedState(original);
+    QCOMPARE(originalState.value("position").toString(), checkpoint);
+    const auto lastBook = controller.lastBook();
+    QCOMPARE(lastBook.value("path").toString(), original);
+    QVERIFY(QFile::rename(original, moved));
+
+    bool sawPagination = false;
+    bool cancel = true;
+    connect(&controller, &ReaderLifecycleController::openingProgress, &controller,
+            [&](int, OpeningStage stage) {
+                if (stage != OpeningStage::Pages || sawPagination)
+                    return;
+                sawPagination = true;
+                if (cancel)
+                    controller.close();
+            });
+    opened.clear();
+    controller.open(moved, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(closed.count(), 2, 30000);
+    QVERIFY(sawPagination);
+    QVERIFY(controller.idle());
+    QVERIFY(!controller.window());
+    QCOMPARE(opened.count(), 0);
+    QCOMPARE(failed.count(), 0);
+    QCOMPARE(controller.savedState(original), originalState);
+    const auto alias = controller.savedState(moved);
+    QVERIFY(alias.isEmpty() || alias.value("position").toString() == checkpoint);
+    QCOMPARE(storage::readRecord(paths.directory, "last-book", paths.directory + "/last-book.json",
+                                 256 * 1024)
+                     .object,
+             lastBook);
+
+    cancel = false;
+    sawPagination = false;
+    controller.open(moved, nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    QVERIFY(sawPagination);
+    QTRY_COMPARE(position(), checkpoint);
+    QVERIFY(controller.reading());
+    QCOMPARE(failed.count(), 0);
+    controller.close();
+    QTRY_COMPARE(closed.count(), 3);
+    QCOMPARE(opened.count(), 1);
+    QCOMPARE(controller.savedState(moved).value("position").toString(), checkpoint);
+}
 
 // A turn across a layout boundary counts once and either page can be restored by anchor.
 void ReaderLifecycleTests::benchmarkChapterNavigation()

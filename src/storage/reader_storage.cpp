@@ -591,10 +591,16 @@ JsonRead readOrCopyBookState(const Paths &paths, const QString &identity,
                     continue;
                 const auto hash = moved.value("fingerprint").toString().toLatin1();
                 if (hash != key) {
-                    if (key == fingerprint && alias.isEmpty() && hash.size() == 64
-                        && moved.value("document_fingerprint").toString().toLatin1() == key)
-                        alias = hash;
-                    continue;
+                    if (key != fingerprint || hash.size() != 64
+                        || moved.value("document_fingerprint").toString().toLatin1() != key)
+                        continue;
+                    // Content-key profiles are already ordered by their reading history.
+                    // Only basename-key profiles need the second lookup.
+                    if (!moved.value("uses_document_key").toBool()) {
+                        if (alias.isEmpty())
+                            alias = hash;
+                        continue;
+                    }
                 }
                 query.finish();
                 if (key != fingerprint)

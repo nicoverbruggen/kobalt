@@ -795,6 +795,50 @@ void movedBook()
     storage::closeProfile();
 }
 
+// Migrated copies still use the content key when selecting the last passage read.
+void movedContentKeyDocumentUsesRecentHistory()
+{
+    QTemporaryDir root;
+    require(root.isValid(), "Temporary profile for content-key document history");
+    const storage::Paths paths{ root.path() };
+    const QByteArray content(64, 'c'), basename(64, 'b');
+    const QString original = "file:///original.md";
+    const QString olderCopy = "file:///copy.md";
+    const auto writeCopy = [&](const QString &identity, const QString &position) {
+        require(storage::writeBookState(paths, identity,
+                                        { { "schema", 1 },
+                                          { "book", identity },
+                                          { "fingerprint", QString::fromLatin1(basename) },
+                                          { "document_fingerprint", QString::fromLatin1(content) },
+                                          { "uses_document_key", true },
+                                          { "position", position } }),
+                "Write a migrated content-key book state");
+    };
+    writeCopy(original, "recent passage");
+    writeCopy(olderCopy, "stale passage");
+
+    const auto read = [&](const QString &identity, const QString &position, qint64 utc) {
+        ReadingHistory history(paths.directory, identity, content, {}, "Book", {},
+                               [&] { return utc; });
+        history.start(0, position);
+        utc += 1000;
+        history.stop(1000, position);
+        require(history.save(), "Save content-key reading history");
+    };
+    read(olderCopy, "stale passage", 10000);
+    read(original, "recent passage", 20000);
+
+    const QString moved = "file:///moved.md";
+    const auto reopened = storage::readOpeningBookState(paths, moved, content);
+    require(reopened.status == storage::ReadStatus::Ok && reopened.object.value("book") == moved
+                    && reopened.object.value("position") == "recent passage"
+                    && reopened.object.value("fingerprint") == QString::fromLatin1(basename)
+                    && reopened.object.value("document_fingerprint") == QString::fromLatin1(content)
+                    && reopened.object.value("uses_document_key").toBool(),
+            "A moved content-key document lost the most recently read passage or its keys");
+    storage::closeProfile();
+}
+
 } // namespace
 
 // Checks the SQLite profile: batched commits and rollback, JSON and beta 3 import, schema checks, backups of unusable files and the catalogue.
@@ -831,6 +875,7 @@ int main(int argc, char **argv)
     profileReadError(root.path(), 3);
     bookStateBudget();
     movedBook();
+    movedContentKeyDocumentUsesRecentHistory();
     damagedDatabase();
     {
         QTemporaryDir batchRoot;

@@ -2,7 +2,6 @@
 #include "app/transfer_qr.h"
 #include "library/transfer_server.h"
 #include "support/strings.h"
-#include "ui/controls/brand_icon.h"
 #include "ui/controls/labels/interface_label.h"
 #include "ui/controls/panel.h"
 #include "ui/dialogs/modal_action.h"
@@ -16,47 +15,6 @@
 
 namespace kobalt::library {
 namespace {
-// The same book, arrow and reader as on the browser page, in the device palette.
-class TransferArt final : public QWidget
-{
-public:
-    using QWidget::QWidget;
-
-    void paintEvent(QPaintEvent *) override
-    {
-        const auto &colors = ui::themeColors(this);
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.scale(width() / 232.0, height() / 116.0);
-        const QPen ink(colors.ink, 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-        p.setPen(ink);
-        p.setBrush(colors.ink);
-        p.drawRoundedRect(QRectF(8, 16, 73, 84), 10, 10);
-        p.fillRect(QRect(22, 15, 60, 86), colors.ink);
-        p.setPen(QPen(colors.paper, 2));
-        p.drawLine(20, 22, 20, 75);
-        p.drawLine(34, 37, 68, 37);
-        p.drawLine(39, 44, 63, 44);
-        p.setPen(ink);
-        p.setBrush(colors.paper);
-        p.drawRoundedRect(QRectF(10, 82, 70, 16), 8, 8);
-        p.fillRect(QRect(28, 84, 49, 12), colors.paper);
-        p.drawLine(18, 90, 72, 90);
-        const QPoint ribbon[] = { { 49, 90 }, { 49, 109 }, { 55, 104 }, { 61, 109 }, { 61, 90 } };
-        p.setBrush(colors.ink);
-        p.drawPolygon(ribbon, 5);
-        p.drawLine(96, 56, 135, 56);
-        p.drawLine(123, 44, 135, 56);
-        p.drawLine(123, 68, 135, 56);
-        p.drawRoundedRect(QRectF(150, 12, 72, 94), 7, 7);
-        p.setBrush(colors.paper);
-        p.drawRoundedRect(QRectF(153, 10, 72, 94), 7, 7);
-        p.drawRect(QRectF(160, 17, 58, 74));
-        p.drawLine(185, 98, 193, 98);
-        ui::paintBrandIcon(p, QRectF(176, 40, 26, 28), colors.ink);
-    }
-};
-
 class PairingDivider final : public QLabel
 {
 public:
@@ -67,12 +25,16 @@ public:
         QPainter p(this);
         const int stroke = ui::metrics::control::border;
         const auto color = ui::dividerColor(this);
-        p.fillRect((width() - stroke) / 2, 0, stroke, height(), color);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setBrush(ui::themeColors(this).paper);
-        p.setPen(QPen(color, stroke));
-        const int radius = (width() - stroke) / 2;
-        p.drawEllipse(QPointF(width() / 2.0, height() / 2.0), radius, radius);
+        const int x = width() / 2, y = height() / 2;
+        if (width() > height()) {
+            const int gap = fontMetrics().boundingRect(text()).width() / 2 + ui::px(30);
+            p.fillRect(0, y, x - gap, stroke, color);
+            p.fillRect(x + gap, y, x - gap, stroke, color);
+        } else {
+            const int gap = fontMetrics().height() / 2 + ui::px(20);
+            p.fillRect(x, 0, stroke, y - gap, color);
+            p.fillRect(x, y + gap, stroke, y - gap, color);
+        }
         p.setPen(ui::labelInk(this));
         ui::drawOpticalPrivateText(p, rect(), text(), Qt::AlignCenter);
     }
@@ -87,14 +49,17 @@ public:
     {
         QPainter p(this);
         const auto ink = ui::labelInk(this);
-        p.setPen(ink);
-        const int gap = ui::px(10);
-        const int cell = qMin((width() - 3 * gap) / 4, height() * 4 / 5);
-        QRect box((width() - 4 * cell - 3 * gap) / 2, 0, cell, height());
+        p.setRenderHint(QPainter::Antialiasing);
+        const int gap = ui::px(9);
+        const int stroke = qMax(1, ui::px(3));
+        const int cell = (width() - 3 * gap) / 4;
+        QRect box(0, 0, cell, height());
         for (const auto digit : text()) {
-            ui::paintEdges(p, box,
-                           ui::Edges(Qt::TopEdge) | Qt::BottomEdge | Qt::LeftEdge | Qt::RightEdge,
-                           ink);
+            p.setPen(QPen(ui::dividerColor(this).darker(115), stroke));
+            const qreal inset = stroke / 2.0;
+            p.drawRoundedRect(QRectF(box).adjusted(inset, inset, -inset, -inset), ui::px(9),
+                              ui::px(9));
+            p.setPen(ink);
             ui::drawOpticalPrivateText(p, box, QString(digit), Qt::AlignCenter);
             box.translate(cell + gap, 0);
         }
@@ -116,17 +81,8 @@ TransferDialog::TransferDialog(QWidget *parent, bool privateShelf) : ModalOverla
     setDimmed(true);
     setStandardModal(true);
     using namespace ui::metrics;
-    const auto heading =
-            card()->heading(strings::get("transfer.title"), strings::get("transfer.starting"),
-                            "modalTitle", "modalDescription");
-    instructions = heading.description;
-    ui::setTreeLook(heading.title, ui::looks::brand(text::pageHeading));
-    ui::setTreeLook(instructions, ui::looks::font(chrome::descriptionText));
-    illustration = new TransferArt(card());
-    illustration->setFixedSize(ui::px(204), ui::px(102));
-    auto *header = static_cast<QVBoxLayout *>(heading.title->parentWidget()->layout());
-    header->insertWidget(0, illustration, 0, Qt::AlignHCenter);
-    illustration->hide();
+    instructions = card()->heading(strings::get("transfer.starting"), {}, "modalDescription").title;
+    ui::setTreeLook(instructions, ui::looks::font(ui::px(28)).strong(false));
 
     connection = new QWidget(card());
     auto *column = new QVBoxLayout(connection);
@@ -144,26 +100,23 @@ TransferDialog::TransferDialog(QWidget *parent, bool privateShelf) : ModalOverla
     };
 
     auto *methods = new ui::Panel(connection);
-    methods->setDividers(ui::Edges(Qt::TopEdge) | Qt::BottomEdge);
+    methods->setDividers(Qt::TopEdge);
     column->addWidget(methods);
     auto *grid = new QGridLayout(methods);
-    const int gap = notice::headingGap;
-    grid->setContentsMargins(gap, spacing::section, gap, spacing::section);
-    grid->setHorizontalSpacing(gap);
+    grid->setHorizontalSpacing(0);
     grid->setVerticalSpacing(0);
-    grid->setRowMinimumHeight(1, gap);
     grid->setColumnStretch(0, 1);
     grid->setColumnStretch(2, 1);
-    scan = label(methods, "transferScan", strings::get("transfer.scan"), chrome::descriptionText,
-                 true);
-    manual = label(methods, "transferManual", strings::get("transfer.manual"),
-                   chrome::descriptionText, true);
+    scan = label(methods, "transferScan", strings::get("transfer.scan"), ui::px(26));
+    manual = label(methods, "transferManual", strings::get("transfer.manual"), ui::px(26));
+    for (auto *heading : { scan, manual })
+        ui::setTreeLook(heading,
+                        ui::looks::font(ui::px(26)).typeface(ui::Face::Chrome).strong(false));
     grid->addWidget(scan, 0, 0);
     grid->addWidget(manual, 0, 2);
     auto *rule = new PairingDivider(strings::get("transfer.or"), methods);
     rule->setObjectName("transferOr");
-    ui::setTreeLook(rule, ui::looks::font(chrome::captionText, true));
-    rule->setFixedWidth(3 * int(chrome::captionText));
+    ui::setTreeLook(rule, ui::looks::font(ui::px(22), true));
     divider = rule;
     grid->addWidget(divider, 0, 1, 4, 1);
     // Keep the caption outside the row shared by the QR code and manual pairing.
@@ -171,43 +124,49 @@ TransferDialog::TransferDialog(QWidget *parent, bool privateShelf) : ModalOverla
     qr->setObjectName("transferQr");
     qr->setAlignment(Qt::AlignCenter);
     grid->addWidget(qr, 2, 0);
-    noPin = label(methods, "transferNoPin", strings::get("transfer.no_pin"), chrome::captionText);
+    noPin = label(methods, "transferNoPin", strings::get("transfer.no_pin"), ui::px(26));
+    ui::setTreeLook(noPin, ui::looks::font(ui::px(26)).inked(ui::Tone::Note));
     grid->addWidget(noPin, 3, 0);
 
     details = new QWidget(methods);
     auto *browser = new QVBoxLayout(details);
     browser->setContentsMargins(0, 0, 0, 0);
-    browser->setSpacing(gap);
     browser->addStretch();
-    browser->addWidget(label(methods, "transferOpen", strings::get("transfer.address"),
-                             chrome::descriptionText));
-    address = label(methods, "transferAddress", {}, chrome::descriptionText, true);
-    address->setWordWrap(false);
-    browser->addWidget(address);
-    shortcut = label(methods, "transferShortcut", {}, chrome::descriptionText, true);
+    shortcut = label(details, "transferShortcut", {}, chrome::descriptionText, true);
     shortcut->setWordWrap(false);
     browser->addWidget(shortcut);
-    shortcut->hide();
-    browser->addSpacing(gap);
-    browser->addWidget(label(methods, "transferPinPrompt", strings::get("transfer.pin"),
-                             chrome::descriptionText));
+    auto *numeric = new QHBoxLayout;
+    numeric->setSpacing(ui::px(12));
+    numeric->addStretch();
+    alternative =
+            label(details, "transferAlternative", strings::get("transfer.alternative"), ui::px(24));
+    ui::setTreeLook(alternative, ui::looks::font(ui::px(24)).slanted().inked(ui::Tone::Note));
+    numeric->addWidget(alternative);
+    address = label(details, "transferAddress", {}, chrome::descriptionText, true);
+    address->setWordWrap(false);
+    numeric->addWidget(address);
+    numeric->addStretch();
+    browser->addLayout(numeric);
+    pin = new QHBoxLayout;
+    pin->setSpacing(ui::px(28));
+    pin->addStretch();
+    pin->addWidget(
+            label(methods, "transferPinPrompt", strings::get("transfer.pin"), ui::px(25), true));
     code = new PinLabel(methods);
     code->setObjectName("transferCode");
-    code->setFixedHeight(ui::px(74));
-    auto pinFont = ui::captionFont(notice::titleText);
-    pinFont.setBold(true);
-    code->setFont(pinFont);
-    ui::setTreeLook(code, ui::looks::font(notice::titleText, true).typeface(ui::Face::Chrome));
-    browser->addWidget(code);
+    ui::setTreeLook(code, ui::looks::font(ui::px(37)).strong(false));
+    pin->addWidget(code);
+    pin->addStretch();
+    grid->addLayout(pin, 3, 2);
     browser->addStretch();
     grid->addWidget(details, 2, 2);
 
     auto *progress = new ui::Panel(connection);
-    progress->setDividers(Qt::BottomEdge);
+    progress->setDividers(Qt::TopEdge);
     auto *summaryRows = new QVBoxLayout(progress);
     summaryRows->setContentsMargins(chrome::inset, spacing::section, chrome::inset,
                                     spacing::section);
-    summaryRows->setSpacing(gap);
+    summaryRows->setSpacing(notice::headingGap);
     status = label(progress, "transferStatus", {}, notice::descriptionText, true);
     summaryRows->addWidget(status);
     summaryRows->addWidget(
@@ -215,11 +174,6 @@ TransferDialog::TransferDialog(QWidget *parent, bool privateShelf) : ModalOverla
                   privateShelf ? strings::get("transfer.private") : strings::get("transfer.public"),
                   chrome::descriptionText));
     column->addWidget(progress);
-    note = label(connection, "transferExperimental", strings::get("transfer.experimental"),
-                 chrome::captionText);
-    ui::setTreeLook(note, ui::looks::font(chrome::captionText).slanted());
-    static_cast<ui::InterfaceLabel *>(note)->setBalancedWrapping(true);
-    column->addWidget(note);
     card()->rows()->addWidget(connection);
     connection->hide();
     finish = ui::makeModalButton(card(), { strings::get("common.done"), "transferDone" }, true);
@@ -248,10 +202,8 @@ void TransferDialog::updateStatus(const TransferStatus &state, bool wifiLost)
     if (state.url.isEmpty())
         return;
     if (connection->isHidden()) {
-        instructions->setText(strings::get("transfer.instructions"));
         address->setText(state.url);
         code->setText(state.code);
-        illustration->show();
         modules = transferQr(state.qrUrl);
         scan->setVisible(!modules.isNull());
         noPin->setVisible(!modules.isNull());
@@ -263,65 +215,85 @@ void TransferDialog::updateStatus(const TransferStatus &state, bool wifiLost)
     }
     shortcut->setText(state.localUrl);
     shortcut->setVisible(!state.localUrl.isEmpty());
+    alternative->setVisible(!state.localUrl.isEmpty());
     const bool receiving = !state.receiving.isEmpty();
-    finish->setText(receiving ? strings::get("transfer.stop") : strings::get("common.done"));
+    finish->setText(receiving ? strings::get("transfer.stop") : strings::get("transfer.end"));
     status->setText(receiving                ? strings::get("transfer.receiving")
                             : state.received ? summary(state)
-                                             : strings::get("transfer.waiting"));
+                                             : QString());
     fitConnection();
 }
 
 void TransferDialog::fitConnection()
 {
-    const int margin = 2 * int(ui::metrics::notice::sideClearance);
-    const int wide = qMax(1, width() - margin);
-    const int addressWidth = qMax(ui::interfaceTextWidth(address->text(), address->font()),
-                                  ui::interfaceTextWidth(shortcut->text(), shortcut->font()));
-    const bool compact = height() <= ui::px(1100);
-    const bool shortScreen = height() < ui::px(920);
-    const bool narrow = !modules.isNull()
-            && (width() < ui::px(920) || (width() < 900 && height() > width())
-                || wide < 2 * addressWidth + divider->width() + ui::px(64));
+    using ui::px;
+    const int cardWidth = qMin(width() - 2 * int(ui::metrics::notice::sideClearance), px(988));
+    const bool narrow = !modules.isNull() && cardWidth < px(850) && height() > width();
+    const bool small = height() < px(narrow ? 1080 : 850);
+    const bool progress = !status->text().isEmpty();
+    const bool compact = height() < px(narrow ? 1250 : 980) || progress;
+    status->parentWidget()->setVisible(progress && !small);
+    instructions->setText(small && progress ? status->text()
+                                            : strings::get("transfer.instructions"));
+    ui::setTreeLook(instructions, ui::looks::font(px(small ? 22 : 28)).strong(false));
     auto *grid = static_cast<QGridLayout *>(manual->parentWidget()->layout());
     if (narrow != stacked) {
         stacked = narrow;
-        grid->removeWidget(manual);
-        grid->removeWidget(details);
+        for (QWidget *widget : { static_cast<QWidget *>(manual), details, divider })
+            grid->removeWidget(widget);
+        grid->removeItem(pin);
+        grid->addLayout(pin, stacked ? 7 : 3, stacked ? 0 : 2);
         grid->setColumnStretch(2, stacked ? 0 : 1);
-        grid->setRowMinimumHeight(4, stacked ? ui::px(10) : 0);
         grid->addWidget(manual, stacked ? 5 : 0, stacked ? 0 : 2);
         grid->addWidget(details, stacked ? 6 : 2, stacked ? 0 : 2);
+        grid->addWidget(divider, stacked ? 4 : 0, stacked ? 0 : 1, stacked ? 1 : 4, 1);
     }
-    divider->setVisible(!stacked && !modules.isNull());
-    illustration->setVisible(!compact && !stacked);
+    const int pad = px(compact ? 8 : 36);
+    const int inset = px(stacked ? 48 : 22);
+    const int headingPad = px(compact ? 8 : stacked ? 29 : 32);
+    instructions->parentWidget()->layout()->setContentsMargins(px(18), headingPad, px(18),
+                                                               headingPad);
+    grid->setContentsMargins(inset, pad, inset, pad);
+    grid->setRowMinimumHeight(1, px(compact ? 4 : 18));
+    grid->setRowMinimumHeight(8, stacked ? px(compact ? 4 : 12) : 0);
+    noPin->setContentsMargins(0, px(stacked && !compact ? 10 : 0), 0, 0);
+    pin->setContentsMargins(0, px(stacked ? (compact ? 8 : 24) : 0), 0, 0);
     if (stacked) {
-        grid->setRowMinimumHeight(1, ui::px(4));
-        details->layout()->setSpacing(ui::px(4));
-        code->setFixedHeight(ui::px(58));
+        divider->setMinimumWidth(0);
+        divider->setMaximumWidth(QWIDGETSIZE_MAX);
+        divider->setFixedHeight(px(compact ? 48 : 94));
     } else {
-        grid->setRowMinimumHeight(1, ui::metrics::notice::headingGap);
-        details->layout()->setSpacing(ui::metrics::notice::headingGap);
-        code->setFixedHeight(ui::px(74));
+        divider->setMinimumHeight(0);
+        divider->setMaximumHeight(QWIDGETSIZE_MAX);
+        divider->setFixedWidth(px(56));
     }
-    const int pad = ui::px(shortScreen || stacked ? 6 : compact ? 12 : 24);
-    const int inset = ui::metrics::chrome::inset;
-    illustration->parentWidget()->layout()->setContentsMargins(inset, pad, inset, pad);
-    manual->parentWidget()->layout()->setContentsMargins(ui::px(12), pad, ui::px(12), pad);
-    auto *rows = static_cast<QVBoxLayout *>(status->parentWidget()->layout());
-    rows->setDirection(shortScreen && !stacked ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
-    rows->setContentsMargins(inset, pad, inset, pad);
-    note->setContentsMargins(inset, pad, inset, pad);
-    const int cardWidth = qMin(wide,
-                               qMax(ui::px(shortScreen       ? 1280
-                                                   : compact ? 1000
-                                                             : 840),
-                                    2 * addressWidth + divider->width() + ui::px(64)));
+    details->layout()->setSpacing(px(compact ? 8 : stacked ? 6 : 20));
+    details->layout()->setContentsMargins(0, px(stacked && !compact ? 20 : 0), 0, 0);
+    code->setFixedSize(px(223), px(compact ? 56 : 70));
+    const bool alias = !shortcut->text().isEmpty();
+    const int available = cardWidth - 2 * inset - 2 * int(ui::metrics::notice::cardBorder);
+    const int column = stacked || modules.isNull() ? available : (available - divider->width()) / 2;
+    // Fit the complete HTTP address, including any nonstandard port.
+    const auto fit = [&](QLabel *line, int pixels, int space, bool bold) {
+        auto font = ui::interfaceFont(pixels);
+        font.setBold(bold);
+        const auto measured = ui::interfaceTextWidth(line->text(), font);
+        if (measured > space)
+            pixels = qMax(1, pixels * space / measured);
+        auto look = ui::looks::font(pixels, bold);
+        if (!bold)
+            look.inked(ui::Tone::Note);
+        ui::setTreeLook(line, look);
+    };
+    const int primary = px(small ? 32 : stacked ? 46 : 42);
+    fit(shortcut, primary, column, true);
+    fit(address, alias ? px(27) : primary,
+        column - (alias ? alternative->sizeHint().width() + px(16) : 0), !alias);
     if (!modules.isNull()) {
-        const int limit = stacked ? qMin(cardWidth - ui::px(40), ui::px(compact ? 164 : 225))
-                                  : qMin(ui::px(shortScreen       ? 165
-                                                        : compact ? 220
-                                                                  : 308),
-                                         (cardWidth - divider->width() - ui::px(64)) / 2);
+        const int limit = qMin(column,
+                               px(compact           ? (height() < px(850) ? 164 : 246)
+                                          : stacked ? 340
+                                                    : 380));
         const int side = modules.width() * qMax(1, limit / modules.width());
         if (qr->sizeHint().width() != side)
             qr->setPixmap(QPixmap::fromImage(modules.scaled(side, side)));
@@ -332,7 +304,7 @@ void TransferDialog::fitConnection()
 
 void TransferDialog::resizeEvent(QResizeEvent *event)
 {
-    if (modules.isNull())
+    if (!connection || connection->isHidden())
         ModalOverlay::resizeEvent(event);
     else
         fitConnection();
@@ -341,7 +313,6 @@ void TransferDialog::resizeEvent(QResizeEvent *event)
 void TransferDialog::message(const QString &text, bool closing)
 {
     connection->hide();
-    illustration->hide();
     modules = QImage();
     qr->clear();
     code->clear();

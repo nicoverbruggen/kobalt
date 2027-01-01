@@ -412,20 +412,19 @@
 "transfer.offline" = "Connect to Wi-Fi to transfer books.";
 "transfer.no_address" = "Couldn't get a Wi-Fi address. Check your connection and try again.";
 "transfer.checking" = "Wait for the Library to finish scanning or rescan your books.";
-"transfer.instructions" = "Use the same Wi-Fi network on both devices.";
-"transfer.scan" = "SCAN QR CODE";
+"transfer.instructions" = "Connect both devices to the same network to transfer books.";
+"transfer.scan" = "SCAN TO CONNECT";
 "transfer.or" = "OR";
-"transfer.manual" = "OPEN IN BROWSER";
-"transfer.no_pin" = "No PIN needed.";
-"transfer.address" = "Type this address";
-"transfer.pin" = "Enter this PIN";
-"transfer.experimental" = "Wi-Fi transfer is experimental. If it fails, restart your reader, reconnect to Wi-Fi and try again.";
+"transfer.manual" = "OPEN IN A BROWSER";
+"transfer.no_pin" = "No PIN needed";
+"transfer.alternative" = "or";
+"transfer.pin" = "PIN";
 "transfer.private" = "Books will only appear in Kobalt Library.";
 "transfer.public" = "Books will be saved on your device.";
 "transfer.starting" = "Starting transfer…";
-"transfer.waiting" = "Waiting for books…";
 "transfer.receiving" = "Receiving a book…";
-"transfer.stop" = "Stop transfer";
+"transfer.stop" = "Stop Active Transfer";
+"transfer.end" = "End Wi-Fi Transfer";
 /* Arguments: %1 */
 "transfer.one" = "1 book received · %1 MB";
 /* Arguments: %1, %2 */

@@ -224,7 +224,7 @@ body{padding:8px 6px 40px}#library{--pad:14px;--g:1fr 66px 35px}.date,[data-sort
   <div class="title"><h2>Transfers</h2><span id="total" role="status"></span></div>
   <ol id="list"></ol>
 </section>
-<footer id="hint" hidden>Keep this page open while sending books.<br>Then tap <strong>Done</strong> on your reader.</footer>
+<footer id="hint" hidden>Keep this page open while sending books.<br>Then tap <strong>End Wi-Fi Transfer</strong> on your reader.</footer>
 </main>
 <script>
 'use strict';

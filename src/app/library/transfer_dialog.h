@@ -1,6 +1,8 @@
 #pragma once
 #include "ui/dialogs/modal_overlay.h"
 
+class QHBoxLayout;
+
 namespace kobalt::library {
 struct TransferStatus;
 
@@ -23,8 +25,10 @@ protected:
 private:
     QImage modules;
     void fitConnection();
-    QLabel *instructions, *scan, *qr, *noPin, *manual, *address, *shortcut, *code, *status, *note;
-    QWidget *connection, *illustration, *divider, *details;
+    QLabel *instructions, *scan, *qr, *noPin, *manual, *address, *shortcut, *code, *status,
+            *alternative;
+    QHBoxLayout *pin;
+    QWidget *connection = nullptr, *divider, *details;
     bool stacked = false;
     ui::ActionButton *finish;
     void message(const QString &text, bool closing = false);

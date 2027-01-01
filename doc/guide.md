@@ -30,7 +30,7 @@ This guide explains how Kobalt works, what it does with your reading data, how i
 1. Connect your Kobo or PocketBook and your phone or computer to the same trusted Wi-Fi network. No internet connection is needed. The connection is local and unencrypted. Some guest networks prevent devices from reaching each other.
 2. Choose **More > Transfer Books** in Kobalt Library. With the Library off, choose **Transfer Books** in Manage Kobalt on Kobo or in the Kobalt menu on PocketBook. If needed, PocketBook prompts you to connect.
 3. Scan the QR code to pair automatically. Or type the numeric address or **http://kobalt.local** shortcut shown on the reader, including any port number, and enter the four-digit PIN. If the shortcut fails, use the numeric address.
-4. Choose books or drop them onto the page. Keep the page open until the transfers finish, then tap **Done** on your reader.
+4. Choose books or drop them onto the page. Keep the page open until the transfers finish, then tap **End Wi-Fi Transfer** on your reader.
 
 You can send several DRM-free books at once. Supported formats include EPUB, KEPUB, FB2, FB2.ZIP, UTF-8 plain text and Markdown. Each upload can be up to 200 MB. Markdown and TXT must also fit in the reader’s available memory. Large FictionBooks need free storage for chapters and images. Anyone with the QR link or pairing code on your network can send books while the screen is active. Paired browsers can also download existing books while the session is active. Choose **Download** to browse the Books directory or the current transfer folder. See [Transfer Books](reader/library.md#transfer-books) for file locations and interruptions.
 

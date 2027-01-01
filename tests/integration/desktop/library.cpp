@@ -1555,8 +1555,19 @@ void DesktopTests::librarySettings()
                 && view->findChild<QAbstractButton *>("settingsSearchResult0")->isVisible());
     click("settingsSearchResult0");
     click("settingsPageNavigation");
+    click("navigation_swipes_only");
+    QTRY_VERIFY(!view->findChild<QWidget *>("settingsPageNavigationPopup"));
+    click("settingsTapZones");
+    click("settingsTapZones_reversed");
+    click("settingsPageNavigation");
+    auto *swipes = view->findChild<QAbstractButton *>("navigation_swipes_only");
+    QVERIFY(swipes && swipes->isChecked());
     click("reverseSwipeDirection");
     QVERIFY(start->dismissModal());
+    click("settingsTapZones");
+    click("settingsTapZones_one_handed");
+    QCOMPARE(read().value("page_navigation"), before.value("page_navigation"));
+    QCOMPARE(read().value("tap_zones"), before.value("tap_zones"));
     click("settingsDefaults");
     click("settingsTextForNewBooks");
     click("settingsTextForNewBooks_0");
@@ -1573,6 +1584,8 @@ void DesktopTests::librarySettings()
     QTRY_VERIFY(!view->findChild<QWidget *>("settingsPanel"));
     QVERIFY(read().value("dark_mode").toBool());
     QVERIFY(read().value(pageNavigation::reverseSwipesKey).toBool());
+    QCOMPARE(read().value("tap_zones"), QJsonValue("one_handed"));
+    QCOMPARE(read().value("page_navigation"), QJsonValue("taps_and_swipes"));
     QCOMPARE(textpresets::newBookChoice(read()), QString("book"));
     QVERIFY(read().value("automatic_update_checks").toBool());
     QVERIFY(view->readerPreferences().value("dark_mode").toBool());

@@ -3,7 +3,9 @@
 #include "ui/controls/buttons/button.h"
 #include "ui/controls/options/described_option.h"
 #include "suite.h"
+#include "app/reader/settings/dialogs/control_choice.h"
 #include "app/reader/settings/pages/zen_page.h"
+#include "ui/dialogs/modal_overlay.h"
 
 #include "fixture.h"
 #include "platform/api/reader_refresh.h"
@@ -281,6 +283,32 @@ void DesktopTests::settingsDebugMode()
     QCOMPARE(fixture.state().value("position"), position);
     QTRY_VERIFY(fixture.state().value("bookmarked").toBool());
     QVERIFY(storage::readJson(fixture.paths.preferences()).value("debug_mode").toBool());
+}
+
+// Hiding a tab in the draft can remove the saved style and shift the remaining choices.
+void DesktopTests::settingsFilteredMenuStyle()
+{
+    const auto check = [](const QJsonObject &hidden, const QString &saved, const QString &choice) {
+        QWidget host;
+        host.resize(1080, 1440);
+        host.show();
+        QJsonObject edit;
+        auto *sheet = reader::controlChoice(
+                &host, reader::ControlsPage::Row::MenuView, { { "default_menu_view", saved } },
+                hidden, false,
+                [&](const QString &key, const QJsonValue &value) { edit[key] = value; });
+        sheet->show();
+        QVERIFY(!sheet->findChild<QCheckBox *>("menuView_" + saved));
+        for (auto *option : sheet->findChildren<QCheckBox *>())
+            QVERIFY(!option->isChecked());
+        auto *row = sheet->findChild<QCheckBox *>("menuView_" + choice);
+        QVERIFY(row && row->isVisible() && row->isEnabled());
+        row->click();
+        QCOMPARE(edit, (QJsonObject{ { "default_menu_view", choice } }));
+    };
+    check({ { "disable_navigate", true } }, "seek", "stats");
+    check({ { "disable_stats", true } }, "stats", "seek");
+    check({ { "disable_navigate", true }, { "disable_stats", true } }, "stats", "none");
 }
 
 void DesktopTests::settingsFeatures()

@@ -570,6 +570,26 @@ void DesktopTests::menuGestureTapZones()
     QVERIFY(fixture.drag(page, downward ? upper : lower, downward ? lower : upper));
     QTRY_VERIFY(fixture.visible("readingMenuControlsTop"));
     QCOMPARE(fixture.state().value("page").toInt(), initial + beforeMidpoint + atMidpoint);
+
+    // Loading One-handed preserves Swipes only. Choosing it again enables taps too.
+    if (navigation == "swipes_only") {
+        QVERIFY(fixture.press("readingMenuSettings"));
+        QVERIFY(fixture.press("settingsControls"));
+        QVERIFY(fixture.press("settingsTapZones"));
+        QVERIFY(fixture.press("settingsTapZones_one_handed"));
+        QVERIFY(fixture.press("settingsPageNavigation"));
+        QTRY_VERIFY(fixture.visible("navigation_taps_and_swipes"));
+        QVERIFY(fixture.widget("navigation_taps_and_swipes")->property("checked").toBool());
+        for (const auto *name : { "navigation_taps_only", "navigation_buttons_only" })
+            QVERIFY(fixture.widget(name) && !fixture.widget(name)->isEnabled());
+        QVERIFY(fixture.click(fixture.widget("settingsPageNavigationPopup"), QPoint(2, 2)));
+        const auto path = fixture.paths.preferences();
+        QCOMPARE(storage::readJson(path).value("page_navigation"), QJsonValue("swipes_only"));
+        QVERIFY(fixture.press("settingsClose"));
+        QTRY_COMPARE(storage::readJson(path).value("page_navigation"),
+                     QJsonValue("taps_and_swipes"));
+        QCOMPARE(storage::readJson(path).value("tap_zones"), QJsonValue("one_handed"));
+    }
 }
 
 // Checks independent navigation and swipe-direction choices through the production modal.

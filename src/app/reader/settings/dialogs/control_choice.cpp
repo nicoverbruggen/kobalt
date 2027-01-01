@@ -37,27 +37,38 @@ pageButtons::Buttons heldButtonControls(const ReaderHardware &hardware)
 namespace {
 struct ChoiceOption
 {
+    QJsonValue value;
     QString name, label, description;
     bool enabled = true;
 };
+
+void populate(ui::RadioList *list, const QVector<ChoiceOption> &options, const QString &key,
+              const QJsonValue &current, const ControlChosen &chosen)
+{
+    int selected = -1;
+    for (int i = 0; i < options.size(); ++i) {
+        const auto &option = options[i];
+        list->add(option.name, option.label, option.description)->setEnabled(option.enabled);
+        if (option.value == current)
+            selected = i;
+    }
+    if (selected >= 0)
+        list->setCurrent(selected);
+    list->chosen = [chosen, key, options](int index) { chosen(key, options[index].value); };
+}
 
 ui::ModalOverlay *navigationSheet(QWidget *parent, const QJsonObject &preferences, bool buttons,
                                   ControlChosen chosen)
 {
     QVector<ChoiceOption> options;
-    QVector<pageNavigation::Mode> modes;
-    int current = -1;
     for (const auto mode : pageNavigation::modes) {
         if (mode == pageNavigation::Mode::ButtonsOnly && !buttons)
             continue;
         const bool needsSwipes =
                 pageNavigation::tapLayout(preferences) == tapZones::Layout::OneHanded
                 && !pageNavigation::swipes(mode);
-        if (mode == pageNavigation::mode(preferences, buttons))
-            current = options.size();
-        modes.append(mode);
-        options.append({ "navigation_" + pageNavigation::value(mode),
-                         controlLabels::navigation(mode),
+        const auto value = pageNavigation::value(mode);
+        options.append({ value, "navigation_" + value, controlLabels::navigation(mode),
                          needsSwipes ? strings::get("settings.navigation_needs_swipes")
                                      : navigationExplanation(mode),
                          !needsSwipes });
@@ -70,12 +81,8 @@ ui::ModalOverlay *navigationSheet(QWidget *parent, const QJsonObject &preference
     // determines each row's height when it needs more than this compact minimum.
     if (parent->width() > parent->height())
         sheet.list->setMinimumRowHeight(metrics::settings::optionHeight);
-    for (const auto &option : options)
-        sheet.list->add(option.name, option.label, option.description)->setEnabled(option.enabled);
-    sheet.list->setCurrent(current);
-    sheet.list->chosen = [chosen, modes](int index) {
-        chosen(pageNavigation::preferenceKey, pageNavigation::value(modes[index]));
-    };
+    populate(sheet.list, options, pageNavigation::preferenceKey,
+             pageNavigation::value(pageNavigation::mode(preferences, buttons)), chosen);
     auto *card = sheet.overlay->card();
     // Each header pages with its controls on short screens.
     const auto section = [card](const QString &caption, const QString &name, QWidget *control) {
@@ -124,16 +131,10 @@ ui::ModalOverlay *controlChoice(QWidget *parent, ControlsPage::Row row,
     using Row = ControlsPage::Row;
     const auto list = [parent, chosen](const QString &name, const QString &title,
                                        const QString &hint, const QVector<ChoiceOption> &options,
-                                       int current, const QString &key,
-                                       std::function<QJsonValue(int)> value) {
+                                       const QString &key, const QJsonValue &current) {
         const auto sheet =
                 ui::makeChoiceSheet(parent, name, title, hint, name + "Title", name + "Hint");
-        for (const auto &option : options)
-            sheet.list->add(option.name, option.label, option.description)
-                    ->setEnabled(option.enabled);
-        if (current >= 0)
-            sheet.list->setCurrent(current);
-        sheet.list->chosen = [chosen, key, value](int index) { chosen(key, value(index)); };
+        populate(sheet.list, options, key, current, chosen);
         ui::fitChoiceSheet(sheet.overlay, sheet.list);
         return sheet.overlay;
     };
@@ -142,97 +143,86 @@ ui::ModalOverlay *controlChoice(QWidget *parent, ControlsPage::Row row,
         return navigationSheet(parent, preferences, buttons, chosen);
     case Row::LongPress: {
         QVector<ChoiceOption> options;
-        int current = 0;
-        for (const int duration : pageNavigation::longPressDurations) {
-            if (duration == pageNavigation::longPressDuration(preferences))
-                current = options.size();
-            options.append({ QStringLiteral("settingsLongPress_%1").arg(duration),
+        for (const int duration : pageNavigation::longPressDurations)
+            options.append({ duration,
+                             QStringLiteral("settingsLongPress_%1").arg(duration),
                              strings::get("header_footer.milliseconds").arg(duration),
                              {} });
-        }
         return list("settingsLongPress", strings::get("settings.long_press_duration"),
-                    strings::get("settings.long_press_hint"), options, current,
-                    pageNavigation::longPressKey, [](int index) {
-                        return QJsonValue(pageNavigation::longPressDurations[index]);
-                    });
+                    strings::get("settings.long_press_hint"), options, pageNavigation::longPressKey,
+                    pageNavigation::longPressDuration(preferences));
     }
     case Row::ChapterGroups: {
         const QStringList modes{ "current", "all", "off" };
         QVector<ChoiceOption> options;
         for (const auto &mode : modes)
             options.append(
-                    { "settingsChapterGroups_" + mode, controlLabels::chapterGroups(mode),
+                    { mode, "settingsChapterGroups_" + mode, controlLabels::chapterGroups(mode),
                       strings::get(mode == "off" ? "settings.chapter_groups_off_description"
                                            : mode == "all"
                                            ? "settings.chapter_groups_all_description"
                                            : "settings.chapter_groups_current_description") });
         return list("settingsChapterGroups", strings::get("settings.chapter_groups"),
-                    strings::get("settings.chapter_groups_hint"), options,
-                    modes.indexOf(preferences.value("chapter_groups").toString("current")),
-                    "chapter_groups", [modes](int index) { return QJsonValue(modes[index]); });
+                    strings::get("settings.chapter_groups_hint"), options, "chapter_groups",
+                    preferences.value("chapter_groups").toString("current"));
     }
     case Row::TappableLinks: {
         const QStringList modes{ "footnotes", "all", "off" };
         QVector<ChoiceOption> options;
         for (const auto &mode : modes)
-            options.append({ "settingsTappableLinks_" + mode, controlLabels::tappableLinks(mode),
-                             tappableLinksDescription(mode) });
+            options.append({ mode, "settingsTappableLinks_" + mode,
+                             controlLabels::tappableLinks(mode), tappableLinksDescription(mode) });
         return list("settingsTappableLinks", strings::get("settings.tappable_links"),
-                    strings::get("settings.tappable_links_description"), options,
-                    modes.indexOf(preferences.value("tappable_links").toString("footnotes")),
-                    "tappable_links", [modes](int index) { return QJsonValue(modes[index]); });
+                    strings::get("settings.tappable_links_description"), options, "tappable_links",
+                    preferences.value("tappable_links").toString("footnotes"));
     }
     case Row::FootnoteDetection: {
         return list(
                 "settingsFootnoteDetection", strings::get("settings.footnote_detection"),
                 strings::get("settings.footnote_detection_description"),
-                { { "settingsFootnoteDetection_standard", controlLabels::footnoteDetection(false),
+                { { false, "settingsFootnoteDetection_standard",
+                    controlLabels::footnoteDetection(false),
                     strings::get("settings.footnote_detection_standard_description") },
-                  { "settingsFootnoteDetection_more", controlLabels::footnoteDetection(true),
+                  { true, "settingsFootnoteDetection_more", controlLabels::footnoteDetection(true),
                     strings::get("settings.footnote_detection_more_description") } },
-                preferences.value(appearance::moreFootnotesKey).toBool() ? 1 : 0,
-                appearance::moreFootnotesKey, [](int index) { return QJsonValue(index == 1); });
+                appearance::moreFootnotesKey,
+                preferences.value(appearance::moreFootnotesKey).toBool());
     }
     case Row::AnnotationInteraction: {
         const QStringList modes{ "toggle", "quick" };
         QVector<ChoiceOption> options;
         for (const auto &mode : modes)
             options.append(
-                    { "settingsAnnotationInteraction_" + mode,
+                    { mode, "settingsAnnotationInteraction_" + mode,
                       controlLabels::annotationInteraction(mode),
                       strings::get(
                               mode == "quick"
                                       ? "settings.annotation_interaction_quick_description"
                                       : "settings.annotation_interaction_toggle_description") });
-        return list(
-                "settingsAnnotationInteraction", strings::get("settings.annotation_interaction"),
-                strings::get("settings.annotation_interaction_description"), options,
-                modes.indexOf(preferences.value("annotation_interaction").toString("toggle")),
-                "annotation_interaction", [modes](int index) { return QJsonValue(modes[index]); });
+        return list("settingsAnnotationInteraction",
+                    strings::get("settings.annotation_interaction"),
+                    strings::get("settings.annotation_interaction_description"), options,
+                    "annotation_interaction",
+                    preferences.value("annotation_interaction").toString("toggle"));
     }
     case Row::MenuView: {
         QVector<ChoiceOption> options;
-        QVector<pageNavigation::MenuView> modes;
-        int current = -1;
         for (const auto mode : pageNavigation::menuViews) {
             if ((mode == pageNavigation::MenuView::Seek
                  && !features::enabled(featurePreferences, features::Navigate))
                 || (mode == pageNavigation::MenuView::Stats
                     && !features::enabled(featurePreferences, features::Stats)))
                 continue;
-            if (mode == pageNavigation::menuView(preferences))
-                current = options.size();
-            modes.append(mode);
             const auto label = mode == pageNavigation::MenuView::Minimal
                     ? strings::get("settings.menu_view_minimal_default")
                     : controlLabels::menuView(mode);
-            options.append({ "menuView_" + pageNavigation::value(mode), label,
-                             menuViewDescription(mode) });
+            const auto value = pageNavigation::value(mode);
+            options.append({ value, "menuView_" + value, label, menuViewDescription(mode) });
         }
         return list("menuView", strings::get("settings.default_menu_view"),
-                    strings::get("settings.default_menu_view_description"), options, current,
+                    strings::get("settings.default_menu_view_description"), options,
                     pageNavigation::menuViewKey,
-                    [modes](int index) { return QJsonValue(pageNavigation::value(modes[index])); });
+                    pageNavigation::value(pageNavigation::menuView(preferences)));
     }
     case Row::TapZones:
     case Row::HardwareButtons:

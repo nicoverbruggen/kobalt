@@ -727,11 +727,7 @@ void LibrarySettings::openControl(ControlsPage::Row row)
     case Row::TapZones: {
         auto *dialog = new TapZonesDialog(this, nav::tapLayout(preferences), draft.menuGesture,
                                           false, [this](tapZones::Layout layout) {
-                                              preferences[nav::tapPreferenceKey] =
-                                                      nav::tapValue(layout);
-                                              if (layout == tapZones::Layout::OneHanded)
-                                                  preferences[nav::preferenceKey] =
-                                                          nav::value(nav::Mode::TapsAndSwipes);
+                                              nav::chooseTapLayout(preferences, layout);
                                               showPage(SettingsPage::Controls);
                                               panel->dismissSheet();
                                           });

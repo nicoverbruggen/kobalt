@@ -1630,10 +1630,7 @@ void Reader::openTapZones()
             session->state().value("page_progression_rtl").toBool(),
             [this](tapZones::Layout layout) {
                 auto next = preferences;
-                next[pageNavigation::tapPreferenceKey] = pageNavigation::tapValue(layout);
-                if (layout == tapZones::Layout::OneHanded)
-                    next[pageNavigation::preferenceKey] =
-                            pageNavigation::value(pageNavigation::Mode::TapsAndSwipes);
+                pageNavigation::chooseTapLayout(next, layout);
                 applyPreferences(next);
                 if (auto *controls = builtControls()) {
                     controls->showTapZones(preferences);

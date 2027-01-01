@@ -129,7 +129,7 @@ register_desktop_tests(integration
 register_desktop_tests(fast
     sleepEditorImages sleepEditorLabels sleepEditorTabs sleepRandomStatusSelection settingsViewsFollowResize
     settingsStandby settingsAutomaticOpening settingsSystemGrayscale
-    settingsAndroidBrightness settingsZenPage settingsFeatures settingsDebugMode
+    settingsAndroidBrightness settingsZenPage settingsFeatures settingsFilteredMenuStyle settingsDebugMode
     settingsDebugLog settingsBatteryHistory settingsFeatureLists settingsZenMode)
 register_desktop_tests(integration settingsStylingSamples)
 register_desktop_tests(fast

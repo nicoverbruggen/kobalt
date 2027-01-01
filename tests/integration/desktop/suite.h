@@ -303,6 +303,7 @@ private slots:
     void settingsDebugLog();
     void settingsBatteryHistory();
     void settingsFeatures();
+    void settingsFilteredMenuStyle();
     void settingsZenMode_data();
     void settingsZenMode();
     void settingChangesLogged();

@@ -138,6 +138,14 @@ inline tapZones::Layout tapLayout(const QJsonObject &preferences)
     return tapZones::Layout::LeftRight;
 }
 
+// Choosing One-handed enables taps. Loading a saved One-handed layout still allows Swipes only.
+inline void chooseTapLayout(QJsonObject &preferences, tapZones::Layout layout)
+{
+    preferences[tapPreferenceKey] = tapValue(layout);
+    if (layout == tapZones::Layout::OneHanded)
+        preferences[preferenceKey] = value(Mode::TapsAndSwipes);
+}
+
 // A profile can move to a host without page buttons. Keep touch navigation usable there.
 inline Mode mode(const QJsonObject &preferences, bool pageButtons)
 {

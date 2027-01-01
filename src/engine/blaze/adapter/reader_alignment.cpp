@@ -265,19 +265,59 @@ struct Frame
 // Some FB2 exporters emit a title or annotation containing only empty
 // paragraphs. Its margins and forced break can consume an entire first page.
 // Keep the original nodes for positions and preserve images and intentional gaps.
-static bool emptyFictionBookBlock(ldomNode *node)
+static bool plainFictionBookBlock(ldomNode *node, bool emptyOnly)
 {
     for (int i = 0; i < node->getChildCount(); ++i) {
         auto *child = node->getChildNode(i);
         if (child->isText()) {
-            if (!child->getText().trim().empty())
+            if (emptyOnly && !child->getText().trim().empty())
                 return false;
         } else if (!child->isElement() || child->getNodeId() != el_p
-                   || !emptyFictionBookBlock(child)) {
+                   || !plainFictionBookBlock(child, emptyOnly)) {
             return false;
         }
     }
     return true;
+}
+
+static ldomNode *skipEmptyFictionBookBlocks(ldomNode *node)
+{
+    while (node && (node->getNodeId() == el_title || node->getNodeId() == el_annotation)
+           && plainFictionBookBlock(node, true))
+        node = node->getUnboxedNextSibling(true);
+    return node;
+}
+
+static void markFictionBookHeading(ldomDocument *document, ldomNode *node)
+{
+    const auto hidden = document->getAttrNameIndex("data-kobalt-hidden-fb2");
+    if (plainFictionBookBlock(node, true)) {
+        node->setAttributeValue(0, hidden, U"1");
+        return;
+    }
+    if (node->getNodeId() != el_title)
+        return;
+    auto *parent = node->getUnboxedParent();
+    auto *section = skipEmptyFictionBookBlocks(node->getUnboxedNextSibling(true));
+    if (!parent || skipEmptyFictionBookBlocks(parent->getUnboxedFirstChild(true)) != node
+        || !section || section->getNodeId() != el_section)
+        return;
+    auto *next = skipEmptyFictionBookBlocks(section->getUnboxedFirstChild(true));
+    // Untitled sections can group the opening chapter. Stop at the first
+    // other element so prose, an epigraph or an illustration stays separate.
+    while (next && next->getNodeId() == el_section)
+        next = skipEmptyFictionBookBlocks(next->getUnboxedFirstChild(true));
+    if (!next || next->getNodeId() != el_title)
+        return;
+
+    // Preserve the section title as the navigation target. Only suppress a
+    // repeated book heading when the outer copy has no links or artwork.
+    if (parent->getNodeId() == el_body && plainFictionBookBlock(node, false)
+        && text(node->getText(U' ')).simplified() == text(next->getText(U' ')).simplified()) {
+        node->setAttributeValue(0, hidden, U"1");
+    } else {
+        next->setAttributeValue(0, document->getAttrNameIndex("data-kobalt-following-fb2"), U"1");
+    }
 }
 
 void markBodyAlignment(ldomDocument *document, bool fictionBook)
@@ -316,10 +356,8 @@ void markBodyAlignment(ldomDocument *document, bool fictionBook)
         auto *node = frame.node;
         if (!frame.child && node->isElement()) {
             const auto tag = node->getNodeId();
-            if (fictionBook && (tag == el_title || tag == el_annotation)
-                && emptyFictionBookBlock(node))
-                node->setAttributeValue(0, document->getAttrNameIndex("data-kobalt-empty-fb2"),
-                                        U"1");
+            if (fictionBook && (tag == el_title || tag == el_annotation))
+                markFictionBookHeading(document, node);
             frame.paragraph = tag == el_p;
             // A bare paragraph has no heading, scene or note attributes.
             // Its inherited style and TOC target can still affect alignment.

@@ -1192,10 +1192,10 @@ public:
     lineAlign_t align;
     bool empty() { return rpos==0; }
     bool isHeading() { return (flags & LINE_IS_HEADER)!=0; }
-    LVTextFileLine( LVTextFileBase * file, int maxsize )
+    LVTextFileLine( LVTextFileBase * file, int maxsize, bool detectTextFormat )
     : flags(0), lpos(0), rpos(0), align(la_unknown)
     {
-        text = file->ReadLine( maxsize, flags );
+        text = file->ReadLine( maxsize, flags, detectTextFormat );
         //CRLog::debug("  line read: %s", UnicodeToUtf8(text).c_str() );
         if ( !text.empty() ) {
             const lChar32 * s = text.c_str();
@@ -1266,6 +1266,7 @@ class LVTextLineQueue : public LVPtrVector<LVTextFileLine>
 {
 private:
     LVTextFileBase * file;
+    const bool detectTextFormat;
     int first_line_index;
     int maxLineSize;
     lString32 bookTitle;
@@ -1286,8 +1287,8 @@ private:
     int max_left_second_stats_pos;
     int max_right_stats_pos;
 public:
-    LVTextLineQueue( LVTextFileBase * f, int maxLineLen )
-    : file(f), first_line_index(0), maxLineSize(maxLineLen), lastParaWasTitle(false), inSubSection(false)
+    LVTextLineQueue( LVTextFileBase * f, int maxLineLen, bool detect )
+    : file(f), detectTextFormat(detect), first_line_index(0), maxLineSize(maxLineLen), lastParaWasTitle(false), inSubSection(false)
     {
         min_left = -1;
         max_right = -1;
@@ -1324,7 +1325,7 @@ public:
                     return false;
                 break;
             }
-            LVTextFileLine * line = new LVTextFileLine( file, maxLineSize );
+            LVTextFileLine * line = new LVTextFileLine( file, maxLineSize, detectTextFormat );
             if ( min_left>=0 )
                 line->align = getFormat( line );
             add( line );
@@ -1475,7 +1476,7 @@ public:
             }
         }
 
-        if ( pmlTagCount>20 ) {
+        if ( detectTextFormat && pmlTagCount>20 ) {
             formatFlags = tftPML; // Palm markup
             return;
         }
@@ -1614,7 +1615,8 @@ public:
     bool DetectBookDescription(LVXMLParserCallback * callback)
     {
 
-        if ( !testProjectGutenbergHeader() && !testAuthorDotTitleFormat() ) {
+        // Blaze: an explicitly selected text file owns every line, including headers.
+        if ( !detectTextFormat || (!testProjectGutenbergHeader() && !testAuthorDotTitleFormat()) ) {
             bookTitle = LVExtractFilenameWithoutExtension( file->getFileName() );
             bookAuthors.clear();
 /*
@@ -1724,7 +1726,7 @@ public:
                         singleLineFollowedByTwoEmpty = get(startline)->text.length()<MAX_HEADING_CHARS;
                 }
         }
-        str.trimDoubleSpaces(false, false, true);
+        str.trimDoubleSpaces(false, false, detectTextFormat);
         lChar32 singleChar = getSingleLineChar( str );
         if ( singleChar>='A' )
             singleChar = 0;
@@ -2338,10 +2340,12 @@ public:
         int emptyLineCount = 0;
         for ( ;; ) {
             if ( length()-pos <= MAX_PARA_LINES ) {
-                if ( pos )
+                // Blaze: only skip a line retained from the previous paragraph.
+                if ( pos ) {
                     RemoveLines( pos - 1 );
+                    pos = 1;
+                }
                 ReadLines( MAX_BUF_LINES );
-                pos = 1;
             }
             if ( pos>=length() )
                 break;
@@ -2430,7 +2434,7 @@ public:
 };
 
 /// reads next text line, tells file position and size of line, sets EOL flag
-lString32 LVTextFileBase::ReadLine( int maxLineSize, lUInt32 & flags )
+lString32 LVTextFileBase::ReadLine( int maxLineSize, lUInt32 & flags, bool detectTextFormat )
 {
     //fsize = 0;
     flags = 0;
@@ -2468,7 +2472,7 @@ lString32 LVTextFileBase::ReadLine( int maxLineSize, lUInt32 & flags )
         }
     }
 
-    if ( !res.empty() ) {
+    if ( detectTextFormat && !res.empty() ) {
         int firstNs = 0;
         lChar32 ch = 0;
         for ( ;; firstNs++ ) {
@@ -2666,10 +2670,12 @@ bool LVTextBookmarkParser::Parse()
 // Text file parser
 
 /// constructor
-LVTextParser::LVTextParser( LVStreamRef stream, LVXMLParserCallback * callback, bool isPreFormatted )
+LVTextParser::LVTextParser( LVStreamRef stream, LVXMLParserCallback * callback, bool isPreFormatted,
+                            bool detectTextFormat )
     : LVTextFileBase(stream)
     , m_callback(callback)
     , m_isPreFormatted( isPreFormatted )
+    , m_detectTextFormat( detectTextFormat )
 {
     m_firstPageTextCounter = 300;
 }
@@ -2734,7 +2740,7 @@ bool LVTextParser::CheckFormat()
 /// parses input stream
 bool LVTextParser::Parse()
 {
-    LVTextLineQueue queue( this, 2000 );
+    LVTextLineQueue queue( this, 2000, m_detectTextFormat );
     queue.ReadLines( 2000 );
     if ( !m_isPreFormatted )
         queue.detectFormatFlags();

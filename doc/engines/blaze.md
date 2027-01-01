@@ -38,6 +38,8 @@ See [paragraph scoring and search limits](../../src/engine/blaze/UPSTREAM.md#par
 
 The [Library](../reader/library.md#fictionbook-and-plain-text) passes one validated stream to Blaze. The provider reads the single FB2 member of an FB2.ZIP archive with the bounded ZIP reader and checks its CRC. The same whole-book memory budget bounds TXT and FB2 before reading or inflating, after UTF-8 conversion and again before layout. The provider shares the inspected bytes with Blaze without copying them into the EPUB resource cache. It normalizes declared Windows-1251 to UTF-8 before inspection. Blaze uses the FB2 XML parser or the UTF-8 text parser directly, so markup in a TXT file stays literal. Both parsers produce a FictionBook document and use the FB2 stylesheet.
 
+For FB2 and FB2.ZIP, Blaze hides a plain book heading when the first section repeats it, including through untitled section wrappers. Distinct consecutive parent and child headings share a page when space permits. Untitled sections keep their text and pass their named children up one level in Contents.
+
 ## Markdown
 
 The built-in Markdown provider accepts UTF-8 files with the `.md` or `.markdown` suffix, in any case. It supplies one named stream. Blaze reads that stream directly through MD4C, using the GitHub dialect. It parses the generated markup in memory and builds the table of contents from headings. The reader uses one document fragment for bookmarks, highlights and shared positions. Text and Layout previews open the same stream in a separate document at the current position. The filename supplies the title.
@@ -108,7 +110,7 @@ A book over the limit is slow in the same way. The fix for such a book is to sto
 
 ## Cache compatibility
 
-The [EPUB parser format](../storage/caches.md#compatibility-keys) requires a fresh parse of books that can contain the wrong chapter, image, link target, metadata direction or SVG text. These changes apply only to EPUB import. The [rendering policy](../../cmake/cache-policy.cmake) rebuilds page starts for both formats because stylesheet rules, language selection, hyphenation and column direction can change line and page breaks. The style reader accepts earlier records without the optional paint fields. Bookmarks and annotations keep their saved positions.
+The [EPUB parser format](../storage/caches.md#compatibility-keys) requires a fresh parse of books that can contain the wrong chapter, image, link target, metadata direction or SVG text. These changes apply only to EPUB import. The [rendering policy](../../cmake/cache-policy.cmake) rebuilds page starts for all four formats because stylesheet rules, language selection, hyphenation and column direction can change line and page breaks. The style reader accepts earlier records without the optional paint fields. Bookmarks and annotations keep their saved positions.
 
 EPUB, FictionBook, plain text and Markdown have [separate parser formats](../storage/caches.md#compatibility-keys). The Markdown key includes the document name and UTF-8 source. A source change invalidates the parsed document and its page counts.
 

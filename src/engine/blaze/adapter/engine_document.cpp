@@ -3369,34 +3369,41 @@ QVector<ChapterLink> EngineDocument::tocChapters(ChapterPositions *positions,
         return result;
     ResourceCache::ReadBatch batch;
     ldomXPointer::PathCursor cursor;
-    std::function<void(LVTocItem *, int)> visit = [&](LVTocItem *item, int depth) {
-        if (!item || depth > 32 || result.size() >= maximumChapterEntries)
+    const bool fictionBook = source_ && source_->resources
+            && source_->resources->format() == ResourceCache::Format::FictionBook;
+    std::function<void(LVTocItem *, int, int)> visit = [&](LVTocItem *item, int depth, int level) {
+        if (!item || level > 32 || result.size() >= maximumChapterEntries)
             return;
         for (int i = 0; i < item->getChildCount() && result.size() < maximumChapterEntries; ++i) {
             stopPoint();
             auto *child = item->getChild(i);
+            const auto title = qstring(child->getName());
+            auto image = qstring(child->getLabelImage());
+            // FB2 sections can group chapters without having a title of their own.
+            if (fictionBook && title.trimmed().isEmpty() && image.isEmpty()) {
+                visit(child, depth, level + 1);
+                continue;
+            }
             auto pointer = child->getXPointer();
             const int start = !pointer.isNull() && inWindow(pointer.getNode())
                     ? engine_->placedPage(pointer)
                     : -1;
-            auto image = qstring(child->getLabelImage());
             if (image.isEmpty() && source_ && !pointer.isNull() && !child->getChildCount()) {
                 if (pendingImages && source_->deferChapterImages && partOfBook())
                     pendingImages->append(result.size());
                 else
                     image = chapterImage(*source_, pointer.getNode(), batch);
             }
-            result.append({ qstring(child->getName()),
-                            pointer.isNull() ? QString() : qstring(child->getPath(&cursor)), start,
-                            depth, 0, image });
+            result.append({ title, pointer.isNull() ? QString() : qstring(child->getPath(&cursor)),
+                            start, depth, 0, image });
             if (positions)
                 positions->append(ldomXPointerEx(pointer));
-            visit(child, depth + 1);
+            visit(child, depth + 1, level + 1);
         }
     };
     // The entries get their pages above. LVDocView::getToc() would first compute
     // the page of every entry itself, which nothing here reads.
-    visit(engine_->getDocument()->getToc(), 0);
+    visit(engine_->getDocument()->getToc(), 0, 0);
     return result;
 }
 

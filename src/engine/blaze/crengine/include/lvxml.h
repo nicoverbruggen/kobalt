@@ -280,7 +280,7 @@ public:
     /// tries to autodetect text encoding
     bool AutodetectEncoding( bool utfOnly=false );
     /// reads next text line, tells file position and size of line, sets EOL flag
-    lString32 ReadLine( int maxLineSize, lUInt32 & flags );
+    lString32 ReadLine( int maxLineSize, lUInt32 & flags, bool detectTextFormat = true );
     //lString32 ReadLine( int maxLineSize, lvpos_t & fpos, lvsize_t & fsize, lUInt32 & flags );
     /// returns name of character encoding
     lString32 GetEncodingName() { return m_encoding_name; }
@@ -353,9 +353,11 @@ class LVTextParser : public LVTextFileBase
 protected:
     LVXMLParserCallback * m_callback;
     bool m_isPreFormatted;
+    bool m_detectTextFormat;
 public:
     /// constructor
-    LVTextParser( LVStreamRef stream, LVXMLParserCallback * callback, bool isPreFormatted );
+    LVTextParser( LVStreamRef stream, LVXMLParserCallback * callback, bool isPreFormatted,
+                  bool detectTextFormat = true );
     /// descructor
     virtual ~LVTextParser();
     /// returns true if format is recognized by parser

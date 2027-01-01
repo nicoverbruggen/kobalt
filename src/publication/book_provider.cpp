@@ -80,6 +80,9 @@ QByteArray readDocument(QIODevice &file, const QString &name, Format format,
         return inspectFictionBook(std::move(text), limit, preview, maxCover);
     if (text.startsWith("\xef\xbb\xbf"))
         text.remove(0, 3);
+    // A printed page break in plain text separates lines in the reflowed book.
+    if (format == Format::PlainText)
+        text.replace('\f', '\n');
     for (const auto byte : text) {
         if (uchar(byte) < 32 && byte != '\n' && byte != '\r' && byte != '\t')
             return {};

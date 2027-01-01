@@ -5311,7 +5311,8 @@ bool LVDocView::ParseDocument(doc_format_t format) {
             if (format == doc_format_fb2)
                 parser = new LVXMLParser(m_stream, &writer, false, true);
             else
-                parser = new LVTextRobustParser(m_stream, &writer, false);
+                // Blaze: a validated UTF-8 note can contain literal backslashes.
+                parser = new LVTextParser(m_stream, &writer, false, false);
             parser->SetCharset(U"utf-8");
         } else if (m_stream->GetSize() >= 5) {
             // Only check the following formats when the document is

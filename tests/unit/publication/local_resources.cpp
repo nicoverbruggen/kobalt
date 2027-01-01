@@ -156,6 +156,28 @@ int main(int argc, char **argv)
             "<body><section><p>1</p></section></body></FictionBook>",
             "legacy.fb2");
     require(legacy.title == "Книга", "Declared Windows-1251 title");
+    {
+        const BookRequest pages{ directory.filePath("Travel notes.txt") };
+        const auto *text = registry.resolve(pages);
+        require(text, "Resolve TXT");
+        const QByteArray body = "Morning train.\fEvening sea.";
+        QFile file(pages.path);
+        require(file.open(QIODevice::WriteOnly) && file.write(body) == body.size(), "Write TXT");
+        file.close();
+        require(file.open(QIODevice::ReadOnly), "Read TXT");
+        const auto preview = text->preview(file, pages.path, {});
+        BookInspection inspection;
+        auto opened = text->open(pages, &inspection, nullptr);
+        require(opened && preview.result == BookPreview::Result::Ok
+                        && preview.fingerprint == inspection.publication.fingerprint(),
+                "Preview and opening disagree about TXT page breaks");
+        auto lease = std::make_shared<SourceLease>();
+        auto data = opened->resources(lease)(inspection.publication.sizes(), {}, {});
+        require(data
+                        && data->readBounded("Travel notes.txt", 128)
+                                == "Morning train.\nEvening sea.",
+                "TXT page break joined the surrounding text");
+    }
     const BookRequest note{ directory.filePath("note.MaRkDoWn") };
     const auto *markdown = registry.resolve(note);
     require(markdown && markdown->id == "markdown" && registry.resolve({ "note.MD" }) == markdown
@@ -169,8 +191,9 @@ int main(int argc, char **argv)
         require(file.open(QIODevice::WriteOnly) && file.write(text) == text.size(),
                 "write Markdown");
     };
-    for (const auto &invalid : { QByteArray(), QByteArray(" \r\n"), QByteArray("a\0b", 3),
-                                 QByteArray("\xff\xfe"), QByteArray(10 * 1024 * 1024 + 1, 'a') }) {
+    for (const auto &invalid :
+         { QByteArray(), QByteArray(" \r\n"), QByteArray("a\0b", 3), QByteArray("a\fb"),
+           QByteArray("\xff\xfe"), QByteArray(10 * 1024 * 1024 + 1, 'a') }) {
         save(invalid);
         require(!markdown->open(note, nullptr, nullptr), "invalid Markdown was accepted");
     }

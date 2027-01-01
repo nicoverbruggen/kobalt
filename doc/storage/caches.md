@@ -24,7 +24,7 @@ The parsed book and [saved page counts](book-state.md#page-estimate) use the sam
 - The checksum also holds the beta 7 policy token from `cmake/cache-policy.cmake` and the requested DOM version.
 - Dependency revisions, build recipes and patch checksums do not change it.
 - Review upstream and local patches before calling an update compatible.
-- Bump each affected format when parser or preprocessing changes make its cached DOM unsafe to reuse. Review both formats for shared changes. The book is then parsed again on its next opening.
+- Bump each affected format when parser or preprocessing changes make its cached DOM unsafe to reuse. Review all four formats for shared changes. The book is then parsed again on its next opening.
 - CREngine also rejects incompatible engine formats. Density, user CSS and bold-reading variants keep their own checks.
 
 Providers inherit the parser format of the resources they supply. A Kobo module can export `uint32_t kobalt_provider_cache_version_v1(void)` with C linkage. Kobalt reads it at registration. Omitting the export or returning zero keeps the shared keys. A positive value adds the provider ID and that value to the cache keys. Increment it only when the provider changes the meaning of its output in a way that the existing keys cannot detect.
@@ -72,7 +72,7 @@ Formats 26 and 27 can omit whole elements or store incorrect text. Their index d
 
 On opening an older parsed cache, Kobalt updates the optional Gutenberg page-note markers to version 2. Lists and block quotes can continue a labeled note. Source text, IDs and positions do not change.
 
-FictionBook and compressed FictionBook share format 4. Format 2 lacked the marks that hide empty annotations and titles, so those books need a fresh parse and page count. Plain text uses format 3. Their fingerprints include the document name and the UTF-8 bytes sent to Blaze.
+FictionBook and compressed FictionBook share format 9. Earlier versions lack the layout marks for repeated and adjacent headings and need a fresh parse and page count. Plain text uses format 11 to preserve literal backslashes, separators, trailing hyphens and opening lines. Both formats reset automatic hyphenation for unstyled text. Their fingerprints include the document name and the UTF-8 bytes sent to Blaze.
 
 Markdown starts at format 1. It stores a named document fragment for headings and saved source positions. Only the current Markdown format is accepted.
 

@@ -63,6 +63,8 @@ The restored `reader`, `publisher-markup`, `local-reader` and `document-word-cou
 
 The slice checks compare interrupted and uninterrupted readers at the start of layout, during extension of a long paragraph and at a slice boundary. Cancelling preparation of the next slice must preserve the visible page and allow both a reverse turn and a retry. `engine.layout-interrupt` also interrupts a viewport change in a later slice at every point where the layout asks, returns to the original viewport and checks the page starts and pixels in both directions. The layout-interrupt check also rejects incomplete cached page lists and invalid page geometry, then restores a valid list.
 
+`engine.layout-interrupt` compares the serialized pages from a complete line list with the result of splitting at each record boundary. It also checks one-record batches, including a cancelled render, and compares final page starts and pixels.
+
 `engine.page-estimate` checks the position and word count of a passage with supplementary Unicode characters before the anchor.
 
 `engine.page-estimate` compares saved highlight end pages with whole-book pagination after the chapter leaves the window. A selection ending at the start of the next page belongs to the preceding page.

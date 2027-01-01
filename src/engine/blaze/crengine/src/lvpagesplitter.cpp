@@ -54,6 +54,16 @@ int LVRendPageList::FindNearestPage( int y, int direction )
 // Nested flows report to the layout running on their own thread.
 static thread_local LVRendPageContext * main_context = NULL;
 
+// Blaze: the test driver can vary input boundaries without changing how
+// layout gathers lines or how the finished pages are spaced and drawn.
+static thread_local int split_first = -1;
+static thread_local int split_step = 0;
+void koblazeSetPageSplitBatch( int first, int step )
+{
+    split_first = first;
+    split_step = step;
+}
+
 LVRendPageContext::LVRendPageContext(LVRendPageList * pageList, int pageHeight, int docFontSize, bool gatherLines)
     : callback(NULL), totalFinalBlocks(0)
     , renderedFinalBlocks(0), lastPercent(-1), page_list(pageList), page_h(pageHeight)
@@ -850,7 +860,7 @@ public:
     int cur_page_footnotes_h;
     int cur_page_nb_lines;
     int cur_page_nb_content_lines; // Blaze: see flushCurrentPage()
-    int first_skipped_top; // Blaze: the first page left out, see splitToPages()
+    int first_skipped_top; // Blaze: the first page left out, see finish()
     int first_skipped_bottom;
     bool left_out_page; // Blaze: the last flushCurrentPage() left out a page
     bool drop_blank_pages; // Blaze: see ldomDocument::setKoblazeDropBlankPages()
@@ -1336,7 +1346,16 @@ public:
         }
     }
 
-    void splitToPages() {
+    // Blaze: keep the current group open until the successor is available.
+    // Even a forced break can be overridden by that record.
+    int group_start = 0;
+    int next_line = 0;
+
+    void feed( int available ) {
+        decideThrough( available - 1 );
+    }
+
+    void decideThrough( int limit ) {
         // A "line" is a slice of the document, it's a unit of what can be stacked
         // into pages. It has a y coordinate as start and an other at end,
         // that make its height.
@@ -1348,8 +1367,6 @@ public:
         // table rows (TR), so a table row will usually not be splitted among
         // multiple pages, but pushed to the next page (except when a single row
         // can't fit on a page: we'll then split inside that unit of slice).
-        if (nb_lines == 0)
-            return;
         // Some of these lines can be flagged to indicate they should stick
         // together: if not enough room at a bottom of a page, they can force
         // a new page so they have more room at the top of the next page. This
@@ -1358,8 +1375,8 @@ public:
         // widows/orphans, lines of text surrounded by floats spanning them...
         //
         // Check for and handle lines per group of non-breakable lines
-        int start = 0;
-        for ( int i=0; i < nb_lines; i++ ) {
+        while ( next_line < limit ) {
+            const int i = next_line++;
             #ifdef DEBUG_PAGESPLIT
                 LVRendLineInfo * line = lines[i];
                 printf("PS:   line %d>%d h=%d, flags=<%d|%d>\n",
@@ -1393,8 +1410,8 @@ public:
             }
             // We're allowed to break after cur_line (most often, we
             // have start==i and we're just adding a single line).
-            addLinesToPage(start, i);
-            start = i+1;
+            addLinesToPage(group_start, i);
+            group_start = i+1;
             if ( force_new_page && nxt_line_start < cur_page_bottom ) {
                 // Next line is backward and overlaps with what has been put
                 // on current page: cancel the forced page break
@@ -1421,6 +1438,14 @@ public:
             }
         }
 
+    }
+
+    // Blaze: only the end of the complete list decides the last record,
+    // flushes a short final page and applies the all-blank fallback.
+    void finish() {
+        if ( nb_lines == 0 )
+            return;
+        decideThrough( nb_lines );
         // Blaze: a document of only margin and padding keeps its first page.
         if ( page_list->length() == 0 && first_skipped_top >= 0 ) {
             LVRendPageInfo * page = new LVRendPageInfo(first_skipped_top,
@@ -1457,7 +1482,18 @@ void LVRendPageContext::split()
                       page_h);
     s.drop_blank_pages = koblaze_drop_blank_pages;
     s.keep_footnotes_together = keep_footnotes_together;
-    s.splitToPages();
+    // Blaze: pages remain private until column balancing and spacing finish.
+    if ( split_first >= 0 ) {
+        int end = split_first;
+        while ( end <= lines.length() ) {
+            s.feed( end );
+            koblazeCheckCancel();
+            if ( split_step <= 0 || split_step > lines.length() - end )
+                break;
+            end += split_step;
+        }
+    }
+    s.finish();
     if ( vert_split_page_h > 0 )
         balanceColumns( vert_split_page_h );
     // Blaze: Record spacing gaps after page breaks are final, while the source lines still exist.

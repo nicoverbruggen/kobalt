@@ -2139,6 +2139,18 @@ After page breaks are final, the page splitter records the lines that may move a
 
 **Upstream:** not upstream.
 
+### Splitting a complete line list in batches
+
+**Summary:** the page splitter can pause between records without ending a page or a group of lines that must stay together.
+
+`PageSplitState2::feed` defers the last record until its successor is available. That successor can prevent a forced break. The open page, unresolved group, flow, linked notes and skipped blank pages stay with the splitter. Only `finish` decides the final record and restores a skipped page for an all-blank document. Column balancing and spacing still run once, with the full line list.
+
+The reader supplies the entire list at once. Native tests use `koblazeSetPageSplitBatch` to vary the boundaries and cancel between batches.
+
+**Code:** [lvpagesplitter.h](crengine/include/lvpagesplitter.h) and [lvpagesplitter.cpp](crengine/src/lvpagesplitter.cpp).
+
+**Upstream:** the recorded revision processes the complete list in one loop.
+
 ### Bold Reading
 
 **Summary:** an optional mode draws the first part of each word in bold.

@@ -420,6 +420,88 @@ void stoppedParagraphReleasesBuffers()
             "The layout did not finish after the stop");
 }
 
+// A batch boundary must never decide a break, a note or an empty page.
+void pageSplitBatches()
+{
+    enum class Input { Empty, Blank, Linked, Forced, Mixed };
+    for (auto input : { Input::Empty, Input::Blank, Input::Linked, Input::Forced, Input::Mixed }) {
+        int records = 0;
+        const auto split = [&](int first, int step = 0) {
+            LVRendPageList pages;
+            LVRendPageContext splitter(&pages, 100, 10);
+            splitter.koblazeDropBlankPages(true);
+            splitter.setCurrentWritingMode(css_wm_horizontal_tb);
+            records = 0;
+            const auto line = [&](int start, int end, int flags) {
+                splitter.AddLine(start, end, flags);
+                ++records;
+            };
+            const lString32 note(U"note");
+            if (input == Input::Blank) {
+                line(0, 60, RN_LINE_WHITESPACE | RN_SPLIT_AFTER_ALWAYS);
+                line(60, 120, RN_LINE_WHITESPACE);
+            } else if (input != Input::Empty) {
+                const int text = RN_LINE_JUSTIFIABLE_TEXT;
+                const int force = input == Input::Forced ? RN_SPLIT_BEFORE_ALWAYS : 0;
+                line(0, 20, text);
+                line(24, 44, text | RN_SPLIT_AFTER_ALWAYS);
+                line(47, 67, text | RN_SPLIT_BEFORE_AVOID);
+                line(72, 92, text | RN_SPLIT_AFTER_ALWAYS);
+                line(87, 108, text);
+                splitter.newFlow(true);
+                if (input == Input::Mixed) {
+                    splitter.setVerticalSplitPageHeight(80);
+                    splitter.setCurrentWritingMode(css_wm_vertical_rl);
+                }
+                line(110, 150, text | force | RN_LINE_IS_RTL);
+                splitter.addLink(note);
+                line(150, 178, text | RN_SPLIT_AFTER_AVOID);
+                line(178, 215, text);
+                splitter.newFlow(false);
+                splitter.setCurrentWritingMode(css_wm_horizontal_tb);
+                line(215, 260, text | force);
+                line(260, 440, 0);
+                splitter.enterFootNote(note);
+                line(440, 464, 0);
+                line(466, 486, 0);
+                splitter.leaveFootNote();
+            }
+            koblazeSetPageSplitBatch(first, step);
+            splitter.Finalize();
+            koblazeSetPageSplitBatch(-1);
+            if (input == Input::Empty || input == Input::Blank)
+                require(pages.length() == (input == Input::Blank ? 1 : 0),
+                        "Empty input and skipped pages have different final flushes");
+            else {
+                bool linked = false;
+                for (int i = 0; i < pages.length(); ++i)
+                    linked = linked || !pages[i]->footnotes.empty();
+                require(linked && pages.hasNonLinearFlows(), "Missing note or nonlinear flow");
+            }
+            for (int i = 0; i < pages.length(); ++i)
+                require(pages[i]->index == i, "An unfinished page kept a stale index");
+            // Includes flags, flow, writing mode, column shift, spacing and note fragments.
+            SerialBuf bytes(1024);
+            require(pages.serialize(bytes), "Cannot serialize the split pages");
+            return QByteArray(reinterpret_cast<const char *>(bytes.buf()), bytes.pos());
+        };
+        const auto expected = split(-1);
+        for (int i = 0; i <= records; ++i)
+            require(split(i) == expected, "A batch boundary changed the pages");
+        require(split(0, 1) == expected, "Single-record batches changed the pages");
+    }
+
+    const auto files = test::engineBook(false, 2, 20);
+    EngineDocument expected(test::readerFonts()), actual(test::readerFonts());
+    open(expected, files);
+    koblazeSetPageSplitBatch(0, 1);
+    open(actual, files);
+    koblazeSetPageSplitBatch(-1);
+    require(pageStarts(actual) == pageStarts(expected), "Batched page starts differ");
+    for (int page = 0; page < actual.pages(); ++page)
+        require(actual.image(page) == expected.image(page), "Batched page pixels differ");
+}
+
 void cancelledPageSplit()
 {
     EngineDocument reader(test::readerFonts());
@@ -430,11 +512,13 @@ void cancelledPageSplit()
     koblazeSetCancelCheck([](void *p) { return static_cast<LVRendPageList *>(p)->length() > 1; },
                           &pages);
     bool stopped = false;
+    koblazeSetPageSplitBatch(0, 1);
     try {
         view.Render(0, 0, &pages);
     } catch (const KoblazeRenderCancelled &) {
         stopped = true;
     }
+    koblazeSetPageSplitBatch(-1);
     koblazeSetCancelCheck(nullptr, nullptr);
     require(stopped, "The render did not stop after splitting the pages");
     require(pages.length() == 0 && !view.getDocument()->koblazeSaveLayout(),
@@ -668,6 +752,7 @@ int main(int argc, char **argv)
     cancelledStylesDiscardSavedLayout();
     pageSplitterTrial();
     rejectedPageList();
+    pageSplitBatches();
     cancelledPageSplit();
     stoppedParagraphReleasesBuffers();
     EngineDocument model(test::readerFonts());

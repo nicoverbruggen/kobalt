@@ -420,6 +420,10 @@ public:
 class LVDocViewCallback;
 struct ldomNode;
 
+// Blaze: exercise the splitter on a complete line list in batches on this
+// thread. A negative first count restores the ordinary one-shot path.
+void koblazeSetPageSplitBatch( int first, int step = 0 );
+
 class LVRendPageContext
 {
 

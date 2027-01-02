@@ -96,9 +96,9 @@ test('verify and propose one snapshot for each target, never approve', async t =
     for (const target of ['qt5', 'qt6', 'android', 'pocketbook', 'kindle']) {
         const { info, name } = pack(target);
         assert.match(await stage([target, ...args], local), /no upload/);
-        let calls = 0;
+        const titles = [];
         const send = async (url, { method, headers, body, redirect }) => {
-            calls++;
+            titles.push(body.get('title'));
             assert.equal(url, origin + '/api/agent/builds');
             assert.equal(method, 'POST');
             assert.equal(redirect, 'error');
@@ -111,8 +111,11 @@ test('verify and propose one snapshot for each target, never approve', async t =
             return Response.json({ ...info, build: target.startsWith('qt') ? target + '-ota' : target,
                 approved: false, otaActive: false, otaChannel: 'nightly', id: 'b'.repeat(48) }, { status: 201 });
         };
-        assert.match(await stage([target, ...upload(info.sha256)], { ...local, send, token: () => 'synthetic' }), /Pending/);
-        assert.equal(calls, 1);
+        const proposal = { ...local, send, token: () => 'synthetic' };
+        const command = [target, ...upload(info.sha256)];
+        assert.match(await stage(command, proposal), /Pending/);
+        assert.match(await stage([...command, '--fix', 'fix for pagination'], proposal), /Pending/);
+        assert.deepEqual(titles, ['Kobalt v1.2 (nightly 1)', 'Kobalt v1.2 (nightly 1, fix for pagination)']);
     }
     await stage(['qt5', ...args, '--build'], local);
     assert.equal(readFileSync(join(local.cwd, 'build/command'), 'utf8').trim(),
@@ -141,6 +144,8 @@ test('reject stale metadata, changed sources, trial builds and unsafe upload opt
     for (const extra of [['--channel', 'stable'], ['--channel', 'beta'], ['--upload'], ['--origin', origin]])
         await assert.rejects(stage(['qt6', ...args, ...extra], local), /option|stage.mjs/i);
     await assert.rejects(stage(['qt6', ...upload(info.sha256), '--build'], local), /stage.mjs/);
+    for (const fix of ['  ', 'two\nlines'])
+        await assert.rejects(stage(['qt6', ...upload(info.sha256), '--fix', fix], local), /stage.mjs/);
     await assert.rejects(stage(['qt6', '--origin', 'http://updates.invalid'], local), /stage.mjs/);
     await assert.rejects(stage(['qt6', ...upload('1'.repeat(64))], local), /metadata/);
     const kindle = pack('kindle', { trial: true });

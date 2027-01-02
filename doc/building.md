@@ -273,6 +273,8 @@ GitHub Actions uses repository variables of the same names. The workflow identif
 
 ### Stage a Nightly
 
+Use the same title for every platform. The staging tool formats `v1.0-nightly.1000` as `Kobalt v1.0 (nightly 1000)`. For an issue-specific build, add `--fix "fix for pagination"` to the upload command to get `Kobalt v1.0 (nightly 1000, fix for pagination)`. The package version stays unchanged.
+
 Run `node tools/ota/stage.mjs --help` from a clean checkout with full history. Use Node.js 22 or later, Git, CMake, Bash and `unzip`. Select one target per run from `qt5`, `qt6`, `android`, `pocketbook` and `kindle`. Set `origin` to the trusted HTTPS origin of your update service, without a trailing slash. Kobo and Android use `$origin/ota`. Both PocketBook and Kindle runtimes must use `$origin/release.json`.
 
 1. Put the trusted CI package and its original `build-<target>.json` in `build/release/`. Keep the original filenames. Staging accepts the older `Kobalt-android-arm64.apk` only when `Kobalt-android-universal.apk` is absent. Alternatively, add `--build` to the local check to run `tools/ci/build.sh`. This uses the CI prerequisites and can download SDK images. Android release builds require the [signing settings](#github-builds-and-tagged-releases). Never use signing credentials for a trial.

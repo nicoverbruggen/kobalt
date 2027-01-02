@@ -12,10 +12,11 @@ const names = {
     android: 'Kobalt-android-universal.apk',
     pocketbook: 'Kobalt-pocketbook-universal.zip', kindle: 'Kobalt-kindle-universal.zip'
 };
-const usage = `node tools/ota/stage.mjs TARGET --origin https://HOST [--build | --upload --revision FULL_SHA --sha256 DIGEST --model NAME --request FILE]
+const usage = `node tools/ota/stage.mjs TARGET --origin https://HOST [--build | --upload --revision FULL_SHA --sha256 DIGEST --model NAME --request FILE [--fix DESCRIPTION]]
 TARGET: qt5, qt6, android, pocketbook or kindle
 Default: check build/release locally. --build runs the release build first.
---upload reads a bearer token from stdin and proposes Nightly for web approval.`;
+--upload reads a bearer token from stdin and proposes Nightly for web approval.
+--fix appends a short description such as "fix for pagination" to the Nightly title.`;
 const digest = data => createHash('sha256').update(data).digest('hex');
 const mib = 1024 * 1024;
 
@@ -32,7 +33,7 @@ function options(args) {
     const { values, positionals, tokens } = parseArgs({
         args, allowPositionals: true, tokens: true,
         options: { origin: string, revision: string, sha256: string, model: string, request: string,
-                   build: flag, upload: flag, help: flag }
+                   fix: string, build: flag, upload: flag, help: flag }
     });
     if (values.help) return;
     const keys = tokens.filter(t => t.kind === 'option').map(t => t.name);
@@ -40,7 +41,8 @@ function options(args) {
     if (keys.length !== new Set(keys).size || positionals.length !== 1 || !Object.hasOwn(names, target)
         || !values.origin?.startsWith('https://') || new URL(values.origin).origin !== values.origin
         || (values.upload && (values.build || !values.model?.trim() || !values.request || !values.revision || !values.sha256))
-        || (!values.upload && (values.model || values.request)))
+        || (values.fix !== undefined && (!values.fix.trim() || /[\r\n]/.test(values.fix)))
+        || (!values.upload && (values.model || values.request || values.fix)))
         throw new Error(usage);
     return { ...values, target };
 }
@@ -128,7 +130,9 @@ async function propose(opts, info, bytes, send, token) {
     const { target, origin, model, request } = opts;
     const body = new FormData();
     body.set('file', new Blob([bytes]), names[target]);
-    body.set('title', 'Kobalt ' + info.version + ' ' + target + ' ' + info.commit);
+    const [version] = info.version.split('-nightly.');
+    const suffix = opts.fix ? ', ' + opts.fix.trim() : '';
+    body.set('title', `Kobalt ${version} (nightly ${info.buildNumber}${suffix})`);
     body.set('otaChannel', 'nightly');
     const message = new TextDecoder('utf-8', { fatal: true }).decode(file(request, 20000));
     if (!message.trim() || message.length > 5000 || model.length > 64)

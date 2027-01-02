@@ -1,11 +1,13 @@
 # Sourced by the container build scripts.
-# CI restores a separate object cache for each SDK and ABI. Keep the
+# Both Android ABIs share one cache in the universal APK job. Keep the
 # compiler and the cache inside the existing checkout mount.
 build_options=(--pull=never)
 if [[ ${KOBALT_PLATFORM_CCACHE:-0} == 1 ]]; then
+    cache_size=300M
+    if [[ ${KOBALT_ANDROID_RELEASE:-0} == 1 ]]; then cache_size=${CCACHE_MAXSIZE:-$cache_size}; fi
     build_options+=(-e CMAKE_C_COMPILER_LAUNCHER=/work/build/ci-bin/ccache
         -e CMAKE_CXX_COMPILER_LAUNCHER=/work/build/ci-bin/ccache
-        -e CCACHE_DIR=/work/build/compiler-cache -e CCACHE_MAXSIZE=300M
+        -e CCACHE_DIR=/work/build/compiler-cache -e "CCACHE_MAXSIZE=$cache_size"
         -e CCACHE_COMPILERCHECK=content)
 fi
 

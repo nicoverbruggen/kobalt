@@ -672,10 +672,11 @@ if env -u KOBALT_RELEASE_VERSION -u KOBALT_ANDROID_KEYSTORE KOBALT_ANDROID_RELEA
     echo 'Release export accepted a missing keystore' >&2; exit 1
 fi
 grep -F 'Missing KOBALT_ANDROID_KEYSTORE' "$scratch/error" > /dev/null
-CI=true KOBALT_PLATFORM_CCACHE=1 KOBALT_ANDROID_RELEASE=1 KOBALT_ANDROID_UPDATE_API_URL=https://android.example.org/ota \
+CI=true KOBALT_PLATFORM_CCACHE=1 CCACHE_MAXSIZE=600M KOBALT_ANDROID_RELEASE=1 KOBALT_ANDROID_UPDATE_API_URL=https://android.example.org/ota \
     CONTAINER_ENGINE="$scratch/container-engine" KOBALT_TEST_ENGINE_LOG="$scratch/unsigned.log" \
     bash "$exported/cmake/android/build.sh" --unsigned
 grep -F 'CMAKE_CXX_COMPILER_LAUNCHER=/work/build/ci-bin/ccache' "$scratch/unsigned.log" > /dev/null
+grep -F 'CCACHE_MAXSIZE=600M' "$scratch/unsigned.log" > /dev/null
 grep -F 'KOBALT_UNSIGNED=1' "$scratch/unsigned.log" > /dev/null
 grep -F 'QT_ANDROID_ARMV7_PATH=/qt-armv7' "$scratch/unsigned.log" > /dev/null
 unset QT_ANDROID_ARMV7_PATH

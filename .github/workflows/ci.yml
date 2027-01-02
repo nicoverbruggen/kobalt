@@ -273,6 +273,8 @@ jobs:
     needs: validation
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      CCACHE_MAXSIZE: 600M
     outputs:
       digest: ${{ steps.unsigned.outputs.digest }}
       signing_tools: ${{ steps.unsigned.outputs.signing_tools }}
@@ -308,7 +310,7 @@ jobs:
           tools=$(docker run --rm -i "$(sh cmake/sdk-image.sh android)" bash -s < tools/ci/android-signing-tools.sh)
           echo "signing_tools=$tools" >> "$GITHUB_OUTPUT"
           bash cmake/android/check-notices.sh build/unsigned.apk --universal
-          CCACHE_DIR="$PWD/build/compiler-cache" CCACHE_MAXSIZE=300M build/ci-bin/ccache --show-stats --verbose
+          CCACHE_DIR="$PWD/build/compiler-cache" build/ci-bin/ccache --show-stats --verbose
           echo "digest=$(sha256sum build/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:

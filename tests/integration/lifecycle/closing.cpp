@@ -4,21 +4,22 @@
 
 using namespace lifecycle;
 
-// Checks the final sync at close and sleep: local position first, a bounded wait and wake during it; `https-*` rows need a real server.
+// Checks the final sync at close and sleep: local position first, a bounded wait and wake during it; HTTPS rows use a loopback server.
 void ReaderLifecycleTests::kosyncFinal_data()
 {
     QTest::addColumn<QString>("transition");
     QTest::addColumn<bool>("inFlight");
-    QTest::newRow("close") << "close" << false;
-    QTest::newRow("toolbar-home") << "toolbar-home" << false;
-    QTest::newRow("physical-home") << "physical-home" << false;
-    QTest::newRow("home-disabled") << "home-disabled" << false;
-    QTest::newRow("sleep") << "sleep" << false;
-    QTest::newRow("close-during-opening") << "close" << true;
-    QTest::newRow("sleep-during-opening") << "sleep" << true;
-    QTest::newRow("wake-during-final") << "wake" << false;
-    QTest::newRow("busy-event-loop") << "blocked" << false;
-    if (!qEnvironmentVariableIsEmpty("KOBALT_KOSYNC_TEST_SERVER")) {
+    if (qEnvironmentVariableIsEmpty("KOBALT_KOSYNC_TEST_SERVER")) {
+        QTest::newRow("close") << "close" << false;
+        QTest::newRow("toolbar-home") << "toolbar-home" << false;
+        QTest::newRow("physical-home") << "physical-home" << false;
+        QTest::newRow("home-disabled") << "home-disabled" << false;
+        QTest::newRow("sleep") << "sleep" << false;
+        QTest::newRow("close-during-opening") << "close" << true;
+        QTest::newRow("sleep-during-opening") << "sleep" << true;
+        QTest::newRow("wake-during-final") << "wake" << false;
+        QTest::newRow("busy-event-loop") << "blocked" << false;
+    } else {
         QTest::newRow("https-close") << "https-close" << false;
         QTest::newRow("https-sleep") << "https-sleep" << false;
         QTest::newRow("https-filename-close") << "https-filename-close" << false;
@@ -174,7 +175,9 @@ void ReaderLifecycleTests::kosyncFinal()
         QTRY_VERIFY_WITH_TIMEOUT(attempts.count() > openingAttempts, 1500);
     if (transition == "toolbar-home")
         QVERIFY(!saved);
-    QCOMPARE(storage::readBookState(paths, identity).object.value("position").toString(), position);
+    // Close queues the local save. Wait for its completion before inspecting the file.
+    QTRY_COMPARE(storage::readBookState(paths, identity).object.value("position").toString(),
+                 position);
     if (transition == "blocked") {
         // CPU suspension must not depend on a timer firing on the GUI thread.
         QTest::qSleep(2100);
@@ -232,7 +235,7 @@ void ReaderLifecycleTests::kosyncFinal()
         });
         QTRY_VERIFY_WITH_TIMEOUT(received, 12000);
         QVERIFY2(failure.isEmpty(), qPrintable(failure));
-        QCOMPARE(remote.position, position);
+        QCOMPARE(remote.position, kosync::uploadPosition(position));
     }
     QCOMPARE(storage::readBookState(paths, identity).object.value("position").toString(), position);
 }

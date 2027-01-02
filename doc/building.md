@@ -330,6 +330,8 @@ Configure the [OTA URL](#ota-urls) before packaging an official build. Kobalt ap
 
 Each Kobo ZIP includes an unsigned manifest at `.adds/kobalt/releases/current/manifest.json`. The package build records the version, firmware target, size and SHA-256 of each payload file. OTA downloads the matching GitHub release ZIP over HTTPS and verifies the manifest before installing it. Every update requires a reboot.
 
+CI runs the standalone Kobo updater tests and both OTA test files during validation. Run `node --test tools/ota/stage.test.mjs tools/ota/reader-trial.test.mjs` with Node.js 22 or later and OpenSSL 3 for the OTA checks.
+
 Configure `src/hosts/kobo/update` into `build/update` with the native Qt SDK on `CMAKE_PREFIX_PATH`, build it, and run `ctest --test-dir build/update --output-on-failure`. For Kobo UI tests, build with `KOBALT_UPDATE_TEST_SERVER=ON` and `KOBALT_UPDATE_API_URL=https://sync.fixture.test:8443/ota`. Serve a channel response such as `{"source":"github"}` at `/ota/<channel>/qt5` and `/ota/<channel>/qt6`. Serve the release list at `https://sync.fixture.test:8443/ota/releases` and the matching files under `/ota/download/<tag>/`. The test device must resolve the fixture hostname and trust its HTTPS certificate.
 
 ### Local Kobo OTA trial

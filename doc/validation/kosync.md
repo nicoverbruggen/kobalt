@@ -101,9 +101,22 @@ For a local diagnostic test, use the matching `qt5-diagnostic` or `qt6-diagnosti
 
 On Qt5, each request resolves its hostname on a separate worker before HTTP. This bypasses Qt5's shared asynchronous lookup queue and fills Qt's hostname cache. The request keeps its original URL and TLS verification. The first lookup has a one-second limit. A failed lookup gets one more attempt within the remaining request budget. This recovery is separate from HTTP retries and never replays an upload after a transport failure. libc cannot cancel a running lookup, so at most two lookups can finish in the background after cancellation. Close and sleep do not wait for them. Application shutdown joins the workers before Qt's resolver cache is destroyed. The operating system still controls how long a running lookup takes.
 
+## HTTPS checks
+
+The native suite and its Linux CI shards run `model.kosync-https` and `lifecycle.kosyncHttps`. Each process starts a separate loopback server on an ephemeral port. The tests need the `openssl` command to generate a temporary localhost certificate. Accounts and progress stay in memory. No external service or credentials are required.
+
+The model check simulates CrossPoint acknowledging an earlier position while retaining the later one. It verifies that an explicit replacement lets a second client read back the earlier position. The fixture uses the percentages of two distinct chapters to model their order.
+
+To run just these checks on macOS after configuring the Mac preset, use
+
+```sh
+cmake --build --preset mac --target kobalt-kosync-tests kobalt-reader-lifecycle-tests
+ctest --preset mac -R '^(model[.]kosync-https|lifecycle[.]kosyncHttps)$' --no-tests=error
+```
+
 ## Real server check
 
-Build `mac-tests`, then run `bash tests/support/run-kosync-server.sh --pull` from the repository root. Later runs can omit `--pull`. This optional check needs Docker, curl and OpenSSL. The runner starts the pinned official KOSync image on a random localhost port with a temporary CA and server certificate. It runs `model.kosync` in server mode, then the `https-*` rows of `lifecycle.kosyncFinal`. The close and sleep rows check that the sync time is on storage afterwards. Together they check authentication, progress exchange between two clients, conflict detection and the progress-choice dialog, final syncs at close and sleep in both matching modes, manual sync, and a wake sync through a loopback relay that refuses connections for the first second after wake. Only the test processes trust the temporary CA. The runner removes the container, accounts, Redis data, certificates and test profiles when it ends. The ordinary native suite stays offline.
+Build `mac-tests`, then run `bash tests/support/run-kosync-server.sh --pull` from the repository root. Later runs can omit `--pull`. This optional check needs Docker, curl and OpenSSL. The runner starts the pinned official KOSync image on a random localhost port with a temporary CA and server certificate. It runs `model.kosync` in server mode, then the `https-*` rows of `lifecycle.kosyncFinal`. The close and sleep rows check that the sync time is on storage afterwards. Together they check authentication, progress exchange between two clients, conflict detection and the progress-choice dialog, final syncs at close and sleep in both matching modes, manual sync, and a wake sync through a loopback relay that refuses connections for the first second after wake. Only the test processes trust the temporary CA. The runner removes the container, accounts, Redis data, certificates and test profiles when it ends.
 
 ## Limits
 

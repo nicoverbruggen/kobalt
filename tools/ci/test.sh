@@ -363,7 +363,12 @@ SH
 cat > "$scratch/native-bin/ctest" <<'SH'
 #!/bin/bash
 printf '%s\n' "$KOBALT_TEST_ALL_VARIANTS" > "$KOBALT_NATIVE_FIXTURE/variants"
-printf '%s\n' "$*" > "$KOBALT_NATIVE_FIXTURE/ctest-args"
+if [[ -n ${KOBALT_TEST_EXPORT_ARCHIVE:-} ]]; then
+    [[ $KOBALT_TEST_EXPORT_ARCHIVE == "$PWD/build/annotations.zip" ]] || exit 1
+    printf '%s\n' "$*" > "$KOBALT_NATIVE_FIXTURE/export-args"
+else
+    printf '%s\n' "$*" > "$KOBALT_NATIVE_FIXTURE/ctest-args"
+fi
 exit "${KOBALT_NATIVE_FAILURE:-0}"
 SH
 cat > "$scratch/native-bin/docker" <<'SH'
@@ -430,6 +435,7 @@ GITHUB_REF=refs/heads/develop JOBS=2 KOBALT_NATIVE_LINKER=lld \
     CONTAINER_ENGINE="$scratch/native-bin/docker" CMAKE_COMMAND="$scratch/native-bin/cmake" \
     PATH="$scratch/native-bin:$PATH" bash "$scratch/native/tools/ci/native-tests.sh" build
 [[ $(cat "$scratch/native/ctest-args") == '--preset linux --show-only=json-v1' ]]
+[[ $(cat "$scratch/native/export-args") == '--preset linux -R ^model[.]highlight-store$ --no-tests=error' ]]
 [[ $(cat "$scratch/native/configure-preset") == linux ]]
 [[ $(cat "$scratch/native/build-preset") == linux-tests ]]
 grep -Fxq -- '-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -Wl,--strip-debug' "$scratch/native/configure-args"

@@ -1,5 +1,6 @@
 #include "suite.h"
 #include "fixture.h"
+#include "support/kosync_server.h"
 
 using namespace lifecycle;
 
@@ -24,6 +25,16 @@ int main(int argc, char **argv)
         return 2;
     app.setStyle("Fusion");
     ui::setStyleRootHook(nullptr);
+    std::unique_ptr<test::KosyncServer> server;
+    auto arguments = app.arguments();
+    if (arguments.value(1) == "--dummy-server") {
+        server = std::make_unique<test::KosyncServer>();
+        server->start();
+        qputenv("KOBALT_KOSYNC_TEST_SERVER", server->url().toUtf8());
+        qputenv("KOBALT_KOSYNC_TEST_CA", server->certificate().toUtf8());
+        qputenv("KOBALT_KOSYNC_TEST_USER", "reader");
+        arguments.removeAt(1);
+    }
     if (!qEnvironmentVariableIsEmpty("KOBALT_KOSYNC_TEST_CA")) {
         auto ssl = QSslConfiguration::defaultConfiguration();
         auto authorities = ssl.caCertificates();
@@ -52,7 +63,7 @@ int main(int argc, char **argv)
         // The test inspects saved data between events; the reader's own work
         // runs inside event delivery.
         mainthread::checkEventsOnly(true);
-        app.exit(QTest::qExec(&tests, argc, argv));
+        app.exit(QTest::qExec(&tests, arguments));
     });
     return app.exec();
 }

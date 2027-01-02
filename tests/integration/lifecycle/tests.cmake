@@ -107,6 +107,11 @@ foreach(check teardownRemovesApplicationFilter settingsTeardownReleasesConfirmat
         "${check}" 120 "lifecycle;integration")
 endforeach()
 
+kobalt_add_regression(model.kosync-https "$<TARGET_FILE:kobalt-kosync-tests>"
+    "--dummy-server" 60 "model;integration")
+kobalt_add_regression(lifecycle.kosyncHttps "$<TARGET_FILE:kobalt-reader-lifecycle-tests>"
+    "--dummy-server;kosyncFinal" 120 "lifecycle;integration;kosync")
+
 target_sources(kobalt-reader-lifecycle-tests PRIVATE "${lifecycle}/crosspoint.cpp")
 kobalt_add_regression(lifecycle.kosyncCrosspointUpgrade "$<TARGET_FILE:kobalt-reader-lifecycle-tests>"
     "kosyncCrosspointUpgrade" 60 "lifecycle;integration;kosync")

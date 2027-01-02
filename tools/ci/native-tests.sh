@@ -119,6 +119,9 @@ fi
         fi
         if [[ "$mode" == build && "$configure" == linux ]]; then
             ctest --preset linux --show-only=json-v1 > build/native-inventory.json
+            # The runner checks the exported HTML with Node outside the SDK.
+            KOBALT_TEST_EXPORT_ARCHIVE="$PWD/build/annotations.zip" KOBALT_TEST_TMP_ROOT=$(mktemp -d) \
+                ctest --preset linux -R "^model[.]highlight-store$" --no-tests=error
         fi
         if [[ "$mode" != build ]]; then
             # Permission and directory sync checks need a Linux filesystem.

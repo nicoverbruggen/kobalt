@@ -86,6 +86,18 @@ jobs:
           node tools/ci/superseded.test.cjs
           node tools/ci/native-shards.test.cjs
           bash tools/ci/test.sh
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Check OTA staging and reader trials
+        run: node --test tools/ota/stage.test.mjs tools/ota/reader-trial.test.mjs
+      - name: Check standalone Kobo updater
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qt6-base-dev sqlite3 zlib1g-dev
+          cmake -S src/hosts/kobo/update -B build/update -DBUILD_TESTING=ON
+          cmake --build build/update --parallel "$(nproc)"
+          ctest --test-dir build/update --no-tests=error --output-on-failure
 
   native-build:
     needs: superseded

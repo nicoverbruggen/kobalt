@@ -28,6 +28,11 @@ runs:
           echo "::error::Bundled font metadata is missing or stale. Regenerate it as described in doc/building.md#fonts."
           exit 1
         fi
+    - name: Check annotation search, sorting and printing
+      shell: bash
+      run: |
+        unzip -p build/annotations.zip annotations.html > build/annotations.html
+        node tests/support/annotation_export_html.cjs build/annotations.html
     - uses: actions/cache/restore@v5
       with:
         path: build/costs-1.txt

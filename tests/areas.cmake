@@ -8,7 +8,7 @@
 set(kobalt_test_areas
     "gallery:^(build\\.screenshotBooks|desktop\\.(gallery.*|hostileCaptureSets|phoneFrame|primaryViews))$"
     "evaluation:^(build\\.(loadLock|deviceValidation|evaluationContent|eval-(device-outcomes|fixtures|reading|report|workflow))|desktop\\.(scenarioCacheRemoval|scenario(ResultFile|Journal|Closing|Recovery|Selection|ScratchProfile)|timingEvents|fastLocateText|deviceChecks)|platform\\.scenario-sleep|lifecycle\\.(benchmarkNoticeAfterRun|benchmarkChapterNavigation))$"
-    "kosync:^(platform[.](kindle|pocketbook)-network|lifecycle\\.(kosync.*|wifi.*|menuRadioStatus)|desktop\\.(fastKosyncChoice|kosyncChoice|syncChoiceView)|model\\.(kosync|sync-coordinator)|component\\.kosync-ui|platform\\.native-sync-network)$"
+    "kosync:^(platform[.](kindle|pocketbook)-network|lifecycle\\.(kosync.*|wifi.*|menuRadioStatus)|desktop\\.(fastKosyncChoice|kosyncChoice|syncChoiceView)|model\\.(kosync|kosync-https|sync-coordinator)|component\\.kosync-ui|platform\\.native-sync-network)$"
     "keyboard:^(ui\\.(androidKeyboardHandoff|widgetKeyboard.*)|component\\.text-field)$"
     "brightness:^(desktop\\.(lightGesture.*|lightSwipeLimits|preparedLightScale)|lifecycle\\.lightReplacesDefaultMenu|model\\.(brightness-gesture|android-light))$"
     "dictionary:^(desktop\\.(dictionary.*|savedWords(Layout|Rotation)?)|model\\.(dictionary-store|saved-words)|platform\\.nickel-dictionary-selection)$"

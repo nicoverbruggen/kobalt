@@ -48,7 +48,7 @@ The host export operation owns confirmation, overwrite checks, destination selec
 
 ### Export HTML interaction check
 
-The optional Node check runs the production HTML script in a small DOM harness. It does not render HTML or establish browser behavior for local files. It adds no runtime dependency to the app.
+CI exports the fixture in the Linux SDK and runs the Node check on the host. The check runs the production HTML script in a small DOM harness. It does not render HTML or establish browser behavior for local files. It adds no runtime dependency to the app.
 
 After building `mac-fast-tests`, run from the repository root:
 

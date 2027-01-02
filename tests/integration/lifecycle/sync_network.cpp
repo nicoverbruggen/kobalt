@@ -340,6 +340,9 @@ void ReaderLifecycleTests::verifyKosyncWakeRecovery()
               });
     QTRY_VERIFY_WITH_TIMEOUT(seeded, 12000);
     QVERIFY2(seedError.isEmpty(), qPrintable(seedError));
+    bool ready = false;
+    host.window()->preparePresentation([&](bool ok) { ready = ok; });
+    QTRY_VERIFY(ready);
     Canvas canvas(host.window(), nativeSize);
     canvas.resize(900, 900);
     canvas.show();
@@ -375,6 +378,7 @@ void ReaderLifecycleTests::verifyKosyncChoice(const QString &decision)
                          { "username", qEnvironmentVariable("KOBALT_KOSYNC_TEST_USER") },
                          { "key", QString(32, 'a') },
                          { "device_id", "choice-local" },
+                         { "manual_explanation", false },
                          { "automatic", false } };
     QVERIFY(storage::writeJson(paths.syncAccount(), account));
     ReaderFixture host(paths, testFonts, testPlaceholder);
@@ -382,10 +386,14 @@ void ReaderLifecycleTests::verifyKosyncChoice(const QString &decision)
     QSignalSpy opened(&host, &ReaderFixture::opened);
     host.open(fixture(), size);
     QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 30000);
+    bool ready = false;
+    host.window()->preparePresentation([&](bool ok) { ready = ok; });
+    QTRY_VERIFY(ready);
     Canvas canvas(host.window(), size);
     canvas.resize(size);
     canvas.show();
     QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    QTRY_VERIFY(!host.session()->busy());
     QVERIFY(buildKosyncPage(host));
     const int count = host.session()->pages();
     QVERIFY(count > 10);
@@ -450,9 +458,8 @@ void ReaderLifecycleTests::verifyKosyncChoice(const QString &decision)
     QVERIFY(invalid || view->scale() != reader::SyncChoiceView::Scale::Pages);
     QVERIFY(host.window()->rect().contains(dialog->card()->geometry()));
     QVERIFY(view->height() >= view->heightForWidth(view->width()));
-    // This book has no separate main text, so its percentages need no note.
-    QCOMPARE(host.session()->mainPages(), host.session()->bookPages());
-    QVERIFY(!dialog->findChild<QLabel *>("kosyncChoiceNote"));
+    QCOMPARE(bool(dialog->findChild<QLabel *>("kosyncChoiceNote")),
+             host.session()->mainPages() != host.session()->bookPages());
     QCOMPARE(view->visibleRegion().boundingRect(), view->rect());
     QCOMPARE(host.session()->state().value("position").toString(), localPosition);
     const auto title = invalid ? "kosync.resume_title"
@@ -477,7 +484,8 @@ void ReaderLifecycleTests::verifyKosyncChoice(const QString &decision)
         QTRY_COMPARE_WITH_TIMEOUT(status->text(), strings::get("kosync.up_to_date"), 12000);
     } else if (forward) {
         QTRY_COMPARE_WITH_TIMEOUT(status->text(), strings::get("kosync.resumed"), 12000);
-        QCOMPARE(host.session()->state().value("position").toString(), remotePosition);
+        QCOMPARE(host.session()->state().value("position").toString(),
+                 kosync::uploadPosition(remotePosition));
     } else if (invalid) {
         QTRY_COMPARE_WITH_TIMEOUT(status->text(), strings::get("kosync.position_error"), 12000);
         QCOMPARE(host.session()->state().value("position").toString(), localPosition);
@@ -493,5 +501,6 @@ void ReaderLifecycleTests::verifyKosyncChoice(const QString &decision)
     });
     QTRY_VERIFY_WITH_TIMEOUT(completed, 12000);
     QVERIFY2(failure.isEmpty(), qPrintable(failure));
-    QCOMPARE(received.position, decision == "keep" ? localPosition : remotePosition);
+    QCOMPARE(received.position,
+             kosync::uploadPosition(decision == "keep" ? localPosition : remotePosition));
 }

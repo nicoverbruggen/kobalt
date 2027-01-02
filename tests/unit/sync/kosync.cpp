@@ -5,6 +5,7 @@
 #include "support/diagnostics.h"
 #include "check.h"
 #include "kosync_reply.h"
+#include "kosync_server.h"
 #include <QBuffer>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -304,7 +305,7 @@ void lookupChecks(const QString &path)
     }
 }
 
-int liveServer(const QString &server, const QString &certificate)
+int liveServer(const QString &server, const QString &certificate, bool crossPoint = false)
 {
     const auto url = kosync::serverUrl(server);
     require(!url.isEmpty() && (url.host() == "localhost" || url.host() == "127.0.0.1"),
@@ -365,6 +366,7 @@ int liveServer(const QString &server, const QString &certificate)
     require(error.isEmpty() && !received.found,
             qPrintable("new account has no reading progress: " + error));
     kosync::Progress progress{ "/body/DocFragment[2]/body/p[3]/text().0", {}, {}, 0.42 };
+    const auto earlier = progress;
     first.push(document, progress, {}, done);
     wait(first, 12000);
     require(error.isEmpty(), qPrintable("send reading progress: " + error));
@@ -393,6 +395,25 @@ int liveServer(const QString &server, const QString &certificate)
                                    first.deviceId())
                     == kosync::Reconciler::Action::Choose,
             "real remote progress requires a choice before local overwrite");
+    if (crossPoint) {
+        first.push(document, earlier, {}, done, received);
+        wait(first, 12000);
+        require(error.isEmpty(), "CrossPoint acknowledges the standard rewind");
+        second.pull(document, pulled);
+        wait(second, 12000);
+        require(error.isEmpty() && received.position == progress.position,
+                "The standard acknowledgement did not move the book backwards");
+        require(first.setServerType(kosync::ServerType::CrossPoint), "select CrossPoint");
+        first.push(document, earlier, {}, done, received);
+        wait(first, 12000);
+        require(error.isEmpty(), "explicit CrossPoint rewind");
+        second.pull(document, pulled);
+        wait(second, 12000);
+        require(error.isEmpty() && received.position == earlier.position
+                        && received.percentage == earlier.percentage
+                        && received.deviceId == first.deviceId(),
+                "The other reader receives the earlier chapter");
+    }
     kosync::Client rejected(profile.path() + "/rejected.json");
     rejected.login(server, username, "wrong-password", done);
     wait(rejected, 12000);
@@ -1068,6 +1089,12 @@ void detectServerAndAuthenticate()
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    if (argc == 2 && QByteArray(argv[1]) == "--dummy-server") {
+        test::KosyncServer server;
+        server.crossPoint = true;
+        server.start();
+        return liveServer(server.url(), server.certificate(), server.crossPoint);
+    }
     if (argc != 4 || QByteArray(argv[1]) != "--server") {
         detectServerAndAuthenticate();
         detectSavedAccounts();

@@ -8,6 +8,8 @@ Each shared module declares its target in `src/<module>/CMakeLists.txt`. Add sou
 
 The model, support and settings targets use Qt Core. The reader can open a book, query the engine and render pages without Qt Widgets. The app and UI targets supply widget objects to each product. The host chooses the loopback and image implementations and links the Blaze archive after the engine adapter. The Kobo syntax check uses the complete source list for each SDK.
 
+Android and desktop builds precompile common Qt headers for `kobalt_app` and `kobalt_ui`. Linux also precompiles headers for the desktop, reader lifecycle, reader UI and UI test executables. To check that sources include their own dependencies, configure with `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`. This setting applies to both Android ABIs. Set it back to `OFF` to re-enable precompiled headers.
+
 Run `cmake --list-presets=all` at the repository root to list product presets. Run product presets from the repository root. The launcher has its own presets in `tools/launcher/`. Changing the CMake source directory requires a fresh build directory. Keep the shared dependency cache.
 
 Install CMake 3.22 or later on the build host. The Kobo and Android launchers also use it to read source provenance before building the package.
@@ -80,8 +82,6 @@ Run these commands from the repository root:
 cmake --preset mac -DCMAKE_PREFIX_PATH="$HOME/Qt/6.11.3/macos"
 cmake --build --preset mac
 ```
-
-The Mac desktop build precompiles common Qt headers for `kobalt_app` and `kobalt_ui`. To check that a source file includes its own dependencies, pass `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` when configuring. Set it back to `OFF` to re-enable precompiled headers.
 
 The selected SDK stays in the CMake cache. Use a fresh output directory when changing SDKs, or clear cached Qt package paths with `'-UQt6*'` while selecting the new SDK. The build rejects mixed Qt component paths.
 
@@ -519,6 +519,8 @@ CI builds the Linux test suite once alongside validation. Validation publishes t
 Kindle and PocketBook compile each ABI on a separate runner. Each runtime archive carries the installed tree with its permissions, the SDK identity and the compiled build header. The assembly jobs check the SDK digest, source revision and build number, then run the same universal packagers as local builds. Each Kobo job runs the [Kobo adapter tests](validation/kobo.md#pewter-the-fake-nickel) before it builds its package, and checks the system archive member, numeric root ownership and executable permissions. Desktop application builds and screenshot galleries run locally through the Mac or Linux presets; they are not CI jobs.
 
 CI saves the compiled dependency cache separately for Linux, both Kobo targets, each Kindle and PocketBook ABI and Android. The cache action uses Node.js 24 on the GitHub-hosted runner. CI has no fallback key for compiled dependencies. Configuration selects the dependency set by content and builds it if missing. Android also saves Gradle packages, and the source archive job saves checksum-verified upstream downloads.
+
+On Linux and Android, targets with precompiled headers use `ccache` in [depend mode](https://ccache.dev/manual/4.12.2.html#_the_depend_mode) when it is the C++ compiler launcher. Only those targets enable the [required PCH settings](https://ccache.dev/manual/4.12.2.html#_precompiled_headers) (`pch_defines,time_macros`). Their C++ sources must avoid time macros (`-Werror=date-time`). Keep headers independent of source-specific definitions.
 
 Linux limits the desktop compiler cache (`ccache`) to 1.5 GB. The nested desktop Blaze build uses the same compiler launchers. Platform jobs limit each cache to 300 MB. Platform jobs use the checksum-pinned `ccache` binary in `.github/actions/compiler-cache`. Native Kobo builds run `ccache` after the SDK launcher sets the compiler environment. CI keeps a separate object cache per target and SDK digest. After restoring the cache, CI resets the statistics so each job reports its own hits and misses. Each commit can save an updated cache. Reruns of the same commit reuse that cache without saving another copy. Signing keys and test profiles are not cached.
 

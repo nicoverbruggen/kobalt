@@ -48,6 +48,25 @@ function(kobalt_prepare_reader_engine target output)
     set(${output} "${archive}" PARENT_SCOPE)
 endfunction()
 
+# Each target needs its own PCH because the compile definitions differ.
+function(kobalt_precompile_widgets target)
+    target_precompile_headers(${target} PRIVATE <QWidget> <QLabel> <QPainter> <QJsonObject> ${ARGN})
+
+    get_target_property(launcher ${target} CXX_COMPILER_LAUNCHER)
+    if(APPLE OR CMAKE_DISABLE_PRECOMPILE_HEADERS OR NOT launcher MATCHES "^([^;]*/)?ccache$")
+        return()
+    endif()
+
+    # ccache requires both exceptions for PCH. Reject time macros and use
+    # the source and compiler dependencies instead of preprocessed output.
+    set_property(TARGET ${target} APPEND PROPERTY CXX_COMPILER_LAUNCHER
+        sloppiness=pch_defines,time_macros depend_mode=true)
+    target_compile_options(${target} PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:-Werror=date-time>"
+        "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fpch-deps>"
+        "$<$<COMPILE_LANG_AND_ID:CXX,Clang>:SHELL:-Xclang -fno-pch-timestamp>")
+endfunction()
+
 function(kobalt_add_core_modules qt)
     set(qt_core ${qt}::Core)
     set(qt_gui ${qt}::Gui)
@@ -71,6 +90,10 @@ function(kobalt_add_core_modules qt)
     add_subdirectory("${KOBALT_ROOT}/src/reading" src/reading)
     add_subdirectory("${KOBALT_ROOT}/src/ui" src/ui)
     add_subdirectory("${KOBALT_ROOT}/src/app" src/app)
+    if(KOBALT_TARGET STREQUAL "desktop" OR KOBALT_TARGET STREQUAL "android")
+        kobalt_precompile_widgets(kobalt_app)
+        kobalt_precompile_widgets(kobalt_ui)
+    endif()
     set(compiled kobalt_reading kobalt_engine kobalt_dictionaries kobalt_library kobalt_publication kobalt_platform
         kobalt_assets kobalt_sync kobalt_storage kobalt_render kobalt_settings kobalt_support)
     # The Kobo syntax check keeps the complete shared source list.

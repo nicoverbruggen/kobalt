@@ -30,9 +30,12 @@ case $1 in
     *) family=${1%%-*}; verbose=ON ;;
 esac
 out=build
-# Each device job consumes the table built and used by this run's Linux tests.
+# The Linux build independently regenerates and checks the committed table.
+# Stage it where both the native SDK and the Android container expect it.
 if [[ $mode != assemble && -n ${KOBALT_CI_FONT_SHA256+x} ]]; then
     table="$root/build/font-metadata/bundled_font_data.inc"
+    mkdir -p "$root/build/font-metadata"
+    cp "$root/assets/fonts/bundled_font_data.inc" "$table"
     if [[ ! $KOBALT_CI_FONT_SHA256 =~ ^[0-9a-f]{64}$ || ! -s $table || $(shasum -a 256 "$table" | awk '{print $1}') != "$KOBALT_CI_FONT_SHA256" ]]; then
         echo 'Missing or mismatched CI font table' >&2
         exit 1

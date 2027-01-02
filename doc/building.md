@@ -218,9 +218,16 @@ Keep the shared `ControlIcon` enum stable. Changing it recompiles controls acros
 
 ### Fonts
 
+CI compares the Linux build’s generated table byte for byte with `assets/fonts/bundled_font_data.inc` on every build. To refresh the reference after an intentional change, run the following in a configured Linux checkout with the pinned Linux SDK. Review the diff and include it with the font or inspection change.
+
+```sh
+cmake --build build/desktop-linux --target kobalt-font-metadata
+cp build/desktop-linux/bundled_font_data.inc assets/fonts/bundled_font_data.inc
+```
+
 The build generates `bundled_font_data.inc` in the build directory. The [font generator](../tools/fonts/generate.cpp) checks the staged single-face fonts against the manifest and inspects them with FreeType and Blaze. The engine and Library theme look up faces by verified SHA-256 digest. Unknown files use FreeType discovery. The CJK collection has its own face index list.
 
-Desktop builds and the `kindle-native` preset run the generator before compiling the engine adapter. The [native SDK](#native-sdk) shares a single host generator across device builds. CI uses the Linux test build’s table. Local Android release builds can reuse the host generator. Explicit container builds use the Linux SDK for the table in `build/font-metadata/`.
+Desktop builds and the `kindle-native` preset run the generator before compiling the engine adapter. The [native SDK](#native-sdk) shares a single host generator across device builds. CI device builds use the checked-in table. Local Android release builds can reuse the host generator. Explicit container builds use the Linux SDK for the table in `build/font-metadata/`.
 
 After changing the generator or its link dependencies, run `cmake --build build/desktop-mac --target check-font-tool` or use `build/desktop-linux` on Linux. This builds the standalone generator in a separate directory with `KOBALT_FONT_TOOL_ONLY=ON` and compares its table with the desktop build. Blaze links its image loader in both builds, so the standalone generator needs the EPUB raster decoder even though it only inspects fonts.
 
@@ -503,7 +510,7 @@ CI uses the pinned native Linux SDK for both Kobo targets and both Kindle and Po
 
 Kobo jobs install `qemu-user` for the ARM adapter tests. Tests and packaging use the same logging mode and Ninja directory, so packaging reuses the tested objects. Branches and nightly and interim tags use `build/kobuild/tests/<target>/` with verbose diagnostics. Other tags use `build/kobuild/release/tests/<target>/` with release logging. RC2 opens the diagnostic ZIP name for its binary checks. During those checks a temporary link points to the release ZIP. CI copies the checked archive to `build/release/Kobalt-<target>.zip` and records its SHA-256 and SDK identity in `build-<target>.json`.
 
-CI builds the Linux test suite once. On a font cache miss, `native-fonts` runs the build and shares its `bundled_font_data.inc`. On an exact hit the device jobs can start alongside `native-build`. That job checks the restored table against the freshly generated one before starting the test shards. A mismatch blocks signing and release. Keep the key current when generator inputs change. Each device job verifies the SHA-256 of its copy and still checks its staged assets against the manifest.
+CI builds the Linux test suite once alongside validation. Validation publishes the SHA-256 of the checked-in [font table](#fonts). Each device job starts after validation, verifies its staged copy against that digest and checks the runtime assets against the manifest. The Linux build independently regenerates the table. A mismatch blocks native test shards, Android signing and draft releases.
 
 Kindle and PocketBook compile each ABI on a separate runner. Each runtime archive carries the installed tree with its permissions, the SDK identity and the compiled build header. The assembly jobs check the SDK digest, source revision and build number, then run the same universal packagers as local builds. Each Kobo job runs the [Kobo adapter tests](validation/kobo.md#pewter-the-fake-nickel) before it builds its package, and checks the system archive member, numeric root ownership and executable permissions. Desktop application builds and screenshot galleries run locally through the Mac or Linux presets; they are not CI jobs.
 

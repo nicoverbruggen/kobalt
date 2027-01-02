@@ -302,16 +302,20 @@ SH
         [[ ! -L $release/Kobalt-nickel-$target-diagnostic.zip ]]
     done
     # A direct build without a table uses the native generator. Workflow
-    # consumers must reject missing or changed output from the Linux job.
+    # consumers must stage the checked-in table and verify its digest.
     env -u KOBALT_FONT_TABLE GITHUB_REF=refs/heads/develop bash tools/ci/build.sh qt5
     [[ $(<build/kobuild/font-metadata/bundled_font_data.inc) == prepared ]]
-    mkdir -p build/font-metadata
+    mkdir -p assets/fonts build/font-metadata
     table=build/font-metadata/bundled_font_data.inc
-    for value in '' changed fonts; do
-        printf '%s' "$value" > "$table"
+    for value in missing '' changed fonts; do
+        printf stale > "$table"
+        if [[ $value != missing ]]; then
+            printf '%s' "$value" > assets/fonts/bundled_font_data.inc
+        fi
         if env -u KOBALT_FONT_TABLE KOBALT_CI_FONT_SHA256="$(printf fonts | shasum -a 256 | awk '{print $1}')" \
             GITHUB_REF=refs/heads/develop bash tools/ci/build.sh qt5; then
             [[ $value == fonts ]]
+            cmp assets/fonts/bundled_font_data.inc "$table"
         else
             [[ $value != fonts ]]
         fi

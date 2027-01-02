@@ -21,6 +21,13 @@ runs:
         KOBALT_COMPILER_CACHE: '1'
       shell: bash
       run: bash tools/ci/native-tests.sh build
+    - name: Check bundled font metadata against the Linux generator
+      shell: bash
+      run: |
+        if ! cmp assets/fonts/bundled_font_data.inc build/desktop-linux/bundled_font_data.inc; then
+          echo "::error::Bundled font metadata is missing or stale. Regenerate it as described in doc/building.md#fonts."
+          exit 1
+        fi
     - uses: actions/cache/restore@v5
       with:
         path: build/costs-1.txt

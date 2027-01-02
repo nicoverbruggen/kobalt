@@ -62,6 +62,13 @@ function(kobalt_local_engine)
             -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON "-DANDROID_NDK=${ANDROID_NDK}")
     endif()
     if(NOT CMAKE_CROSSCOMPILING)
+        # ExternalProject starts a separate CMake cache. Forward even empty
+        # launchers so disabling caching clears a previous desktop setting.
+        # Cross toolchains own their launcher and compiler environment.
+        foreach(lang C CXX)
+            string(REPLACE ";" "<KOBALT_SEP>" launcher "${CMAKE_${lang}_COMPILER_LAUNCHER}")
+            list(APPEND options "-DCMAKE_${lang}_COMPILER_LAUNCHER:STRING=${launcher}")
+        endforeach()
         # The desktop app also loads Qt's FreeType. Kobo and Android rename
         # these functions in their reader-engine archive instead.
         list(APPEND options -DKOBALT_FONT_GLYPH_FUNCTIONS=ON)
@@ -73,6 +80,7 @@ function(kobalt_local_engine)
     endif()
     # BUILD_ALWAYS lets Ninja in the engine build decide what changed.
     ExternalProject_Add(kobalt-local-engine
+        LIST_SEPARATOR "<KOBALT_SEP>"
         SOURCE_DIR "${engine}" BINARY_DIR "${build}" PREFIX "${build}-steps"
         DOWNLOAD_COMMAND "" UPDATE_COMMAND "" INSTALL_COMMAND ""
         CONFIGURE_COMMAND "${CMAKE_COMMAND}" -E env ${environment}

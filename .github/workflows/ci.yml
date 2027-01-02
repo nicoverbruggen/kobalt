@@ -218,14 +218,9 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends qemu-user
           fi
-      - name: Cache compiled dependencies
-        uses: actions/cache@v5
+      - uses: ./.github/actions/dependency-cache
         with:
-          path: build/dependency-cache
-          key: >-
-            deps-v3-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-native-${{
-              hashFiles('cmake/dependencies.cmake', 'cmake/install-kobuild.cmake',
-                'cmake/sdk-image.sh', 'dependencies/**', 'CMakePresets.json') }}
+          target: ${{ matrix.target }}
       - uses: ./.github/actions/compiler-cache
         with:
           target: ${{ matrix.target }}
@@ -243,7 +238,7 @@ jobs:
             qt*) bash tools/ci/build.sh "$TARGET" ;;
             *) bash tools/ci/build.sh "$TARGET" --runtime ;;
           esac
-          CCACHE_DIR="$PWD/build/compiler-cache" build/ci-bin/ccache --show-stats
+          CCACHE_DIR="$PWD/build/compiler-cache" CCACHE_MAXSIZE=300M build/ci-bin/ccache --show-stats --verbose
       - uses: actions/upload-artifact@v7
         if: startsWith(matrix.target, 'qt')
         with:
@@ -327,11 +322,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Cache compiled dependencies
-        uses: actions/cache@v5
+      - uses: ./.github/actions/dependency-cache
         with:
-          path: build/dependency-cache
-          key: deps-v3-${{ runner.os }}-${{ runner.arch }}-android-${{ hashFiles('cmake/dependencies.cmake', 'cmake/sdk-image.sh', 'dependencies/**', 'CMakePresets.json') }}
+          target: android
       - *download-font-table
       - name: Cache Gradle packages
         uses: actions/cache@v5
@@ -355,7 +348,7 @@ jobs:
           cmake -P tools/ci/android-armv7.cmake
           bash tools/ci/build.sh android --unsigned
           bash cmake/android/check-notices.sh build/unsigned.apk --universal
-          CCACHE_DIR="$PWD/build/compiler-cache" build/ci-bin/ccache --show-stats
+          CCACHE_DIR="$PWD/build/compiler-cache" CCACHE_MAXSIZE=300M build/ci-bin/ccache --show-stats --verbose
           echo "digest=$(sha256sum build/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:

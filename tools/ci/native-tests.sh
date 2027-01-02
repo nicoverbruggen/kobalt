@@ -101,7 +101,7 @@ fi
             started=$SECONDS
             cmake --build --preset "$build" --parallel "$jobs"
             echo "Native compile/link: $((SECONDS - started)) seconds"
-            [[ "$compiler_cache" != 1 ]] || ccache --show-stats
+            [[ "$compiler_cache" != 1 ]] || ccache --show-stats --verbose
             if [[ "$KOBALT_BENCHMARK_LINKERS" == 1 ]]; then
                 # Alternate linkers on the same runner and compiled objects.
                 # No timings from these extra links belong to the normal build.

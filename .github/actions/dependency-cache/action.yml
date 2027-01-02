@@ -1,0 +1,27 @@
+name: Cache compiled dependencies
+description: Restore only the dependency set for this target, SDK and recipe.
+inputs:
+  target:
+    description: Linux, universal Android or a native reader target including its ABI
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: identity
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: |
+        set -euo pipefail
+        case "$TARGET" in
+          linux|android) sdk=$(sh cmake/sdk-image.sh "$TARGET") ;;
+          *) sdk=$(cmake -DPRINT_KOBUILD_ID=ON -P cmake/install-kobuild.cmake) ;;
+        esac
+        recipe=$(cmake -DPRINT_RECIPE_HASH=ON -P dependencies/cache.cmake)
+        [[ $recipe =~ ^[0-9a-f]{64}$ && $sdk == *@sha256:* ]]
+        echo "sdk=${sdk##*:}" >> "$GITHUB_OUTPUT"
+        echo "recipe=$recipe" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v5
+      with:
+        path: build/dependency-cache
+        key: deps-v4-${{ runner.os }}-${{ runner.arch }}-${{ inputs.target }}-${{ steps.identity.outputs.sdk }}-${{ steps.identity.outputs.recipe }}-${{ hashFiles('CMakePresets.json') }}${{ inputs.target == 'android' && hashFiles('tools/ci/android-armv7.cmake') || '' }}

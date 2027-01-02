@@ -7,11 +7,9 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Cache compiled dependencies
-      uses: actions/cache@v5
+    - uses: ./.github/actions/dependency-cache
       with:
-        path: build/dependency-cache
-        key: deps-v3-${{ runner.os }}-${{ runner.arch }}-linux-${{ hashFiles('cmake/dependencies.cmake', 'cmake/sdk-image.sh', 'dependencies/**', 'CMakePresets.json') }}
+        target: linux
     - name: Cache native compilation
       uses: actions/cache@v5
       with:

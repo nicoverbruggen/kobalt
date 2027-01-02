@@ -37,6 +37,28 @@ expect("cache STREQUAL \"${TEST_ROOT}/export/build/dependency-cache\"" "A tree w
 kobalt_dependency_cache_root("${repository}" "/elsewhere/cache" cache)
 expect("cache STREQUAL \"/elsewhere/cache\"" "An explicit cache path was ignored")
 
+# CI must use the same recipe digest as configuration, independent of the
+# checkout path and of headers and engine sources compiled by the application.
+set(recipe_dir "${TEST_ROOT}/dependency-inputs")
+file(MAKE_DIRECTORY "${recipe_dir}/patches" "${recipe_dir}/mdns")
+file(COPY "${CACHE_SCRIPT}" DESTINATION "${recipe_dir}")
+foreach(input CMakeLists.txt manifest.json apply-patches.cmake patches/active.patch)
+    file(WRITE "${recipe_dir}/${input}" "original")
+endforeach()
+kobalt_dependency_recipe("${recipe_dir}" original)
+foreach(input mdns/mdns.h mdns/UPSTREAM.txt local-engine.cmake patches/crengine-old.patch)
+    file(WRITE "${recipe_dir}/${input}" "unrelated")
+endforeach()
+execute_process(COMMAND "${CMAKE_COMMAND}" -DPRINT_RECIPE_HASH=ON -P "${recipe_dir}/cache.cmake"
+    OUTPUT_VARIABLE restored OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+expect("restored STREQUAL original" "CI invalidated the recipe for unrelated files")
+foreach(input CMakeLists.txt manifest.json apply-patches.cmake patches/active.patch cache.cmake)
+    file(APPEND "${recipe_dir}/${input}" "changed")
+    kobalt_dependency_recipe("${recipe_dir}" changed)
+    expect("NOT changed STREQUAL original" "Missing dependency input: ${input}")
+    set(original "${changed}")
+endforeach()
+
 # Record each attempted build, including the one that fails. Only the two
 # competing processes need time to overlap while one holds the lock.
 set(source "${TEST_ROOT}/recipes")

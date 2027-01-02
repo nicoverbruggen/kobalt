@@ -275,6 +275,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       digest: ${{ steps.unsigned.outputs.digest }}
+      signing_tools: ${{ steps.unsigned.outputs.signing_tools }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -304,6 +305,8 @@ jobs:
           export QT_ANDROID_ARMV7_PATH="$RUNNER_TEMP/qt-armv7"
           cmake -P tools/ci/android-armv7.cmake
           bash tools/ci/build.sh android --unsigned
+          tools=$(docker run --rm -i "$(sh cmake/sdk-image.sh android)" bash -s < tools/ci/android-signing-tools.sh)
+          echo "signing_tools=$tools" >> "$GITHUB_OUTPUT"
           bash cmake/android/check-notices.sh build/unsigned.apk --universal
           CCACHE_DIR="$PWD/build/compiler-cache" CCACHE_MAXSIZE=300M build/ci-bin/ccache --show-stats --verbose
           echo "digest=$(sha256sum build/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -342,6 +345,7 @@ jobs:
       - name: Sign and verify release APK
         env:
           KOBALT_RELEASE_VERSION: ${{ needs.validation.outputs.version }}
+          KOBALT_SIGNING_TOOLS: ${{ needs.build-android.outputs.signing_tools }}
           KOBALT_ANDROID_KEYSTORE: ${{ runner.temp }}/kobalt-release.keystore
           KOBALT_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KOBALT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

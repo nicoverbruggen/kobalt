@@ -95,18 +95,35 @@ mkdir -p build/release
 softfp_image=
 armhf_image=
 if [[ $1 == android ]]; then
-    docker pull "$image"
+    runner_signing=false
+    if [[ $mode == assemble && ${KOBALT_SIGNING_TOOLS:-} =~ ^[0-9]+[.][0-9]+[.][0-9]+:[0-9a-f]{64}$ &&
+          -n ${ANDROID_HOME:-} && -n ${JAVA_HOME_21_X64:-} && -x $JAVA_HOME_21_X64/bin/java &&
+          -x $JAVA_HOME_21_X64/bin/keytool ]]; then
+        export KOBUILD_ANDROID_BUILD_TOOLS=${KOBALT_SIGNING_TOOLS%%:*}
+        if actual=$(bash tools/ci/android-signing-tools.sh) && [[ $actual == "$KOBALT_SIGNING_TOOLS" ]]; then
+            export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"
+            runner_signing=true
+            echo "Using verified runner Android Build Tools $KOBUILD_ANDROID_BUILD_TOOLS and JDK 21"
+        fi
+    fi
+    if [[ $runner_signing == false ]]; then
+        docker pull "$image"
+    fi
     export KOBALT_ANDROID_RELEASE=1
     if [[ $mode == unsigned ]]; then
         exec bash cmake/android/build.sh --unsigned
     elif [[ $mode == assemble ]]; then
         unsigned=build/unsigned.apk
         package=build/Kobalt-android-universal.apk
-        docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --volume "$root:/work" --workdir /work \
-            --volume "${KOBALT_ANDROID_KEYSTORE:?}:/signing/release.keystore:ro" \
-            -e KOBALT_ANDROID_KEYSTORE=/signing/release.keystore -e KOBALT_ANDROID_KEY_ALIAS \
-            -e KOBALT_ANDROID_KEYSTORE_PASSWORD -e KOBALT_ANDROID_KEY_PASSWORD -e KOBALT_ANDROID_CERT_SHA256 \
-            "$image" bash cmake/android/sign-apk.sh "$unsigned" "$package"
+        if [[ $runner_signing == true ]]; then
+            bash cmake/android/sign-apk.sh "$unsigned" "$package"
+        else
+            docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --volume "$root:/work" --workdir /work \
+                --volume "${KOBALT_ANDROID_KEYSTORE:?}:/signing/release.keystore:ro" \
+                -e KOBALT_ANDROID_KEYSTORE=/signing/release.keystore -e KOBALT_ANDROID_KEY_ALIAS \
+                -e KOBALT_ANDROID_KEYSTORE_PASSWORD -e KOBALT_ANDROID_KEY_PASSWORD -e KOBALT_ANDROID_CERT_SHA256 \
+                "$image" bash cmake/android/sign-apk.sh "$unsigned" "$package"
+        fi
     else
         bash cmake/android/build.sh
         arch=universal-$(docker image inspect "$image" --format '{{.Architecture}}')
@@ -114,8 +131,12 @@ if [[ $1 == android ]]; then
         package="build/android-$arch/Kobalt-android-universal.apk"
     fi
     bash cmake/android/check-notices.sh "$package" --universal
-    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --volume "$root:/work" --workdir /work "$image" \
+    if [[ $runner_signing == true ]]; then
         bash cmake/android/test-signing.sh "$unsigned"
+    else
+        docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp --volume "$root:/work" --workdir /work "$image" \
+            bash cmake/android/test-signing.sh "$unsigned"
+    fi
     cp "$package" "$package.signing.txt" build/release/
 elif [[ $1 == kindle ]]; then
     softfp_image=$image

@@ -859,6 +859,18 @@ else
 fi
 SH
     chmod +x "$tools/zipalign" "$tools/apksigner"
+    # The signing runner must match the pinned SDK, including the JAR and
+    # native library loaded by the two command-line tools.
+    mkdir -p "$tools/lib" "$tools/lib64"
+    touch "$tools/lib/apksigner.jar" "$tools/lib64/libc++.so"
+    identity=$(bash tools/ci/android-signing-tools.sh)
+    for file in apksigner zipalign lib/apksigner.jar lib64/libc++.so; do
+        cp -p "$tools/$file" "$tools/original"
+        echo '# changed' >> "$tools/$file"
+        [[ $(bash tools/ci/android-signing-tools.sh) != "$identity" ]]
+        mv "$tools/original" "$tools/$file"
+    done
+    [[ $(bash tools/ci/android-signing-tools.sh) == "$identity" ]]
     output="$scratch/Kobalt-android-universal.apk"
     for bad in notices missing-armv7; do
         if bash cmake/android/sign-apk.sh "$scratch/$bad.apk" "$output" > "$scratch/error" 2>&1; then

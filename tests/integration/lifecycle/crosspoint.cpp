@@ -79,6 +79,261 @@ void serveHighlight(QTcpServer &server, int &pulls)
 }
 } // namespace
 
+void ReaderLifecycleTests::kosyncChapterBack()
+{
+    const auto paths = testPaths();
+    QVERIFY(test::writeBook(paths.directory, "chapters.epub", test::linkBook()));
+    QVERIFY(storage::writeJson(paths.syncAccount(),
+                               { { "schema", 1 },
+                                 { "server", "https://fixture.invalid" },
+                                 { "username", "reader" },
+                                 { "key", QString(32, 'a') },
+                                 { "device_id", "pb" },
+                                 { "server_system", "crosspoint" },
+                                 { "crosspoint_sync_v2", false },
+                                 { "sync_on_open", false },
+                                 { "automatic", true } }));
+    auto http = std::make_shared<KosyncHttpState>();
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    host.configureServices = [http](ReaderHostServices &services) {
+        services.hardware.brand = ReaderBrand::PocketBook;
+        services.integrations.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
+    };
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(paths.directory + "/chapters.epub", nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 15000);
+    Canvas canvas(host.window(), nativeSize);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    reader::ReaderTestAccess access(host.window());
+    auto *session = host.session();
+    QVERIFY(session->goToChapter(1));
+    QTRY_VERIFY(!session->busy());
+    access.sync().synchronize(true);
+    QTRY_VERIFY(http->uploads == 1 && !access.sync().busy());
+    QTRY_VERIFY(!host.window()->findChild<QWidget *>("kosyncOpening"));
+    QCOMPARE(http->lastUploadPath, QString("/syncs/progress"));
+    const auto middle = http->lastUpload;
+    http->readBody = QJsonDocument(middle).toJson();
+
+    // Request sync before the chapter jump has delivered its new frame.
+    QVERIFY(session->goToChapter(0));
+    access.sync().synchronize(true);
+    QTRY_VERIFY(!session->busy() && !access.sync().busy());
+    QCOMPARE(http->uploads, 2);
+    QCOMPARE(http->lastUploadPath, QString("/api/v1/progress"));
+    QCOMPARE(http->lastUpload.value("progress").toString(),
+             kosync::uploadPosition(session->state().value("position").toString()));
+    QVERIFY(http->lastUpload.value("percentage").toDouble()
+            < middle.value("percentage").toDouble());
+}
+
+void ReaderLifecycleTests::kosyncPocketBookWake_data()
+{
+    QTest::addColumn<QString>("action");
+    for (const auto *name : { "sleep-upload", "retry", "late-link", "sleep-again", "manual",
+                              "remote", "offline", "suspended" })
+        QTest::newRow(name) << QString::fromLatin1(name);
+}
+
+// Wake must reconcile the page and highlight even if Wi-Fi returns after the wake deadline.
+void ReaderLifecycleTests::kosyncPocketBookWake()
+{
+    QFETCH(QString, action);
+    const auto paths = testPaths();
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QVERIFY(test::writeBook(paths.directory, "wake.epub", test::lookupBook()));
+    QVERIFY(storage::writeJson(
+            paths.syncAccount(),
+            { { "schema", 1 },
+              { "server", QString("http://127.0.0.1:%1").arg(server.serverPort()) },
+              { "username", "reader" },
+              { "key", QString(32, 'a') },
+              { "device_id", "pb" },
+              { "always_show_sync_button", true },
+              { "server_system", "crosspoint" },
+              { "crosspoint_sync_v2", true },
+              { "sync_on_open", false },
+              { "automatic", true } }));
+    QJsonArray uploaded;
+    serve(server,
+          [&](const QByteArray &header, const QByteArray &body, QTcpSocket *, QJsonObject &answer) {
+              const auto doc = header.split(' ').at(1).split('?').first().split('/').last();
+              if (header.startsWith("put ")) {
+                  uploaded = QJsonDocument::fromJson(body).object().value("items").toArray();
+                  answer = { { "accepted", uploaded.size() } };
+              } else {
+                  answer = { { "sync_version", 2 },
+                             { "document", QString::fromLatin1(doc) },
+                             { "cursor", 0 },
+                             { "more", false },
+                             { "items", QJsonArray{} } };
+              }
+          });
+    auto http = std::make_shared<KosyncHttpState>();
+    auto radio = std::make_shared<SyncNetworkState>();
+    qint64 bootMs = 100000;
+    ReaderFixture host(paths, testFonts, testPlaceholder);
+    host.configureServices = [&](ReaderHostServices &services) {
+        services.hardware.brand = ReaderBrand::PocketBook;
+        services.lifecycle.monotonicMilliseconds = [&] { return bootMs; };
+        services.integrations.kosyncHttp = [http] { return std::make_unique<KosyncHttp>(http); };
+        services.integrations.syncNetwork = [radio] {
+            return std::make_unique<TestSyncNetwork>(radio);
+        };
+    };
+    CloseHost cleanup{ host };
+    QSignalSpy opened(&host, &ReaderFixture::opened);
+    host.open(paths.directory + "/wake.epub", nativeSize);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 15000);
+    auto *reader = host.window();
+    Canvas canvas(reader, nativeSize);
+    canvas.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&canvas));
+    reader::ReaderTestAccess access(reader);
+    const auto first = host.session()->state().value("position").toString();
+    QVERIFY(host.session()->go(1));
+    QTRY_VERIFY(!host.session()->busy());
+    const QJsonObject clipping{ { "id", "wake" },      { "spine", 0 },
+                                { "text", "world" },   { "created_at", 1700000000 },
+                                { "color", "green" },  { "deleted", 0 },
+                                { "start_offset", 7 }, { "end_offset", 12 } };
+    auto rows = crosspoint::planClippings(paths.directory + "/wake.epub",
+                                          host.session()->syncDigest(), {}, { clipping })
+                        .incoming;
+    QCOMPARE(rows.size(), 1);
+    QVERIFY(access.marks()->applySync(access.marks()->generation(), rows));
+    const auto position = host.session()->state().value("position").toString();
+    QVERIFY(!position.isEmpty() && position != first);
+    QStringList triggers;
+    bool uploadedPosition = false, committedAnnotations = false;
+    initializeDiagnostics(paths.directory + "/diagnostics", true);
+    pauseDiagnostics(false);
+    const auto restore = qScopeGuard([] {
+        setDiagnosticObserver({});
+        pauseDiagnostics(true);
+    });
+    setDiagnosticObserver([&](const QJsonObject &event) {
+        if (QThread::currentThread() != qApp->thread())
+            return;
+        const auto name = event.value("event").toString();
+        if (name == "kosync-attempt")
+            triggers.append(event.value("trigger").toString());
+        if (name == "kosync-position-uploaded")
+            uploadedPosition = true;
+        if (name == "kosync-annotations-finished")
+            committedAnnotations = event.value("committed").toBool();
+    });
+    reader->sleepReader();
+    QCOMPARE(radio->requests, 1);
+    QVERIFY(reader->pendingNetworkSync() && radio->completed && !radio->interactive);
+    QCOMPARE(http->requests, 0);
+    if (action == "sleep-upload") {
+        radio->connected = true;
+        std::exchange(radio->completed, {})(true);
+        QTRY_VERIFY(!reader->pendingNetworkSync());
+        QCOMPARE(triggers, QStringList({ "sleep" }));
+        QCOMPARE(http->uploads, 1);
+        QCOMPARE(http->lastUpload.value("progress").toString(), kosync::uploadPosition(position));
+        QVERIFY(uploadedPosition && committedAnnotations);
+        QCOMPARE(uploaded.size(), 1);
+        QCOMPARE(radio->releases, 1);
+        return;
+    }
+    std::exchange(radio->completed, {})(false);
+    QVERIFY(!reader->pendingNetworkSync());
+    QCOMPARE(radio->releases, 1);
+    reader->wakeReader();
+    QTRY_VERIFY(radio->completed);
+    QVERIFY(!radio->interactive);
+    QCOMPARE(triggers, QStringList({ "sleep", "wake" }));
+    std::exchange(radio->completed, {})(false);
+    auto *retry = reader->findChild<QTimer *>("kosyncWakeRetry");
+    auto *recovery = reader->findChild<QTimer *>("kosyncWakeRecovery");
+    QVERIFY(retry && retry->isActive() && recovery && !recovery->isActive());
+    const auto fire = [](QTimer *timer) {
+        timer->stop();
+        QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection);
+    };
+    if (action != "retry" && action != "manual") {
+        QVERIFY(runKosyncDeadline(reader, 10000));
+        QVERIFY(!retry->isActive() && recovery->isActive() && !reader->pendingOpeningSync());
+        if (action == "suspended") {
+            // Advance the boot clock while Qt's timer still has five seconds left.
+            bootMs += 8000;
+            QTRY_COMPARE_WITH_TIMEOUT(recovery->interval(), 10000, 1000);
+        } else {
+            fire(recovery);
+        }
+        QCOMPARE(radio->requests, 2);
+        QVERIFY(recovery->isActive());
+        QCOMPARE(recovery->interval(), 10000);
+        if (action == "offline") {
+            fire(recovery);
+            QCOMPARE(recovery->interval(), 20000);
+            fire(recovery);
+            QVERIFY(!recovery->isActive());
+            QCOMPARE(radio->requests, 2);
+            QCOMPARE(http->requests, 0);
+            return;
+        }
+        if (action == "remote") {
+            http->readBody = QJsonDocument(QJsonObject{ { "progress", first },
+                                                        { "device", "Other" },
+                                                        { "device_id", "other" },
+                                                        { "percentage", 0.1 },
+                                                        { "timestamp", 2 } })
+                                     .toJson();
+        }
+        if (action == "sleep-again") {
+            reader->sleepReader();
+            QVERIFY(!recovery->isActive());
+            QCOMPARE(http->requests, 0);
+            return;
+        }
+        radio->connected = true;
+        if (action == "suspended") {
+            bootMs += 12000;
+            QTRY_VERIFY_WITH_TIMEOUT(!recovery->isActive(), 1000);
+        } else {
+            fire(recovery);
+        }
+        QCOMPARE(radio->requests, 2);
+    } else {
+        if (action == "manual") {
+            auto *button = reader->findChild<QPushButton *>("readingMenuKosyncManual");
+            auto *page = reader->findChild<QWidget *>("readingPage");
+            QVERIFY(page && button);
+            QVERIFY(clickAt(canvas, page->mapTo(canvas.surface(), page->rect().center())));
+            QTRY_VERIFY(button->isVisible());
+            QVERIFY(click(canvas, button));
+        } else
+            fire(retry);
+        QVERIFY(!retry->isActive() && radio->completed);
+        QCOMPARE(radio->interactive, action == "manual");
+        radio->connected = true;
+        std::exchange(radio->completed, {})(true);
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(!access.sync().busy(), 10000);
+    if (action == "remote") {
+        QTRY_VERIFY(panelVisible(reader, "kosyncChoice"));
+        QCOMPARE(http->uploads, 0);
+        QCOMPARE(host.session()->state().value("position").toString(), position);
+    } else {
+        QCOMPARE(http->uploads, 1);
+        QCOMPARE(http->lastUpload.value("progress").toString(), kosync::uploadPosition(position));
+    }
+    QCOMPARE(uploadedPosition, action != "remote");
+    QVERIFY(committedAnnotations);
+    if (action == "late-link" || action == "remote" || action == "suspended")
+        QCOMPARE(triggers.last(), QString("wake-recovery"));
+    QCOMPARE(uploaded.size(), 1);
+    QCOMPARE(uploaded.first().toObject().value("id").toString(), QString("wake"));
+    QVERIFY(!recovery->isActive());
+}
+
 // Beta 12 saved credentials without a product label or an annotation preference.
 void ReaderLifecycleTests::kosyncCrosspointUpgrade()
 {

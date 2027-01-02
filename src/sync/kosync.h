@@ -130,10 +130,12 @@ public:
     void patchNote(detail::Transport &, const QByteArray &, const QString &, const QJsonObject &,
                    detail::Transport::Response);
 
-    bool canSyncAnnotations() const
+    bool usesCrossPoint() const
     {
-        return signedIn() && serverSystem_ == "crosspoint" && !key_.startsWith("Basic ");
+        return signedIn() && serverSystem_ == "crosspoint" && !basicAuth();
     }
+
+    bool canSyncAnnotations() const { return usesCrossPoint(); }
 
     bool syncAnnotations() const
     {
@@ -156,7 +158,7 @@ public:
     void pull(const QByteArray &document, std::function<void(Progress, QString)> done,
               bool retryTransient = true);
     void push(const QByteArray &document, const Progress &progress, const Metadata &metadata,
-              Done done);
+              Done done, const Progress &remote = {});
 
 private:
     void queueServerSystem();

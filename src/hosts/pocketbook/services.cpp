@@ -17,6 +17,7 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QScreen>
+#include <QNetworkInterface>
 #include <QTime>
 #include "frontlight.h"
 #include <dlfcn.h>
@@ -128,6 +129,33 @@ static ReaderPanelEvents panelEvents()
     return events;
 }
 
+bool hasSyncAddress()
+{
+    if (!transferWifiAddress().isEmpty())
+        return true;
+    // The transfer server uses IPv4, but sync can also use IPv6.
+    for (const auto &iface : QNetworkInterface::allInterfaces()) {
+        const auto name = iface.name();
+        if (!iface.flags().testFlag(QNetworkInterface::IsUp)
+            || (iface.type() != QNetworkInterface::Wifi && !name.startsWith("wlan")
+                && name != "mlan0" && name != "eth0"))
+            continue;
+        for (const auto &entry : iface.addressEntries()) {
+            const auto ip = entry.ip();
+            if (ip.protocol() == QAbstractSocket::IPv6Protocol && ip.isGlobal())
+                return true;
+        }
+    }
+    return false;
+}
+
+int wifiPowerStatus()
+{
+    static const auto power =
+            reinterpret_cast<int (*)()>(dlsym(RTLD_DEFAULT, "GetWiFiPowerStatus"));
+    return power ? power() : -1;
+}
+
 ReaderHostServices services(const QString &profile)
 {
     ReaderHostServices host;
@@ -145,11 +173,9 @@ ReaderHostServices services(const QString &profile)
     host.hardware.menuRadios = [] {
         // Older InkView versions lack one or both queries. Never power up a
         // radio to find out its state.
-        static const auto wifiPower =
-                reinterpret_cast<int (*)()>(dlsym(RTLD_DEFAULT, "GetWiFiPowerStatus"));
         static const auto bluetooth =
                 reinterpret_cast<bt_state (*)()>(dlsym(RTLD_DEFAULT, "GetBluetoothStatus"));
-        return menuRadios(wifiPower && wifiPower() > 0, bluetooth ? bluetooth() : BT_STATE_OFF);
+        return menuRadios(wifiPowerStatus() > 0, bluetooth ? bluetooth() : BT_STATE_OFF);
     };
     host.hardware.pageButtons = [] { return pageKeys() != PageKeys::None; };
     host.hardware.buttonControls = []() -> pageButtons::Buttons {

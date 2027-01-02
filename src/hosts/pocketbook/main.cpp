@@ -140,6 +140,9 @@ public:
                   paths, std::move(fonts), std::move(placeholder),
                   [this, profile = paths.directory] {
                       auto host = services(profile);
+                      host.lifecycle.monotonicMilliseconds = [] {
+                          return qint64(clockMs(bootClock));
+                      };
                       host.integrations.checkForUpdate = check;
                       host.integrations.updateWifiConnected = [] { return network()->connected(); };
 #ifdef KOBALT_DEVICE_EVAL
@@ -1168,15 +1171,14 @@ private:
         const auto *reader = controller.window();
         // Back must reach its callback even if Qt delivers the timeout late.
         // Hidden readers release the CPU at the elapsed deadline instead.
-        return !reader->asleep()
-                && (reader->pendingNetworkSync()
-                    || (qApp->applicationState() == Qt::ApplicationActive
-                        && (backPending || reader->pendingOpeningSync())));
+        return kobalt::pocketbook::syncNeedsCpu(reader->pendingNetworkSync(), reader->asleep(),
+                                                qApp->applicationState() == Qt::ApplicationActive,
+                                                backPending || reader->pendingOpeningSync());
     }
 
     void updateSleepMode()
     {
-        syncHold = syncNeedsCpu();
+        const bool previousHold = std::exchange(syncHold, syncNeedsCpu());
         // A chapter frame can stay queued in Qt after input has settled.
         const auto state = qApp->applicationState();
         const bool pendingFrame = windowHandle()
@@ -1195,6 +1197,12 @@ private:
             iv_sleepmode(1);
             pbtrace::mark("sleep-mode-changed", GetSleepmode());
         }
+        if (previousHold != syncHold)
+            diagnostic("pocketbook-sync-hold",
+                       { { "requested", syncHold },
+                         { "sleep_mode", GetSleepmode() },
+                         { "active", state == Qt::ApplicationActive } },
+                       false);
     }
 
     // Keep the existing key so updates preserve the Applications tile choice.
@@ -1530,8 +1538,6 @@ int main(int argc, char **argv)
     startup.start();
     const auto entered = clockMs(bootClock);
     const auto initialCpu = clockMs(CLOCK_THREAD_CPUTIME_ID);
-    if (argc == 2 && QByteArray(argv[1]) == "--connect-known-network")
-        return pocketbook::connectKnownNetwork();
     QString book;
     for (int i = 1; i < argc; ++i) {
         const auto argument = QString::fromLocal8Bit(argv[i]);

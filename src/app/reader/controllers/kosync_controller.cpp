@@ -8,6 +8,7 @@
 #include "reading/reader_session.h"
 #include "settings/features.h"
 #include "support/qt_compat.h"
+#include "support/diagnostics.h"
 #include "reading/crosspoint.h"
 #include "reading/highlight_session.h"
 #include "reading/bookmark_session.h"
@@ -19,6 +20,7 @@
 #include "ui/dialogs/action_menu.h"
 #include "ui/dialogs/choice_modal.h"
 #include "ui/style/look.h"
+#include <QAbstractEventDispatcher>
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -188,12 +190,17 @@ void KosyncController::beginWake()
 
 void KosyncController::flushForSleep(std::function<void()> finished)
 {
-    flush(std::move(finished), client->schedule().onSleepWake);
+    flush(std::move(finished), client->schedule().onSleepWake, "sleep", true);
 }
 
 void KosyncController::flushForClose(std::function<void()> finished)
 {
-    flush(std::move(finished), client->schedule().onClose);
+    flush(std::move(finished), client->schedule().onClose, "close", false);
+}
+
+void KosyncController::flushForHome(std::function<void()> finished)
+{
+    flush(std::move(finished), client->schedule().onClose, "home", true);
 }
 
 void KosyncController::addEditorOverlay(OverlayManager::Inventory &inventory) const
@@ -301,7 +308,7 @@ void KosyncController::setStatus(const QString &message)
 {
     lastMessage = message;
     if (settingsPage) {
-        settingsPage->setCancellable(inlineSync);
+        settingsPage->setCancellable(inlineSync || coordinator->preparingWake());
         settingsPage->setLastSync(client->lastSync());
         settingsPage->setStatus(message, coordinator->busy());
     }
@@ -314,6 +321,34 @@ void KosyncController::setStatus(const QString &message)
     }
 }
 
+void KosyncController::stopWakeRecovery()
+{
+    wakeRecovery.stop();
+    disconnect(recoveryAwake);
+}
+
+void KosyncController::armWakeRecovery(int delay)
+{
+    wakeRecovery.start(delay);
+    if (!intervalClock.usesHostClock())
+        return;
+    // InkView can suspend inside its event loop. Qt timers count awake time,
+    // so shorten the outstanding wait on return using the boot clock. Never
+    // wake the CPU or run an exchange inside the dispatcher's signal.
+    const auto due = intervalClock.elapsed() + delay;
+    recoveryAwake = connect(QAbstractEventDispatcher::instance(), &QAbstractEventDispatcher::awake,
+                            this, [this, due] {
+                                const auto remaining =
+                                        qMax<qint64>(0, due - intervalClock.elapsed());
+                                if (!remaining) {
+                                    disconnect(recoveryAwake);
+                                    wakeRecovery.start(0);
+                                } else if (wakeRecovery.remainingTime() > remaining + 50) {
+                                    wakeRecovery.start(int(remaining));
+                                }
+                            });
+}
+
 void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrations &integrations,
                                   ReaderBrand hostBrand, const QString &deviceName,
                                   ReadingTimer::Clock clock, Callbacks bindings)
@@ -322,6 +357,32 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
     page = &readingPage;
     callbacks = std::move(bindings);
     brand = hostBrand;
+    // Once the wake budget expires, watch briefly for firmware reconnection.
+    // These checks neither hold the CPU nor request Wi-Fi.
+    wakeRecovery.setParent(&surface);
+    wakeRecovery.setObjectName("kosyncWakeRecovery");
+    wakeRecovery.setSingleShot(true);
+    connect(&wakeRecovery, &QTimer::timeout, this, [this] {
+        stopWakeRecovery();
+        if (!automaticAccount() || !client->schedule().onSleepWake || callbacks.suspended()
+            || !callbacks.lifecycle().canRefresh() || coordinator->busy()) {
+            coordinator->finishWakeRecovery();
+            return;
+        }
+        const bool online = coordinator->connected();
+        ++recoveryChecks;
+        diagnostic("kosync-wake-check",
+                   { { "check", recoveryChecks },
+                     { "connected", online },
+                     { "elapsed_ms", intervalClock.elapsed() - submitted } },
+                   false);
+        if (recoveryChecks < 3)
+            armWakeRecovery(5000 << recoveryChecks);
+        if (online)
+            startSync(false, {}, true);
+        if (!wakeRecovery.isActive())
+            coordinator->finishWakeRecovery();
+    });
     sleepWakeSupported = integrations.kosyncSleepWake;
     wifiControlSupported = integrations.kosyncWifiControl;
     // The host determines whether standby counts. Keep one origin throughout
@@ -377,6 +438,7 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                         showOpening();
                     break;
                 case Coordinator::EventKind::Cancelled:
+                    stopWakeRecovery();
                     syncAfterAnnotations = false;
                     annotationDecision = {};
                     inlineSync = false;
@@ -399,6 +461,10 @@ void KosyncController::initialize(ReadingPage &readingPage, const ReaderIntegrat
                     annotationDecision = {};
                     inlineSync = false;
                     openingSync = false;
+                    if (event.wakeNetworkUnavailable) {
+                        recoveryChecks = 0;
+                        armWakeRecovery(5000);
+                    }
                     const bool fallback = client->fallbackPending() && coordinator->annotations;
                     if (fallback) {
                         annotationRetry.stop();
@@ -840,7 +906,7 @@ void KosyncController::attachPage(KosyncPage &panel)
     settingsPage->setReviewCount(reviews.size());
     settingsPage->syncRequested = [this] { synchronize(true); };
     settingsPage->cancelRequested = [this] {
-        if (!inlineSync)
+        if (!inlineSync && !coordinator->preparingWake())
             return;
         cancel();
         setStatus(strings::get("kosync.skipped"));
@@ -860,6 +926,7 @@ void KosyncController::attachPage(KosyncPage &panel)
     };
     updateFeatures();
     // The status that arrived before Settings was built.
+    settingsPage->setCancellable(inlineSync || coordinator->preparingWake());
     settingsPage->setLastSync(client->lastSync());
     settingsPage->setStatus(lastMessage, coordinator->busy());
 }
@@ -987,6 +1054,7 @@ void KosyncController::preparePresentation(std::function<void(bool)> finished)
     submitted = intervalClock.elapsed();
     openingNotice = true;
     openingGrace.start(500);
+    diagnostic("kosync-attempt", { { "trigger", "open" } }, false);
     coordinator->start(kosync::SyncCoordinator::Connection::Background, true);
 }
 
@@ -1019,6 +1087,13 @@ void KosyncController::syncOnResume()
 
 void KosyncController::synchronize(bool interactive, crosspoint::Review decision)
 {
+    startSync(interactive, std::move(decision), false);
+}
+
+void KosyncController::startSync(bool interactive, crosspoint::Review decision, bool recovery)
+{
+    if (interactive && coordinator && coordinator->preparingWake())
+        cancel();
     if (client && client->setupPending())
         return;
     if (!features::enabled(preferences, features::Kosync)) {
@@ -1053,6 +1128,7 @@ void KosyncController::synchronize(bool interactive, crosspoint::Review decision
         || (!interactive && callbacks.menuVisible()))
         return;
     const bool opening = !syncStarted && !interactive;
+    const bool wake = opening && waking;
     // Opening and waking each have their own switch. A skipped one still
     // counts as started, so periodic syncs and Sync now continue as usual.
     if (opening
@@ -1063,7 +1139,11 @@ void KosyncController::synchronize(bool interactive, crosspoint::Review decision
         submitted = intervalClock.elapsed();
         return;
     }
-    if (!interactive && !opening && !annotationsDirty()
+    // A queued refresh after wake can race the first passive check. Don't
+    // replace a pending server read with a periodic upload.
+    if (!interactive && !opening && !recovery && wakeRecovery.isActive())
+        return;
+    if (!interactive && !opening && !recovery && !annotationsDirty()
         && !coordinator->needsSync(session->state().value("position").toString()))
         return;
     syncStarted = true;
@@ -1071,20 +1151,29 @@ void KosyncController::synchronize(bool interactive, crosspoint::Review decision
     if (opening && brand != ReaderBrand::PocketBook && !coordinator->annotations)
         showOpening();
     using Connection = kosync::SyncCoordinator::Connection;
-    const auto connection = interactive ? Connection::Interactive
-            : opening                   ? Connection::Background
-            : coordinator->connected()  ? Connection::Existing
+    stopWakeRecovery();
+    const auto trigger = interactive ? "manual"
+            : recovery               ? "wake-recovery"
+            : wake                   ? "wake"
+            : opening                ? "open"
+                                     : "periodic";
+    diagnostic("kosync-attempt", { { "trigger", trigger } }, false);
+    const auto connection = interactive                ? Connection::Interactive
+            : recovery                                 ? Connection::Existing
+            : wake && brand == ReaderBrand::PocketBook ? Connection::Wake
+            : opening                                  ? Connection::Background
+            : coordinator->connected()                 ? Connection::Existing
             : client->schedule().wakeWifi
                     && coordinator->backgroundFailures() < kosync::backgroundConnectionLimit
             ? Connection::Background
             : Connection::Unavailable;
     // PocketBook has no opening popover. Its host still needs to know when
     // the bounded network request is keeping the foreground reader awake.
-    openingSync = opening;
+    openingSync = opening || recovery;
     inlineSync = interactive && settingsPage && settingsPage->dashboard();
     if (interactive && coordinator->annotations)
         annotationDecision = std::move(decision);
-    if (!coordinator->start(connection, opening || interactive)) {
+    if (!coordinator->start(connection, opening || recovery || interactive)) {
         annotationDecision = {};
         openingSync = false;
         inlineSync = false;
@@ -1192,15 +1281,22 @@ void KosyncController::finish(const QString &message, bool finishing)
     finishPresentation();
 }
 
-void KosyncController::flush(std::function<void()> finished, bool enabled)
+void KosyncController::flush(std::function<void()> finished, bool enabled, const char *trigger,
+                             bool allowReconnect)
 {
-    // Lifecycle policy stays here. The coordinator owns cancellation, the
-    // existing connection and the bounded handoff from an older upload.
+    stopWakeRecovery();
+    // Only PocketBook sleep and Home may reconnect. Shutdown and export
+    // must not start a new connection while leaving the application.
     const bool eligible = enabled && !book.usesNativeCloudSync() && client->signedIn()
             && automatic() && !book.pendingProgress() && !session->temporaryTypography()
             && session->pages() > 0 && !document().isEmpty()
             && !session->state().value("position").toString().isEmpty();
-    coordinator->flush(eligible, std::move(finished));
+    if (eligible)
+        diagnostic("kosync-attempt", { { "trigger", trigger } }, false);
+    using FinalNetwork = kosync::SyncCoordinator::FinalNetwork;
+    coordinator->flush(eligible, std::move(finished),
+                       allowReconnect && brand == ReaderBrand::PocketBook ? FinalNetwork::Reconnect
+                                                                          : FinalNetwork::Existing);
 }
 
 bool KosyncController::choiceReady() const

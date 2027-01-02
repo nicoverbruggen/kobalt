@@ -26,7 +26,7 @@ public:
         // Non-null only at an owner-declared boundary where input cannot arrive.
         const char *releaseBlockingReason = nullptr;
     };
-    enum class Connection { Existing, Background, Interactive, Unavailable };
+    enum class Connection { Existing, Background, Wake, Interactive, Unavailable };
     enum class EventKind { Status, InteractiveReady, Cancelled, FinalStarted, Completed };
 
     struct Event
@@ -34,6 +34,7 @@ public:
         EventKind kind;
         QString message;
         bool finalUpload = false, interactiveConnectionFailed = false;
+        bool wakeNetworkUnavailable = false;
     };
 
     using Done = std::function<void()>;
@@ -51,7 +52,10 @@ public:
     std::function<bool(Done)> discoverServer;
     bool busy() const;
     bool connected() const;
+    void finishWakeRecovery();
     bool finalPending() const;
+
+    bool preparingWake() const { return wakeAttempt_ >= 0; }
 
     int backgroundFailures() const { return backgroundFailures_; }
 
@@ -66,10 +70,10 @@ public:
     bool login(const QString &server, const QString &username, const QString &password,
                Client::Done done, Client::ServerDetected detected = {},
                ServerType type = ServerType::Automatic, const HttpHeaders &headers = {});
-    // The owner decides eligibility. Only an existing connection may be used.
+    enum class FinalNetwork { Existing, Reconnect };
     // An older upload finishes before the final read/write exchange starts.
     // The same deadline covers that wait and the exchange. Cancel drops done.
-    void flush(bool enabled, Done done);
+    void flush(bool enabled, Done done, FinalNetwork network = FinalNetwork::Existing);
     void cancel();
     // Resume a response waiting for visible, settled reading state. Hidden
     // owners call this on return; there is no readiness polling while hidden.
@@ -109,7 +113,8 @@ private:
     enum class FinalPhase { Idle, WaitingForUpload, Exchanging };
     enum class Outcome { Normal, InteractiveConnectionFailed, TimedOut };
 
-    static constexpr int finishBudget = 2000;
+    bool reconnectFinal_ = false;
+    void startFinalExchange();
     Client &client_;
     SyncNetworkFactory networkFactory_;
     std::unique_ptr<SyncNetwork> network_;
@@ -117,12 +122,16 @@ private:
     Observer observer_;
     QObject *annotationRun_ = nullptr;
     void stopAnnotations();
-    QTimer deadline_, readerRetry_;
+    QTimer deadline_, readerRetry_, wakeRetry_;
     QElapsedTimer finishingElapsed_;
     Reconciler progress_;
+    // Compare the next normal read against the acknowledged write in memory.
+    QByteArray diagnosticDocument_;
+    Progress diagnosticUpload_;
     Done readerReady_, finished_;
     quint64 epoch_ = 0;
     FinalPhase finalPhase_ = FinalPhase::Idle;
+    int wakeAttempt_ = -1;
     bool connecting_ = false, authenticating_ = false, uploading_ = false;
     bool discovering_ = false, releaseWifi_ = false, retryRead_ = false;
     bool automaticCandidate_ = false, comparing_ = false;
@@ -131,12 +140,13 @@ private:
 
     Context context() const;
     void notify(EventKind kind, const QString &message = {}, bool finalUpload = false,
-                bool interactiveConnectionFailed = false);
+                bool interactiveConnectionFailed = false, bool wakeNetworkUnavailable = false);
     void prepareNetwork(bool interactive, Done ready);
     void exchange(bool interactive = false);
     void compare(const QByteArray &document, const Metadata &metadata, const Progress &local,
                  const Progress &remote);
-    void upload(const QByteArray &document, const Metadata &metadata, const Progress &local);
+    void upload(const QByteArray &document, const Metadata &metadata, const Progress &local,
+                const Progress &remote);
     void synced();
     enum class ProgressResult { Synced, PendingChoice, Deferred };
     void finishWithAnnotations(ProgressResult progress);

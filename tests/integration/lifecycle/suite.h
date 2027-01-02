@@ -275,6 +275,9 @@ private slots:
     void wifiPowerSaverAtSleep();
     void kosyncFinal_data();
     void kosyncFinal();
+    void kosyncChapterBack();
+    void kosyncPocketBookWake_data();
+    void kosyncPocketBookWake();
     void kosyncHome_data();
     void kosyncHome();
     void revokedNativeDrainRetainsLocalSave_data();

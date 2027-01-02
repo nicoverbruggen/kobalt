@@ -30,6 +30,8 @@ These checks cover KOSync accounts, automatic and manual sync, sync moments and 
 | `lifecycle.kosyncWifiRelease` | Which syncs release their Wi-Fi request when they end |
 | `lifecycle.kosyncMoments` | Each sync moment switched off |
 | `lifecycle.kosyncNetwork` | The wait for a connection before HTTP |
+| `lifecycle.kosyncChapterBack` | Sync immediately after jumping back to the first chapter. Check the first device upload and the CrossPoint replacement with the earlier position and lower percentage after the new frame arrives. |
+| `lifecycle.kosyncPocketBookWake` | Sleep reconnection and upload, silent wake retries, delayed Wi-Fi, manual takeover and another sleep with a simulated progress service and a local CrossPoint annotation server. Check lock and radio behavior on [PocketBook hardware](pocketbook.md). |
 | `lifecycle.kosyncOpening`, `lifecycle.kosyncFinal`, `lifecycle.kosyncHome` | Opening, close, sleep, PocketBook Home and same-book resume with stalled and controlled replies. Check background execution on [PocketBook hardware](pocketbook.md). |
 | `lifecycle.kosyncSleepSavesSyncTime` | Sleep saves the sync time, also when the sleep sync ends after the reader sleeps |
 | `lifecycle.kosyncMissingProgress` | First uploads after absent progress, with no upload on route, authentication or server errors |
@@ -45,7 +47,7 @@ The completed sync notice keeps its dismissal timer when its parent hides and re
 
 The Kobo presentation reports resumed input after its last native dialog closes or is destroyed. It queues the notification until native restoration finishes and suppresses it if the reader hides, another dialog opens or the presentation is destroyed. `platform.native-dialog-overlay` checks dismissal, overlapping dialogs, destruction and teardown. The reader uses this notification to resume a deferred KOSync response.
 
-The interval clock uses one origin for each book opening. Failed and backward host samples freeze elapsed time until that source recovers. If the source is unavailable at opening, the fallback remains selected for that opening. The host chooses suspend semantics: Kobo includes kernel standby. The moment checks cover failure and recovery without an early periodic sync.
+The interval clock uses one origin for each book opening. Failed and backward host samples freeze elapsed time until that source recovers. If the source is unavailable at opening, the fallback remains selected for that opening. Kobo and PocketBook include kernel standby in the interval when their boot clock is available. The moment checks cover failure and recovery without an early periodic sync.
 
 ## Progress API contract
 
@@ -78,6 +80,14 @@ The choice check supplies controlled HTTP replies to the production reader. It c
 Set `KOBALT_KOSYNC_MANUAL_CAPTURE` to an absolute PNG path to capture the Syncing notice in `lifecycle.kosyncManualConnection`. Set `KOBALT_KOSYNC_CHOICE_CAPTURE` to an absolute output prefix to capture the forward and backward progress-choice dialogs in the [real server check](#real-server-check).
 
 ## Diagnostics
+
+On a physical Kobo, test automatic sync with an active connection, then repeat after the radio has idled on a saved network. Turn a page and put the reader to sleep. Check the server before waking it so a wake upload cannot mask a missed sleep upload. Wake without touching the page and check again. Repeat with newer remote progress during sleep, then test closing the book separately. Compare the results with Wi-Fi disabled in Nickel. A silent request must respect that choice. Record the firmware version, battery level and Wi-Fi power saver setting with the results.
+
+To test a backward move, sync near 50%, move to an earlier chapter and sync again. Without moving, trigger another sync to read the server record. Use the same open book and account throughout. In detailed diagnostics, compare these events in order. Fractions range from 0 to 1.
+
+- `kosync-position-read` records the local fraction, the returned fraction when available, position and device comparisons, matching mode and the reconciler's decision.
+- `kosync-position-sending` records the encoded fraction and whether the normalized upload position matches the local position. For a replacement on CrossPoint, check that `crosspoint_replace` is true. The first upload uses `/syncs/progress`. An existing position selected for replacement uses `PUT /api/v1/progress`.
+- `kosync-position-uploaded` marks acknowledgement. On the next normal read, check `same_document`, `previous_upload_fraction` and `matches_previous_position`. A mismatch may also reflect another device writing in between. No extra request is made. Raw positions and document identifiers stay out of the log.
 
 Kobo always writes bounded sync diagnostics. Read `.adds/kobalt/diagnostics/events.jsonl` after you reproduce a failure. Sync events record native connection preparation and completion, radio state and signal strength, request error codes, HTTP status and timing, and deadline and TLS stages. On Qt5, lookup events separate DNS resolution from HTTP and TLS, and `lookup_attempt` tells the two lookup attempts apart. A reader-wait event records once why a successful response must wait for the reader. Sync events exclude URLs, authentication, response bodies and book IDs.
 

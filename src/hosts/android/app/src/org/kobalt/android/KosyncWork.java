@@ -193,7 +193,7 @@ public final class KosyncWork extends Worker {
                     if (!saved.optString(field).isEmpty()) metadata.put(field, saved.getString(field));
                 if (metadata.length() != 0) upload.put("metadata", metadata);
             }
-            Reply pushed = request(account, "PUT", "/syncs/progress", upload.toString());
+            Reply pushed = request(account, "PUT", uploadPath(account, remote), upload.toString());
             if (pushed.retry) return Result.retry();
             if (!acknowledged(pushed, document))
                 return Result.failure();
@@ -255,6 +255,15 @@ public final class KosyncWork extends Worker {
                 && expected.getBoolean("automatic") == account.getBoolean("automatic")
                 && expected.getString("match_method").equals(account.optString("match_method", "binary"))
                 && expected.getBoolean("send_metadata") == account.optBoolean("send_metadata", false);
+    }
+
+    // Called after mayUpload and the equal-position check, just like foreground sync.
+    static String uploadPath(JSONObject account, JSONObject remote) {
+        String type = account.optString("server_type");
+        if (type.isEmpty()) type = account.optString("server_system");
+        return remote.has("progress") && type.equals("crosspoint")
+                && !account.optString("key").startsWith("Basic ")
+                ? "/api/v1/progress" : "/syncs/progress";
     }
 
     // Be stricter than an interactive sync: a background worker cannot ask

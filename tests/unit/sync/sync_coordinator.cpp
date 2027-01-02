@@ -1,5 +1,6 @@
 #include "sync/sync_coordinator.h"
 #include "support/strings.h"
+#include "support/diagnostics.h"
 #include "check.h"
 #include "kosync_reply.h"
 #include <QCoreApplication>
@@ -9,6 +10,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <cstdio>
+#include <utility>
 
 using namespace kobalt;
 using Coordinator = kosync::SyncCoordinator;
@@ -36,6 +38,7 @@ class Http final : public QNetworkAccessManager
 public:
     QVector<QPointer<test::KosyncReply>> replies;
     QVector<QJsonObject> uploads;
+    bool crossPoint = false;
     QByteArray readBody = "{}";
 
     void finish(int request)
@@ -55,6 +58,18 @@ protected:
         if (operation == PutOperation) {
             const auto upload = QJsonDocument::fromJson(data->readAll()).object();
             uploads.append(upload);
+            if (crossPoint) {
+                // Both endpoints acknowledge a rewind, but only the explicit write stores it.
+                const bool first = readBody == "{}";
+                const auto previous = QJsonDocument::fromJson(readBody).object();
+                const bool explicitWrite = request.url().path() == "/api/v1/progress";
+                require(!first || request.url().path() == "/syncs/progress",
+                        "First upload should preserve normal device sync");
+                if (explicitWrite
+                    || upload.value("percentage").toDouble()
+                            >= previous.value("percentage").toDouble())
+                    readBody = QJsonDocument(upload).toJson();
+            }
             response = QJsonDocument(QJsonObject{ { "document", upload.value("document") } })
                                .toJson(QJsonDocument::Compact);
         }
@@ -211,6 +226,170 @@ void smartSync(const QString &path, QJsonObject account)
     http.finish(http.replies.size() - 1);
     require(!owner.busy() && !owner.pendingProgress() && !owner.needsSync("chapter-6"),
             "the completed upload becomes the new baseline");
+}
+
+void wakeConnection(const QString &path)
+{
+    Http http;
+    kosync::Client client(path, nullptr, &http);
+    const auto radio = std::make_shared<RadioState>();
+    int offline = 0;
+    Coordinator owner(
+            client, [radio] { return std::make_unique<Radio>(radio); }, context,
+            [&](const Coordinator::Event &event) { offline += event.wakeNetworkUnavailable; },
+            true);
+    auto *retry = owner.findChild<QTimer *>("kosyncWakeRetry");
+    auto *deadline = owner.findChild<QTimer *>("kosyncDeadline");
+    require(retry && deadline, "Wake timers available");
+    const auto fire = [](QTimer *timer) {
+        timer->stop();
+        QMetaObject::invokeMethod(timer, "timeout", Qt::DirectConnection);
+    };
+    owner.start(Coordinator::Connection::Wake, true);
+    const auto budget = deadline->id();
+    for (int delay : { 500, 1500, 3000 }) {
+        std::exchange(radio->answer, {})(false);
+        require(owner.busy() && retry->isActive() && retry->interval() == delay
+                        && radio->released == 0 && !owner.backgroundFailures(),
+                "A transient wake failure must keep the original attempt alive");
+        fire(retry);
+        require(deadline->id() == budget, "Retry restarted the deadline");
+    }
+    std::exchange(radio->answer, {})(false);
+    require(!owner.busy() && !retry->isActive() && radio->prepared == 4 && offline == 1
+                    && owner.backgroundFailures() == 1 && radio->released == 1,
+            "Wake exhaustion must count once and release Wi-Fi");
+    owner.start(Coordinator::Connection::Wake, true);
+    std::exchange(radio->answer, {})(false);
+    fire(deadline);
+    require(!retry->isActive() && !owner.busy() && offline == 2, "Wake deadline stops retry");
+    owner.start(Coordinator::Connection::Wake, true);
+    std::exchange(radio->answer, {})(false);
+    owner.flush(true, {});
+    require(!retry->isActive() && !owner.busy() && offline == 2 && http.replies.isEmpty(),
+            "Returning to sleep cancels recovery");
+    owner.start(Coordinator::Connection::Background, true);
+    std::exchange(radio->answer, {})(false);
+    require(!retry->isActive() && !owner.busy() && offline == 2,
+            "Ordinary preparation stays single shot");
+
+    const int released = radio->released;
+    owner.start(Coordinator::Connection::Wake, true);
+    fire(deadline);
+    radio->connected = true;
+    std::exchange(radio->answer, {})(true);
+    require(!owner.busy() && radio->released == released && http.replies.isEmpty(),
+            "Late wake success stays available without restarting the timed-out request");
+    owner.start(Coordinator::Connection::Existing, true);
+    owner.finishWakeRecovery();
+    http.finish(0);
+    require(radio->released == released, "Recovery must retain the radio through upload");
+    http.finish(1);
+    require(radio->released == released + 1, "Release after recovery");
+    radio->connected = false;
+    owner.start(Coordinator::Connection::Wake, true);
+    fire(deadline);
+    owner.finishWakeRecovery();
+    require(radio->released == released + 2, "Release after the last offline check");
+}
+
+void backwardProgress(const QString &path, bool crossPoint)
+{
+    Http http;
+    http.crossPoint = crossPoint;
+    kosync::Client client(path, nullptr, &http);
+    auto current = context();
+    current.local.position = "half-way";
+    current.local.percentage = .5;
+    Coordinator owner(client, {}, [&] { return current; }, {}, false);
+    initializeDiagnostics(path + ".diagnostics", true);
+    pauseDiagnostics(false);
+    QJsonObject read, sent;
+    setDiagnosticObserver([&](const QJsonObject &event) {
+        if (event.value("event") == "kosync-position-read")
+            read = event;
+        if (event.value("event") == "kosync-position-sending")
+            sent = event;
+    });
+    owner.start(Coordinator::Connection::Existing, false);
+    http.finish(0);
+    http.finish(1);
+    http.readBody = QJsonDocument(http.uploads.first()).toJson();
+    current.local.position = "earlier-chapter";
+    current.local.percentage = .25;
+    owner.flush(true, {});
+    http.finish(2);
+    require(read.value("matches_previous_position").toBool()
+                    && read.value("remote_fraction").toDouble() == .5
+                    && read.value("local_fraction").toDouble() == .25
+                    && read.value("decision") == "upload",
+            "A backward move must upload even if the server still has 50 percent");
+    require(http.uploads.size() == 2
+                    && http.uploads.last().value("progress") == current.local.position
+                    && http.uploads.last().value("percentage").toDouble() == .25
+                    && sent.value("fraction").toDouble() == .25
+                    && sent.value("same_position").toBool(),
+            "Trace the position and fraction actually sent");
+    http.finish(3);
+    // The standard fixture deliberately keeps its stale record despite acknowledging the PUT.
+    owner.start(Coordinator::Connection::Existing, false);
+    http.finish(4);
+    require(read.value("same_document").toBool()
+                    && read.value("matches_previous_position") == QJsonValue(crossPoint)
+                    && read.value("remote_fraction").toDouble() == (crossPoint ? .25 : .5)
+                    && sent.value("crosspoint_replace") == QJsonValue(crossPoint)
+                    && read.value("previous_upload_fraction").toDouble() == .25,
+            "Detect the previous position on the next read after acknowledgement");
+    const auto trace = QJsonDocument(read).toJson() + QJsonDocument(sent).toJson();
+    require(!trace.contains(current.document) && !trace.contains("earlier-chapter")
+                    && !trace.contains("half-way") && !trace.contains("fixture-device"),
+            "Progress diagnostics must exclude identifiers and raw positions");
+    owner.cancel();
+    setDiagnosticObserver({});
+    pauseDiagnostics(true);
+}
+
+void finalConnection(const QString &path)
+{
+    Http http;
+    kosync::Client client(path, nullptr, &http);
+    auto radio = std::make_shared<RadioState>();
+    Coordinator owner(
+            client, [radio] { return std::make_unique<Radio>(radio); }, context, {}, true);
+    auto *deadline = owner.findChild<QTimer *>("kosyncDeadline");
+    int done = 0;
+    auto finish = [&] { ++done; };
+    owner.flush(true, finish);
+    owner.flush(false, finish, Coordinator::FinalNetwork::Reconnect);
+    require(done == 2 && !radio->prepared && !owner.finalPending(),
+            "Do not reconnect by default or when disabled");
+
+    owner.flush(true, finish, Coordinator::FinalNetwork::Reconnect);
+    require(owner.finalPending() && deadline->interval() == 10000 && radio->prepared == 1,
+            "Offline final sync must include connection time in its deadline");
+    auto late = std::exchange(radio->answer, {});
+    deadline->stop();
+    QMetaObject::invokeMethod(deadline, "timeout", Qt::DirectConnection);
+    late(true);
+    require(done == 3 && !owner.finalPending() && radio->released == 1 && http.replies.isEmpty(),
+            "Late final connection should neither upload nor finish twice");
+
+    owner.flush(true, finish, Coordinator::FinalNetwork::Reconnect);
+    auto budget = deadline->id();
+    radio->connected = true;
+    std::exchange(radio->answer, {})(true);
+    http.finish(0);
+    require(deadline->id() == budget && radio->released == 1 && owner.finalPending(),
+            "One deadline and radio lease cover the read and upload");
+    http.finish(1);
+    require(done == 4 && radio->released == 2 && !owner.finalPending() && http.uploads.size() == 1,
+            "Successful final upload releases Wi-Fi once");
+
+    owner.flush(true, finish, Coordinator::FinalNetwork::Reconnect);
+    require(deadline->interval() == 2000 && radio->prepared == 2,
+            "Already online retains short budget");
+    owner.cancel();
+    require(radio->released == 2 && done == 4, "Never release existing Wi-Fi");
 }
 
 void lateConnection(const QString &path)
@@ -488,7 +667,16 @@ int main(int argc, char **argv)
                                { "automatic", true } };
     kosync::overrideAccount(account);
     const auto path = directory.filePath("account.json");
+    backwardProgress(path, false);
+    auto crossPoint = account;
+    crossPoint["server_system"] = "crosspoint";
+    crossPoint["crosspoint_sync_v2"] = false;
+    kosync::overrideAccount(crossPoint);
+    backwardProgress(path, true);
+    kosync::overrideAccount(account);
     lateConnection(path);
+    finalConnection(path);
+    wakeConnection(path);
     waitingRead(path, Coordinator::Readiness::Hidden);
     waitingRead(path, Coordinator::Readiness::Waiting);
     waitingRead(path, Coordinator::Readiness::Waiting, false);

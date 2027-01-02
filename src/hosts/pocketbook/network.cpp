@@ -1,6 +1,8 @@
 #include "network.h"
 #include "support/main_thread.h"
+#include "support/diagnostics.h"
 #include <utility>
+#include <QElapsedTimer>
 #include <QCoreApplication>
 #include <QFile>
 #include <QDir>
@@ -12,7 +14,7 @@
 #  include <unistd.h>
 #endif
 #include <QNetworkInterface>
-#include <QProcess>
+#include <QThread>
 #include <QTimer>
 #include <inkview.h>
 
@@ -24,6 +26,14 @@ using Completion = std::function<void(bool)>;
 QList<std::weak_ptr<Completion>> promptWaiters;
 bool promptOpen = false;
 quint64 manualRequests = 0;
+QElapsedTimer disconnectStarted;
+
+// InkView can keep reporting the old link until the asynchronous disconnect
+// completes. Bound the guard in case the firmware loses its callback.
+bool disconnectPending()
+{
+    return disconnectStarted.isValid() && !disconnectStarted.hasExpired(10000);
+}
 
 bool connected();
 
@@ -41,15 +51,34 @@ int promptFinished(int status)
 
 bool connected()
 {
+    if (disconnectPending())
+        return false;
     const int state = QueryNetwork();
-    return state >= 0 && (state & NET_CONNECTED) != 0;
+    // InkView can retain NET_CONNECTED while the interface loses its address.
+    const bool linked = state >= 0 && (state & NET_CONNECTED) != 0;
+    const bool trace = diagnosticsActive();
+    const bool addressed = (linked || trace) && hasSyncAddress();
+    if (trace)
+        diagnostic("pocketbook-sync-network",
+                   { { "flags", state },
+                     { "net_state", int(GetNetState()) },
+                     { "wifi_power", wifiPowerStatus() },
+                     { "manager", NetMgrStatus() },
+                     { "flight_mode", IsFlightModeEnabled() },
+                     { "has_address", addressed },
+                     { "stale_link", linked && !addressed } },
+                   false);
+    return linked && addressed;
 }
 
 // A powered interface can be up before DHCP gives it a usable connection.
 bool radioWasOff()
 {
-    if (GetNetState() != DISCONNECTED)
+    if (GetNetState() != DISCONNECTED || NetMgrStatus() <= 0 || IsFlightModeEnabled())
         return false;
+    const int power = wifiPowerStatus();
+    if (power >= 0)
+        return power == 0;
     for (const auto &iface : QNetworkInterface::allInterfaces()) {
         if ((iface.type() == QNetworkInterface::Wifi || iface.name().startsWith("wlan"))
             && iface.flags().testFlag(QNetworkInterface::IsUp))
@@ -58,9 +87,24 @@ bool radioWasOff()
     return true;
 }
 
+int disconnectFinished(int status)
+{
+    QTimer::singleShot(0, QCoreApplication::instance(), [status] {
+        disconnectStarted.invalidate();
+        diagnostic("pocketbook-sync-disconnect-finished",
+                   { { "inkview_result", status },
+                     { "wifi_power", wifiPowerStatus() },
+                     { "flags", QueryNetwork() },
+                     { "net_state", int(GetNetState()) },
+                     { "manager", NetMgrStatus() } },
+                   false);
+    });
+    return 0;
+}
+
 struct SilentAttempt
 {
-    bool ownsRadio = false;
+    bool ownsRadio = false, restored = false;
     bool running = true;
     int users = 0;
     QList<std::weak_ptr<Completion>> waiters;
@@ -68,13 +112,51 @@ struct SilentAttempt
 
     void restore()
     {
-        if (users == 0 && !running && std::exchange(ownsRadio, false)
-            && manualAtStart == manualRequests)
-            NetDisconnectAsync([](int) { return 0; });
+        if (users || running || restored)
+            return;
+        restored = true;
+        const bool manual = manualAtStart != manualRequests;
+        const bool disconnect = ownsRadio && !manual;
+        diagnostic("pocketbook-sync-release",
+                   { { "owned", ownsRadio }, { "manual", manual }, { "disconnect", disconnect } },
+                   false);
+        if (disconnect) {
+            disconnectStarted.start();
+            const int result = NetDisconnectAsync(disconnectFinished);
+            if (result < 0)
+                disconnectStarted.invalidate();
+            diagnostic("pocketbook-sync-disconnect", { { "request_result", result } }, false);
+        }
     }
 };
 
 std::weak_ptr<SilentAttempt> activeSilent;
+
+// The picker and silent connection use the same firmware network manager.
+void startPicker()
+{
+    promptWaiters.removeIf([](const auto &request) { return request.expired(); });
+    if (promptOpen || promptWaiters.isEmpty())
+        return;
+    if (auto state = activeSilent.lock(); state && state->running)
+        return;
+    ++manualRequests;
+    promptOpen = true;
+    NetConnectAsync(promptFinished);
+}
+
+class SilentConnection final : public QThread
+{
+public:
+    int result = 0;
+
+private:
+    void run() override
+    {
+        mainthread::blocking("PocketBook silent connection");
+        result = NetConnectSilent(nullptr);
+    }
+};
 
 class Network final : public SyncNetwork
 {
@@ -90,8 +172,21 @@ public:
     void prepare(bool interactive, Completion finished) override
     {
         cancel();
+        if (disconnectPending()) {
+            // Home and sleep have one preparation attempt. Wait within that
+            // attempt, and never open a picker while the radio is going down.
+            pending = std::make_shared<Completion>(std::move(finished));
+            QTimer::singleShot(100, QCoreApplication::instance(),
+                               [this, interactive, waiting = std::weak_ptr<Completion>(pending)] {
+                                   if (auto done = waiting.lock())
+                                       prepare(interactive, std::move(*done));
+                               });
+            return;
+        }
         auto shared = activeSilent.lock();
-        if (!interactive && shared && (shared->running || connected())) {
+        if (shared && shared->restored)
+            shared.reset();
+        if (!interactive && shared) {
             if (attempt != shared) {
                 release();
                 attempt = shared;
@@ -100,10 +195,8 @@ public:
             if (shared->running) {
                 pending = std::make_shared<Completion>(std::move(finished));
                 shared->waiters.append(pending);
-            } else {
-                finished(true);
+                return;
             }
-            return;
         }
         if (connected()) {
             if (interactive)
@@ -117,40 +210,97 @@ public:
             });
             return;
         }
+        const int manager = NetMgrStatus();
+        const bool flight = IsFlightModeEnabled();
+        if (flight || manager <= 0 || promptOpen) {
+            diagnostic("pocketbook-silent-connect",
+                       { { "success", false },
+                         { "manager", manager },
+                         { "flight_mode", flight },
+                         { "stage",
+                           flight                 ? "flight-mode"
+                                   : manager <= 0 ? "manager-off"
+                                                  : "picker" } },
+                       false);
+            finished(false);
+            return;
+        }
         pending = std::make_shared<Completion>(std::move(finished));
-        release();
-        attempt = std::make_shared<SilentAttempt>();
-        attempt->ownsRadio = radioWasOff();
-        attempt->users = 1;
-        activeSilent = attempt;
+        // A wake retry must not disconnect the radio between attempts.
+        if (shared) {
+            attempt->running = true;
+        } else {
+            attempt = std::make_shared<SilentAttempt>();
+            attempt->ownsRadio = radioWasOff();
+            attempt->users = 1;
+            activeSilent = attempt;
+        }
         attempt->waiters.append(pending);
-        auto *child = new QProcess(QCoreApplication::instance());
-        auto finish = [child, state = attempt](bool ok) {
-            if (!std::exchange(state->running, false))
-                return;
-            child->deleteLater();
+        // InkView needs the running application's network context. Only the
+        // blocking call leaves the UI thread. The sync deadline drops waiters
+        // without terminating firmware code or starting a competing call.
+        auto *worker = new SilentConnection;
+        QElapsedTimer elapsed;
+        elapsed.start();
+        diagnostic("pocketbook-silent-start",
+                   { { "manager", manager },
+                     { "flight_mode", flight },
+                     { "owned", attempt->ownsRadio } },
+                   false);
+        auto finish = [worker, state = attempt, elapsed](bool online) {
+            worker->deleteLater();
+            state->running = false;
+            const bool ok = worker->result == NET_OK && online;
+            diagnostic("pocketbook-silent-connect",
+                       { { "success", ok },
+                         { "inkview_result", worker->result },
+                         { "stage", worker->result == NET_OK && !online ? "no-link" : "connect" },
+                         { "manager", NetMgrStatus() },
+                         { "flight_mode", IsFlightModeEnabled() },
+                         { "last_network_error", GetLastNetConnectionError() },
+                         { "elapsed_ms", elapsed.elapsed() },
+                         { "flags", QueryNetwork() } },
+                       false);
+            promptWaiters.removeIf([](const auto &request) { return request.expired(); });
+            if (!promptWaiters.isEmpty()) {
+                if (online) {
+                    ++manualRequests;
+                    promptOpen = true;
+                    promptFinished(NET_OK);
+                } else
+                    startPicker();
+            }
             const auto callbacks = std::exchange(state->waiters, {});
             for (const auto &waiting : callbacks)
                 if (auto done = waiting.lock())
                     (*done)(ok);
             state->restore();
         };
-        QObject::connect(child, &QProcess::errorOccurred, child,
-                         [finish](QProcess::ProcessError error) {
-                             if (error == QProcess::FailedToStart)
-                                 finish(false);
-                         });
-        QObject::connect(child, &QProcess::finished, child,
-                         [finish](int code, QProcess::ExitStatus exit) {
-                             finish(code == 0 && exit == QProcess::NormalExit);
-                         });
-        // NetConnectSilent can wait on the firmware. Give it its own process
-        // so an unavailable access point cannot hold the UI or profile writer.
-        child->start(QCoreApplication::applicationFilePath(), { "--connect-known-network" });
-        QTimer::singleShot(30000, child, [child] {
-            if (child->state() != QProcess::NotRunning)
-                child->kill();
+        QObject::connect(
+                worker, &QThread::finished, worker,
+                [worker, finish] {
+                    const bool online = pocketbook::connected();
+                    if (online || worker->result != NET_OK)
+                        return finish(online);
+                    // DHCP can lag InkView. Share this wait with all callers and
+                    // leave the coordinator's original deadline in force.
+                    auto *poll = new QTimer(worker);
+                    QObject::connect(poll, &QTimer::timeout, worker,
+                                     [poll, finish, remaining = 10]() mutable {
+                                         const bool ready = pocketbook::connected();
+                                         if (ready || --remaining == 0) {
+                                             poll->stop();
+                                             finish(ready);
+                                         }
+                                     });
+                    poll->start(200);
+                },
+                Qt::QueuedConnection);
+        QTimer::singleShot(10000, worker, [worker] {
+            if (worker->isRunning())
+                diagnostic("pocketbook-silent-pending", {}, false);
         });
+        worker->start();
     }
 
     void cancel() override { pending.reset(); }
@@ -171,11 +321,24 @@ private:
 
 WifiRequest requestWifi(std::function<void(bool)> finished)
 {
-    ++manualRequests;
     auto request = std::make_shared<Completion>(std::move(finished));
     promptWaiters.append(request);
-    if (!std::exchange(promptOpen, true))
-        NetConnectAsync(promptFinished);
+    startPicker();
+    // A silent call has no cancellation API. Bound only the wait behind
+    // that call, never the time the user spends in the firmware picker.
+    if (!promptOpen) {
+        QTimer::singleShot(10000, QCoreApplication::instance(),
+                           [waiting = std::weak_ptr<Completion>(request)] {
+                               if (promptOpen)
+                                   return;
+                               if (auto done = waiting.lock()) {
+                                   const auto removed = promptWaiters.removeIf(
+                                           [&](const auto &item) { return item.lock() == done; });
+                                   if (removed)
+                                       (*done)(false);
+                               }
+                           });
+    }
     return request;
 }
 
@@ -267,11 +430,5 @@ MenuRadioStatus menuRadios(bool wifiPowered, int bluetoothState)
 std::unique_ptr<SyncNetwork> network()
 {
     return std::make_unique<Network>();
-}
-
-int connectKnownNetwork()
-{
-    mainthread::blocking("PocketBook silent connection helper");
-    return NetConnectSilent(nullptr) == NET_OK && connected() ? 0 : 1;
 }
 } // namespace kobalt::pocketbook

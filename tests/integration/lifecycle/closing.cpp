@@ -242,7 +242,7 @@ void ReaderLifecycleTests::kosyncHome_data()
     QTest::addColumn<QString>("action");
     for (const auto *action : { "back", "physical", "forwarded", "late-forward", "quick-return",
                                 "double-home", "supersede-back", "interrupt-back", "open-disabled",
-                                "close-disabled", "offline", "manual" })
+                                "close-disabled", "offline", "back-offline", "manual" })
         QTest::newRow(action) << QString::fromLatin1(action);
 }
 
@@ -252,7 +252,8 @@ void ReaderLifecycleTests::kosyncHome()
     QFETCH(QString, action);
     const bool automatic = action != "manual";
     const bool onOpen = automatic && action != "open-disabled";
-    const bool onClose = automatic && action != "close-disabled" && action != "offline";
+    const bool onClose = automatic && action != "close-disabled";
+    const bool reconnect = action == "offline" || action == "back-offline";
     const bool twice = action == "double-home";
     const bool superseded = action == "supersede-back";
     const bool quick = action == "quick-return" || twice || superseded;
@@ -306,7 +307,7 @@ void ReaderLifecycleTests::kosyncHome()
     const int uploads = http->uploads;
     const int connections = network->requests;
     const int requests = http->requests;
-    network->connected = action != "offline";
+    network->connected = onClose && !reconnect;
     http->hold = true;
     const auto physicalHome = [&] {
         hidden = true;
@@ -315,7 +316,8 @@ void ReaderLifecycleTests::kosyncHome()
         QVERIFY(saved);
     };
     const bool late = action == "late-forward";
-    if (action == "physical" || action == "forwarded" || late || (quick && !superseded)) {
+    if (action == "physical" || action == "offline" || action == "forwarded" || late
+        || (quick && !superseded)) {
         physicalHome();
     } else {
         reader->checkpointForBackground([&](bool ok) {
@@ -329,6 +331,13 @@ void ReaderLifecycleTests::kosyncHome()
             physicalHome();
             QCOMPARE(back, -1);
         }
+    }
+    if (reconnect) {
+        QVERIFY(reader->pendingNetworkSync());
+        QCOMPARE(http->requests, requests);
+        QCOMPARE(network->requests, connections + 1);
+        connectWifi();
+        QCOMPARE(network->releases, connections);
     }
     if (onClose) {
         QVERIFY(reader->pendingNetworkSync());
@@ -353,6 +362,8 @@ void ReaderLifecycleTests::kosyncHome()
         QVERIFY(!http->held.isEmpty() && http->held.last());
         http->held.takeLast()->finish();
         QTRY_VERIFY(!reader->pendingNetworkSync());
+        if (reconnect)
+            QCOMPARE(network->releases, connections + 1);
         if (twice) {
             QCOMPARE(network->requests, connections);
             QVERIFY(host.session()->go(1));
@@ -397,7 +408,7 @@ void ReaderLifecycleTests::kosyncHome()
         }
     }
     QVERIFY(!reader->pendingOpeningSync());
-    QCOMPARE(network->requests, connections + int(onOpen));
+    QCOMPARE(network->requests, connections + int(onOpen) + int(reconnect));
     QCOMPARE(http->uploads, uploads + int(onClose) + int(twice));
     QCOMPARE(opened.count(), 1);
     QCOMPARE(host.window(), reader);

@@ -962,7 +962,7 @@ void Client::pull(const QByteArray &document, std::function<void(Progress, QStri
 }
 
 void Client::push(const QByteArray &document, const Progress &progress, const Metadata &metadata,
-                  Done done)
+                  Done done, const Progress &remote)
 {
     if (!signedIn() || !detail::hexDigest(document) || !detail::validUpload(progress)) {
         done(message("kosync.unavailable"));
@@ -970,9 +970,20 @@ void Client::push(const QByteArray &document, const Progress &progress, const Me
     }
     const auto object = detail::encodeProgress(document, progress, deviceName(), deviceId_,
                                                sendMetadata_ ? &metadata : nullptr);
+    // CrossPoint acknowledges earlier KOSync positions without storing them.
+    // Replace only after reconciliation selected local over a known position.
+    const bool replace =
+            usesCrossPoint() && remote.found && !samePosition(remote.position, progress.position);
+    if (diagnosticsActive())
+        diagnostic("kosync-position-sending",
+                   { { "crosspoint_replace", replace },
+                     { "fraction", object.value("percentage").toDouble() },
+                     { "same_position",
+                       samePosition(object.value("progress").toString(), progress.position) } },
+                   false);
     transport_.request(
-            "PUT", "/syncs/progress", server_, username_, key_, object,
-            [done, document](int status, QJsonObject response, QString error) {
+            "PUT", replace ? "/api/v1/progress" : "/syncs/progress", server_, username_, key_,
+            object, [done, document](int status, QJsonObject response, QString error) {
                 const bool acknowledged = detail::acknowledgesProgress(response, document);
                 if (error.isEmpty() && (status != 200 || !acknowledged))
                     error = detail::failure("kosync.invalid_response", "upload-position",

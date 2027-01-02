@@ -79,6 +79,9 @@ public:
     ui::ModalOverlay *dialog() const;
     bool completingNotice() const;
     bool toolbarAvailable() const;
+
+    bool manualSyncEnabled() const { return !busy() || coordinator->preparingWake(); }
+
     bool automaticAccount() const;
 
     kosync::Client *syncClient() const { return client.get(); }
@@ -109,6 +112,7 @@ public:
     void beginWake();
     void flushForSleep(std::function<void()> finished);
     void flushForClose(std::function<void()> finished);
+    void flushForHome(std::function<void()> finished);
 
 private:
     HighlightSession *marks = nullptr;
@@ -144,6 +148,11 @@ private:
     std::unique_ptr<kosync::Client> client;
     std::unique_ptr<kosync::SyncCoordinator> coordinator;
     QTimer openingGrace;
+    QTimer wakeRecovery;
+    QMetaObject::Connection recoveryAwake;
+    int recoveryChecks = 0;
+    void armWakeRecovery(int delay);
+    void stopWakeRecovery();
     ReadingTimer intervalClock;
     std::function<void(bool)> presentationReady;
     bool openingNotice = false;
@@ -181,7 +190,9 @@ private:
     void openChoice(const kosync::Progress &remote,
                     const SyncedPositionDescription *description = nullptr);
     bool applyPosition(const QString &position);
-    void flush(std::function<void()> finished, bool enabled);
+    void startSync(bool interactive, crosspoint::Review decision, bool recovery);
+    void flush(std::function<void()> finished, bool enabled, const char *trigger,
+               bool allowReconnect);
     void finish(const QString &message, bool finishing);
     void restart();
     void showOpening();

@@ -172,6 +172,18 @@ public class KosyncWorkTest {
     }
 
     // A later pause may advance our acknowledged worker upload, but not a newer server position.
+    @Test public void replacementPath() throws Exception {
+        JSONObject account = new JSONObject().put("server_system", "crosspoint");
+        JSONObject remote = new JSONObject();
+        assertEquals("/syncs/progress", KosyncWork.uploadPath(account, remote));
+        remote.put("progress", "later");
+        assertEquals("/api/v1/progress", KosyncWork.uploadPath(account, remote));
+        account.put("server_type", "kosync");
+        assertEquals("/syncs/progress", KosyncWork.uploadPath(account, remote));
+        account.put("server_type", "crosspoint").put("key", "Basic abc");
+        assertEquals("/syncs/progress", KosyncWork.uploadPath(account, remote));
+    }
+
     @Test public void repeatedDeferredUpload() throws Exception {
         JSONObject job = job();
         job.getJSONObject("baseline").put("found", false).put("uploaded", "");

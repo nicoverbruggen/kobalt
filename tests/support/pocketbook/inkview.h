@@ -45,6 +45,9 @@ int GetNetSignalQuality();
 NET_STATE GetNetState();
 int NetConnectAsync(int (*callback)(int));
 int NetDisconnectAsync(int (*callback)(int));
+int NetMgrStatus();
+bool IsFlightModeEnabled();
+int GetLastNetConnectionError();
 int NetConnectSilent(const char *);
 
 int GetFrontlightState();

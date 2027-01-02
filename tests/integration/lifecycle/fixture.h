@@ -223,6 +223,7 @@ struct KosyncHttpState
     QByteArray readBody = "{}";
     QByteArray uploadBody, discoveryPage, bookmarkProbe;
     QJsonObject lastUpload;
+    QString lastUploadPath;
     QNetworkRequest lastAuthentication;
     bool hold = false;
     QList<QPointer<test::KosyncReply>> held;
@@ -258,6 +259,7 @@ protected:
             const auto upload =
                     QJsonDocument::fromJson(data ? data->readAll() : QByteArray()).object();
             state->lastUpload = upload;
+            state->lastUploadPath = request.url().path();
             body = QJsonDocument(QJsonObject{ { "document", upload.value("document") },
                                               { "timestamp", 1 } })
                            .toJson(QJsonDocument::Compact);

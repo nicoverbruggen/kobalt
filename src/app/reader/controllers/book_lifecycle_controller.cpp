@@ -116,7 +116,7 @@ void BookLifecycleController::checkpointForBackground(std::function<void(bool)> 
     if (host.lifecycle.suspended()) {
         window.homePositionPending = true;
         // Back has already published this page and disabled input. Physical
-        // Home takes over its sync without restarting the two-second budget.
+        // Home takes over its sync without restarting the deadline.
         auto back = std::exchange(pendingBack, {});
         const bool saved = checkpoint();
         if (back)
@@ -153,8 +153,8 @@ void BookLifecycleController::publishBackgroundCheckpoint(std::function<void(boo
 {
     publishProgress(false);
     pendingBack = std::move(back);
-    progressSync.flushForClose([guard = QPointer<BookLifecycleController>(this),
-                                request = closeRequest] {
+    progressSync.flushForHome([guard = QPointer<BookLifecycleController>(this),
+                               request = closeRequest] {
         if (!guard)
             return;
         guard->progressSync.queueSyncTime();
